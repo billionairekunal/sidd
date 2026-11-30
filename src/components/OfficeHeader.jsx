@@ -7,7 +7,7 @@ import { useAuth } from "../lib/AuthContext";
 
 const TABS = [
   { to: "/", label: "Overview", officeOnly: true },
-  { to: "/lrs/new", label: "Direct Dispatch" },
+  { to: "/lrs/new", label: "Direct Dispatch", creatorOnly: true }, // Office does not create LRs
   { to: "/lrs", label: "History" },
   { to: "/reports", label: "Live Arrivals", officeOnly: true },
   { to: "/fleet", label: "Fleet", officeOnly: true },
@@ -19,7 +19,8 @@ export default function OfficeHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuth();
-  const tabs = user?.role === "creator" ? TABS.filter((t) => !t.officeOnly) : TABS;
+  const isCreator = user?.role === "creator";
+  const tabs = TABS.filter((t) => (isCreator ? !t.officeOnly : !t.creatorOnly));
 
   return (
     <header className="hidden md:block sticky top-0 z-30 bg-canvas-soft/90 backdrop-blur border-b border-hairline">
@@ -50,6 +51,7 @@ export default function OfficeHeader() {
           >
             <Bell className="w-[18px] h-[18px]" />
           </button>
+          {isCreator && (
           <button
             onClick={() => router.push("/lrs/new")}
             className="h-9 px-4 flex items-center gap-1.5 rounded-md bg-primary hover:bg-primary-press text-white text-[13.5px] font-semibold shadow-sm transition-colors"
@@ -57,6 +59,7 @@ export default function OfficeHeader() {
             <Plus className="w-4 h-4" strokeWidth={2.4} />
             New LR
           </button>
+          )}
         </div>
       </div>
     </header>

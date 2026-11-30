@@ -35,7 +35,6 @@ const NAV_BY_ROLE = {
     {
       section: "Dispatch",
       items: [
-        { to: "/lrs/new", label: "New Lorry Receipt", icon: FilePlus2 },
         {
           to: "/lrs",
           label: "LR History",
@@ -105,7 +104,6 @@ function Logo() {
 const BOTTOM_TABS = {
   office: [
     { to: "/", label: "Home", icon: LayoutDashboard },
-    { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
     { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
     { to: "/payments", label: "Payments", icon: Wallet },
   ],

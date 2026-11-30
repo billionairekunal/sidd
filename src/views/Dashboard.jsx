@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Truck, CheckCircle2, AlertTriangle, FileText, Plus, History, TrendingUp, Wallet } from "lucide-react";
+import { Truck, CheckCircle2, AlertTriangle, FileText, History, TrendingUp, Wallet } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
 import { api } from "../lib/api";
 import StatusBadge from "../components/StatusBadge";
@@ -75,12 +75,6 @@ export default function Dashboard() {
         </section>
 
         <section className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5">
-          <button
-            onClick={() => router.push("/lrs/new")}
-            className="col-span-2 sm:col-span-1 h-11 sm:h-10 px-4 inline-flex items-center justify-center gap-2 rounded-md bg-primary hover:bg-primary-press text-white text-[14px] font-semibold shadow-sm transition-colors"
-          >
-            <Plus className="w-4 h-4" strokeWidth={2.4} /> Create Lorry Receipt
-          </button>
           <OutlineButton icon={History} onClick={() => router.push("/lrs")}>View History</OutlineButton>
           <OutlineButton icon={TrendingUp} onClick={() => router.push("/reports")}>Live Arrivals</OutlineButton>
           <OutlineButton icon={Wallet} onClick={() => router.push("/payments")}>Payments</OutlineButton>
