@@ -98,4 +98,7 @@ export function returnable(trips, carryIn = 0) {
   return { counted, paid, carryOut: counted - paid * RETURNABLE_EVERY };
 }
 
+// Heading printed on a bill: its own title, else its type.
+export const billTitle = (bill) => bill.title || (bill.kind === "returnable" ? "Returnable Bill" : "Freight Bill");
+
 export const routeLabel = (r) => (r ? `${r.from_location} → ${r.to_location}${r.axle ? ` (${axleLabel(r.axle)})` : ""}` : "");

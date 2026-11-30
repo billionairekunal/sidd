@@ -72,7 +72,7 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   returnable bill per fortnight: every 4 trips on returnable routes = 1 paid trip, leftover carried to
   the next fortnight (editable). Bills snapshot particulars/qty/rate in `bill_lines`; GST is computed
   (`src/lib/billing.js`: CGST+SGST if client GSTIN starts 27 or is empty, else IGST). Print
-  `/billing/print?half=1|2|both` = cover list + bills in the paper "Credit Note" layout.
+  `/billing/print?half=1|2|both` = cover list + bills in the paper bill layout, headed "Freight Bill" / "Returnable Bill" (or the bill's own `title`, editable).
   Routes also have `axle` (MXL truck = multi, SXL = single; settles same-route ties), `mathadi`
   (labour charge, own line on each trip bill) and `return_rate` (paid returnable trip). Matching folds
   Mahindra = M & M, Pithampur = Pritampur. Kalyani rates are the real rate sheet (19 routes).

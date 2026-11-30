@@ -207,10 +207,11 @@ export const updateBill = route(office, async (req, res) => {
   }
   try {
     await withTransaction(async () => {
-      if (b.bill_no !== undefined || b.bill_date !== undefined) {
-        await db.prepare("UPDATE bills SET bill_no = ?, bill_date = ? WHERE id = ?").run(
+      if (b.bill_no !== undefined || b.bill_date !== undefined || b.title !== undefined) {
+        await db.prepare("UPDATE bills SET bill_no = ?, bill_date = ?, title = ? WHERE id = ?").run(
           b.bill_no !== undefined ? String(b.bill_no).trim() || null : bill.bill_no,
           b.bill_date ?? bill.bill_date,
+          b.title !== undefined ? String(b.title).trim().slice(0, 60) || null : bill.title, // empty = default name
           bill.id
         );
       }

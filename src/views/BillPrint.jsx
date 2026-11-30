@@ -5,12 +5,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
-import { routeLabel } from "../lib/billing";
+import { routeLabel, billTitle } from "../lib/billing";
 
 // Bill letterhead — copied from the paper bill.
 // ponytail: phone 1 is 11 digits on the paper too ("98224344005"); confirm and fix here.
 const COMPANY = {
-  title: "Credit Note",
   name: "SIDDHESHWAR TRANSPORT",
   address: "A/p Kuruli, Tal. Khed, Dist. Pune - 410501",
   phone: "98224344005 / 9881777014",
@@ -228,7 +227,7 @@ function Bill({ bill, client, period }) {
     <section className={sheet}>
       <div className="border-2 border-black">
         <p className="text-center font-bold text-[14px] border-b border-black py-1" style={{ fontFamily: "Georgia, serif" }}>
-          {COMPANY.title}
+          {billTitle(bill)}
         </p>
         <div className="px-3 pt-2">
           <Letterhead />

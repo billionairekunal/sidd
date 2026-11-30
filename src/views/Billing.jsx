@@ -8,7 +8,7 @@ import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import { rupees } from "../lib/expenses";
 import { todayIST } from "../lib/papers";
-import { fortnight, routeLabel, returnRate, RETURNABLE_EVERY } from "../lib/billing";
+import { fortnight, routeLabel, returnRate, billTitle, RETURNABLE_EVERY } from "../lib/billing";
 import { Modal } from "./Fleet";
 
 const card = "bg-surface rounded-xl border border-hairline";
@@ -409,6 +409,7 @@ function Stat({ label, value, hint, warn }) {
 function BillEditor({ bill, onClose, onSaved }) {
   const [billNo, setBillNo] = useState(bill.bill_no || "");
   const [billDate, setBillDate] = useState(bill.bill_date);
+  const [title, setTitle] = useState(bill.title || "");
   const [lines, setLines] = useState(bill.lines.map((l) => ({ ...l })));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -423,6 +424,7 @@ function BillEditor({ bill, onClose, onSaved }) {
       await api.billing.updateBill(bill.id, {
         bill_no: billNo,
         bill_date: billDate,
+        title,
         lines: lines.map(({ id, particulars, qty, rate }) => ({ id, particulars, qty: Number(qty), rate: Number(rate) })),
       });
       await onSaved();
@@ -456,6 +458,16 @@ function BillEditor({ bill, onClose, onSaved }) {
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-on-surface-variant">Bill date</span>
             <input type="date" className="input" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm col-span-2">
+            <span className="font-medium text-on-surface-variant">Bill title (printed at the top)</span>
+            <input
+              className="input"
+              value={title}
+              maxLength={60}
+              placeholder={`${billTitle({ ...bill, title: "" })} (default)`}
+              onChange={(e) => setTitle(e.target.value)}
+            />
           </label>
         </div>
         {lines.map((l, i) => (
