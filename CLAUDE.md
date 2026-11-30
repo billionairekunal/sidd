@@ -70,15 +70,15 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   SXL=single, extra charge `mathadi` + `mathadi_label` e.g. "Unloading", `returnable` + `return_rate`,
   default `bill_group_id`). `bill_groups` = which routes share ONE tax invoice (+ PO no., order).
   LRs match a client by the consignor's first word and a route by place names (Mahindra = M & M,
-  Pithampur = Pritampur); office can override route / group per LR and set `pod_pending`,
-  `unloading_date`, `bill_note` (Hold / Express). "Generate" = one `kind=group` invoice per bill group
+  Pithampur = Pritampur); office can override the route per LR and set `pod_pending`; the invoice
+  (bill group) follows the route; unloading date = when the LR was marked Delivered. "Generate" = one `kind=group` invoice per bill group
   (lines per route: qty = trips; extra-charge line), new trips join the group's existing invoice; ticked
   earlier trips (POD came late) get "Pending PODs" invoices with `period_label` of their dates; one
   return-trip bill (`kind=returnable`): trips on returnable routes ÷ 4, fractions kept (16 → 4, 1 → 0.25),
   no carry-forward. Trips link to their bill via `lrs.bill_id` (deleting a bill frees them). Bill numbers
   plain (prefix optional), never below `clients.next_bill_no` (Kalyani: 3166). GST: CGST+SGST if client
   GSTIN starts 27 or empty, else IGST. Print `/billing/print?half=1|2|both` = trip list per bill/route
-  (Sr, Date, LR, Vehicle, Invoice, Qty, From, To, Unloading, Hold) + POD pending + bills list, then each
+  (Sr, Date, LR, Vehicle, Invoice, Qty, From, To, Unloading Date) + POD pending + bills list, then each
   "Tax Invoice"; Creative / Classic designs. Old `kind=trip` bills (one per LR) still display.
   Rules check (rebuilds real Excel bills to the rupee): `node src/lib/billing.check.mjs`.
 - Mobile: phone top bar + drawer + bottom tabs; Gate/Delivery/History/goods lines become cards.

@@ -183,10 +183,6 @@ function FortnightBills({ client, month, half }) {
     { value: "", label: "No route", hint: "Not billed" },
     ...routes.map((r) => ({ value: String(r.id), label: routeLabel(r), hint: rupees(r.rate) })),
   ];
-  const groupOptions = (t) => [
-    { value: "", label: `Route's group${t.route?.bill_group_id ? ` (${groupName(t.route.bill_group_id)})` : ""}` },
-    ...groups.map((g) => ({ value: String(g.id), label: g.name, hint: g.po_no ? `PO ${g.po_no}` : "" })),
-  ];
   const lateReady = late.filter((t) => lateIds.has(t.id) && t.ready).length;
   const canGenerate = stats.ready + lateReady > 0 || returnPreview.length > 0;
 
@@ -240,7 +236,6 @@ function FortnightBills({ client, month, half }) {
           <TripTable
             trips={trips.filter((t) => t.billable)}
             routeOptions={routeOptions}
-            groupOptions={groupOptions}
             groupName={groupName}
             onSave={saveTrip}
             empty={`No dispatched trips for ${client} in ${period.label}.`}
@@ -451,23 +446,16 @@ function PodButton({ pending, onToggle }) {
   );
 }
 
-// Text / date field that saves when it loses focus (and only if changed).
-function SaveOnBlur({ value, onSave, type = "text", className = "", placeholder }) {
-  const [v, setV] = useState(value || "");
-  useEffect(() => setV(value || ""), [value]);
-  return (
-    <input
-      type={type}
-      value={v}
-      placeholder={placeholder}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== (value || "") && onSave(v)}
-      className={`input-sm ${className}`}
-    />
+// Delivery = unloading date, set automatically when the Receiver marks the LR Delivered.
+function Delivered({ t }) {
+  return t.unloaded_on ? (
+    <span className="whitespace-nowrap">{dmy(t.unloaded_on)}</span>
+  ) : (
+    <span className="text-[11px] font-bold uppercase text-[#b45309] whitespace-nowrap" title="Not marked Delivered yet">{t.status}</span>
   );
 }
 
-function TripTable({ trips, routeOptions, groupOptions, groupName, onSave, empty }) {
+function TripTable({ trips, routeOptions, groupName, onSave, empty }) {
   return (
     <table className="w-full text-sm border-collapse">
       <thead className="bg-canvas-soft border-b border-hairline">
@@ -477,10 +465,9 @@ function TripTable({ trips, routeOptions, groupOptions, groupName, onSave, empty
           <th className={th}>Invoice No</th>
           <th className={`${th} text-right`}>Qty</th>
           <th className={th}>From → To</th>
-          <th className={th}>Route</th>
-          <th className={th}>Bill group</th>
-          <th className={th}>Unloading</th>
-          <th className={th}>Hold / Express</th>
+          <th className={th}>Route · invoice</th>
+          <th className={`${th} text-right`}>Amount</th>
+          <th className={th}>Delivered on</th>
           <th className={th}>POD</th>
           <th className={th}>Bill</th>
         </tr>
@@ -498,7 +485,7 @@ function TripTable({ trips, routeOptions, groupOptions, groupName, onSave, empty
               <td className={`${td} text-[12px] max-w-[130px] break-all`}>{t.invoice_no || "—"}</td>
               <td className={`${td} text-right`}>{t.qty ? num(t.qty) : "—"}</td>
               <td className={`${td} text-on-surface-variant text-[12.5px]`}>{t.from_location} → {t.to_location}</td>
-              <td className={`${td} min-w-[200px]`}>
+              <td className={`${td} min-w-[220px]`}>
                 {locked ? (
                   <span className="text-[12.5px]">{routeLabel(t.route) || "—"}</span>
                 ) : (
@@ -509,24 +496,14 @@ function TripTable({ trips, routeOptions, groupOptions, groupName, onSave, empty
                     {t.routeAuto && <span className="text-[9.5px] font-bold uppercase text-ink-mute" title="Matched from the place names">auto</span>}
                   </div>
                 )}
+                {t.route && <span className="block text-[11px] text-on-surface-variant mt-0.5">Invoice: {groupName(t.group_id)}</span>}
               </td>
-              <td className={`${td} min-w-[170px]`}>
-                {locked ? (
-                  <span className="text-[12.5px]">{groupName(t.group_id)}</span>
-                ) : (
-                  <Select
-                    size="sm"
-                    value={t.bill_group_id ? String(t.bill_group_id) : ""}
-                    onChange={(v) => onSave(t.id, { bill_group_id: v ? Number(v) : null })}
-                    options={groupOptions(t)}
-                  />
-                )}
+              <td className={`${td} text-right whitespace-nowrap font-semibold`}>
+                {t.route ? rupees(tripAmount(t)) : "—"}
+                {t.route?.mathadi > 0 && <span className="block text-[10.5px] font-normal text-on-surface-variant">incl. {t.route.mathadi_label}</span>}
               </td>
               <td className={td}>
-                <SaveOnBlur type="date" value={t.unloading_date} onSave={(v) => onSave(t.id, { unloading_date: v })} className="w-[132px]" />
-              </td>
-              <td className={td}>
-                <SaveOnBlur value={t.bill_note} onSave={(v) => onSave(t.id, { bill_note: v })} className="w-[110px]" placeholder="—" />
+                <Delivered t={t} />
               </td>
               <td className={td}>
                 {locked ? <span className="text-[11px] font-bold uppercase text-[#15803d]">Received</span> : <PodButton pending={t.pod_pending} onToggle={() => onSave(t.id, { pod_pending: !t.pod_pending })} />}
@@ -545,7 +522,7 @@ function TripTable({ trips, routeOptions, groupOptions, groupName, onSave, empty
         })}
         {!trips.length && (
           <tr>
-            <td colSpan={11} className="py-lg text-center text-on-surface-variant">{empty}</td>
+            <td colSpan={10} className="py-lg text-center text-on-surface-variant">{empty}</td>
           </tr>
         )}
       </tbody>

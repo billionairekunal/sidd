@@ -1,4 +1,4 @@
-import { db, withTransaction } from "../db.js";
+import { db, withTransaction, istDate } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
 import { fortnight, isMonth, clientKey, norm, matchRoute, billTotals, groupLines, returnLines } from "../../lib/billing.js";
@@ -26,7 +26,10 @@ async function billsWithLines(where, ...params) {
 // one into a parameter). Goods: material names, packages and weight (first number in each field).
 const TRIP_SQL = `
   SELECT l.id, l.lr_no, l.lr_date, l.category, l.status, l.consignor_name, l.from_location, l.to_location,
-         l.route_id, l.bill_group_id, l.pod_pending, l.unloading_date, l.bill_note,
+         l.route_id, l.bill_group_id, l.pod_pending,
+         -- Unloading date = the day the Receiver marked the LR Delivered (India time).
+         (SELECT to_char(min(${istDate("s.changed_at")}), 'YYYY-MM-DD') FROM lr_status_log s
+           WHERE s.lr_id = l.id AND s.status = 'Delivered') AS unloaded_on,
          l.vehicle_id, v.vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
          COALESCE(b.id, lb.id) AS bill_id, COALESCE(b.bill_no, lb.bill_no) AS bill_no,
          (SELECT string_agg(DISTINCT NULLIF(trim(i.said_to_contain), ''), ', ') FROM lr_items i WHERE i.lr_id = l.id) AS material,
@@ -211,8 +214,8 @@ export const generate = route(office, async (req, res) => {
   res.json({ made: result, ...(await loadPeriod(client.name, p)) });
 });
 
-// POST { lrId, route_id, bill_group_id, pod_pending, unloading_date, bill_note } — billing details of
-// a trip, edited on the Billing screen. Route / group / POD can only change while the trip isn't billed.
+// POST { lrId, route_id, pod_pending } — a trip's rate-card route and POD status, set on the Billing
+// screen while the trip isn't billed. Its invoice (bill group) follows the route.
 export const updateTrip = route(office, async (req, res) => {
   const b = req.body || {};
   const lr = await db.prepare("SELECT id, bill_id FROM lrs WHERE id = ?").get(b.lrId);
@@ -223,22 +226,12 @@ export const updateTrip = route(office, async (req, res) => {
     sets.push(`${col} = ?`);
     vals.push(v);
   };
-  const billingField = ["route_id", "bill_group_id", "pod_pending"].some((k) => k in b);
-  if (billingField && lr.bill_id) return res.status(400).json({ error: "This trip is already on a bill — delete that bill first to change it" });
+  if (lr.bill_id) return res.status(400).json({ error: "This trip is already on a bill — delete that bill first to change it" });
   if ("route_id" in b) {
     if (b.route_id && !(await db.prepare("SELECT 1 FROM rate_routes WHERE id = ?").get(b.route_id))) return res.status(400).json({ error: "Route not found" });
     set("route_id", b.route_id || null);
   }
-  if ("bill_group_id" in b) {
-    if (b.bill_group_id && !(await db.prepare("SELECT 1 FROM bill_groups WHERE id = ?").get(b.bill_group_id))) return res.status(400).json({ error: "Bill group not found" });
-    set("bill_group_id", b.bill_group_id || null);
-  }
   if ("pod_pending" in b) set("pod_pending", !!b.pod_pending);
-  if ("unloading_date" in b) {
-    if (b.unloading_date && !isDate(b.unloading_date)) return res.status(400).json({ error: "Unloading date is invalid" });
-    set("unloading_date", b.unloading_date || null);
-  }
-  if ("bill_note" in b) set("bill_note", String(b.bill_note || "").trim().slice(0, 80) || null);
   if (!sets.length) return res.json({ ok: true });
   await db.prepare(`UPDATE lrs SET ${sets.join(", ")} WHERE id = ?`).run(...vals, lr.id);
   res.json({ ok: true });

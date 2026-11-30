@@ -158,7 +158,7 @@ function Cover({ data }) {
               <tr className="font-bold">
                 <td className={c} colSpan={5}>Total Trip = {s.trips.length}</td>
                 <td className={`${c} text-right`}>{(() => { const q = s.trips.reduce((a, t) => a + (t.qty || 0), 0); return q ? num(q) : ""; })()}</td>
-                <td className={c} colSpan={4} />
+                <td className={c} colSpan={3} />
               </tr>
             </tbody>
           </table>

@@ -335,7 +335,7 @@ export function tripSections(data) {
 }
 
 // Columns of the trip list, as on the client's sheet.
-export const TRIP_COLS = ["Sr", "Date", "LR No", "Vehicle No", "Invoice No", "Qty", "From", "To", "Unloading", "Hold / Express"];
+export const TRIP_COLS = ["Sr", "Date", "LR No", "Vehicle No", "Invoice No", "Qty", "From", "To", "Unloading Date"];
 export const tripCells = (t, i) => [
   i + 1,
   dmy(t.lr_date),
@@ -345,8 +345,7 @@ export const tripCells = (t, i) => [
   t.qty ? num(t.qty) : "—",
   t.from_location,
   t.to_location,
-  dmy(t.unloading_date),
-  t.bill_note || "",
+  dmy(t.unloaded_on), // set when the Receiver marks the LR Delivered
 ];
 export const podAmount = (t) => (t.route ? t.route.rate + (t.route.mathadi || 0) : 0);
 
@@ -410,7 +409,7 @@ export function CreativeCover({ data, last }) {
                 <tr className="font-bold" style={{ borderTop: `1.5px solid ${C.ink}` }}>
                   <td className={td} colSpan={5}>Total trips = {s.trips.length}</td>
                   <td className={`${td} text-right`}>{(() => { const q = s.trips.reduce((a, t) => a + (t.qty || 0), 0); return q ? num(q) : "—"; })()}</td>
-                  <td className={td} colSpan={4} />
+                  <td className={td} colSpan={3} />
                 </tr>
               </tfoot>
             </table>

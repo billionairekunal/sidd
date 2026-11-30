@@ -80,7 +80,7 @@ export const api = {
   billing: {
     period: (client, month, half) => request(`/billing/period?${new URLSearchParams({ client, month, half })}`),
     generate: (payload) => request("/billing/generate", { method: "POST", body: payload }),
-    // fields: route_id, bill_group_id, pod_pending, unloading_date, bill_note
+    // fields: route_id, pod_pending
     updateTrip: (lrId, fields) => request("/billing/lr-route", { method: "POST", body: { lrId, ...fields } }),
     createGroup: (payload) => request("/billing/groups", { method: "POST", body: payload }),
     updateGroup: (id, payload) => request(`/billing/groups/${id}`, { method: "PATCH", body: payload }),
