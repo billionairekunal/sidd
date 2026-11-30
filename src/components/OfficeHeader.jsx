@@ -9,7 +9,6 @@ const TABS = [
   { to: "/", label: "Overview", officeOnly: true },
   { to: "/lrs/new", label: "Direct Dispatch", creatorOnly: true }, // Office does not create LRs
   { to: "/lrs", label: "History" },
-  { to: "/reports", label: "Live Arrivals", officeOnly: true },
   { to: "/fleet", label: "Fleet", officeOnly: true },
   { to: "/billing", label: "Billing", officeOnly: true },
   { to: "/payments", label: "Payments", officeOnly: true },

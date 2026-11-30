@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  TrendingUp,
   FilePlus2,
   Truck,
   Wallet,
@@ -31,7 +30,6 @@ const NAV_BY_ROLE = {
       section: "Main",
       items: [
         { to: "/", label: "Dashboard", icon: LayoutDashboard },
-        { to: "/reports", label: "Live Arrivals", icon: TrendingUp },
       ],
     },
     {

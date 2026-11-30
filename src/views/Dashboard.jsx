@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Truck, CheckCircle2, AlertTriangle, FileText, History, TrendingUp, Wallet } from "lucide-react";
+import { Truck, CheckCircle2, AlertTriangle, FileText, History, Wallet } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
 import { api } from "../lib/api";
 import StatusBadge from "../components/StatusBadge";
@@ -76,7 +76,6 @@ export default function Dashboard() {
 
         <section className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5">
           <OutlineButton icon={History} onClick={() => router.push("/lrs")}>View History</OutlineButton>
-          <OutlineButton icon={TrendingUp} onClick={() => router.push("/reports")}>Live Arrivals</OutlineButton>
           <OutlineButton icon={Wallet} onClick={() => router.push("/payments")}>Payments</OutlineButton>
         </section>
 
