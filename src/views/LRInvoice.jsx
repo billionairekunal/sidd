@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
+import { useDesign, DesignSwitch, CreativeWayBill } from "./CreativePrint";
 
 // Way Bill — same fields as the printed paper way bill, nothing extra.
 // ponytail: blessing / cell are blank until confirmed from the paper; each line hides while empty.
@@ -74,6 +75,7 @@ export default function LRInvoice() {
   const [lr, setLr] = useState(null);
   const [error, setError] = useState("");
   const [copy, setCopy] = useState("all");
+  const [design, setDesign] = useDesign();
 
   useEffect(() => {
     api.lrs.get(id).then(setLr).catch((err) => setError(err.message));
@@ -104,7 +106,8 @@ export default function LRInvoice() {
         <Link href={`/lrs/${lr.id}`} className="text-sm font-medium text-[#1b2a4a] hover:underline">
           ← Back to {lr.lr_no}
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DesignSwitch value={design} onChange={setDesign} />
           <select
             value={copy}
             onChange={(e) => setCopy(e.target.value)}
@@ -130,9 +133,13 @@ export default function LRInvoice() {
       </div>
 
       <div className="space-y-6 print:space-y-0">
-        {copies.map((c, i) => (
-          <WayBill key={c} lr={lr} copyLabel={c} fit={fit} last={i === copies.length - 1} />
-        ))}
+        {copies.map((c, i) =>
+          design === "creative" ? (
+            <CreativeWayBill key={c} lr={lr} copyLabel={c} fit={fit} last={i === copies.length - 1} companyName={COMPANY.name} />
+          ) : (
+            <WayBill key={c} lr={lr} copyLabel={c} fit={fit} last={i === copies.length - 1} />
+          )
+        )}
       </div>
     </div>
   );

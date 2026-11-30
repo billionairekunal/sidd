@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
 import { routeLabel, billTitle } from "../lib/billing";
+import { useDesign, DesignSwitch, CreativeBill, CreativeCover } from "./CreativePrint";
 
 // Bill letterhead — copied from the paper bill.
 // ponytail: phone 1 is 11 digits on the paper too ("98224344005"); confirm and fix here.
@@ -33,6 +34,7 @@ export default function BillPrint() {
   const halves = q.get("half") === "both" ? [1, 2] : [Number(q.get("half"))];
   const [bunches, setBunches] = useState(null);
   const [error, setError] = useState("");
+  const [design, setDesign] = useDesign();
 
   useEffect(() => {
     Promise.all(halves.map((h) => api.billing.period(client, month, h)))
@@ -52,7 +54,8 @@ export default function BillPrint() {
     <div className="min-h-screen bg-[#e5e7eb] print:bg-white py-6 print:py-0 overflow-x-auto">
       <div className="print:hidden max-w-[210mm] mx-auto mb-4 px-3 flex flex-wrap items-center justify-between gap-3">
         <Link href="/billing" className="text-sm font-medium text-[#1b2a4a] hover:underline">← Back to Billing</Link>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <DesignSwitch value={design} onChange={setDesign} />
           <span className="text-sm text-[#374151]">
             {bunches.reduce((n, b) => n + 1 + b.bills.filter(printable).length, 0)} pages
           </span>
@@ -62,8 +65,8 @@ export default function BillPrint() {
         </div>
       </div>
       <div className="space-y-6 print:space-y-0">
-        {bunches.map((b) => (
-          <Bunch key={b.period.start} data={b} />
+        {bunches.map((b, i) => (
+          <Bunch key={b.period.start} data={b} creative={design === "creative"} lastBunch={i === bunches.length - 1} />
         ))}
       </div>
     </div>
@@ -73,9 +76,21 @@ export default function BillPrint() {
 // A returnable record with ₹0 (trips only carried forward) has no bill page.
 const printable = (bill) => bill.kind === "trip" || (bill.bill_no && bill.total > 0);
 
-function Bunch({ data }) {
+function Bunch({ data, creative, lastBunch }) {
   const tripBills = data.bills.filter((b) => b.kind === "trip");
   const ret = data.returnableBill && printable(data.returnableBill) ? data.returnableBill : null;
+  if (creative) {
+    const bills = [...tripBills, ...(ret ? [ret] : [])];
+    const isLast = (i) => lastBunch && i === bills.length - 1;
+    return (
+      <>
+        <CreativeCover data={data} tripBills={tripBills} ret={ret} last={lastBunch && !bills.length} />
+        {bills.map((b, i) => (
+          <CreativeBill key={b.id} bill={b} client={data.client} period={data.period} last={isLast(i)} />
+        ))}
+      </>
+    );
+  }
   return (
     <>
       <Cover data={data} tripBills={tripBills} ret={ret} />

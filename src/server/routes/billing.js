@@ -95,7 +95,7 @@ async function nextSeq(prefix) {
 }
 
 const tripParticulars = (t) =>
-  `LR ${t.lr_no} dt. ${ddmmyyyy(t.lr_date)} · Vehicle ${t.vehicle_no || "—"} · ${routeLabel(t.route)}`;
+  `${/^LR/i.test(t.lr_no) ? "" : "LR "}${t.lr_no} dt. ${ddmmyyyy(t.lr_date)} · Vehicle ${t.vehicle_no || "—"} · ${routeLabel(t.route)}`;
 
 const returnableParticulars = (x) =>
   `Returnable empties ${routeLabel(x.route)}: ${x.trips} trips this fortnight + ${x.carryIn} carried = ${x.counted} → ` +
