@@ -9,6 +9,7 @@ import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
 import { LR_CATEGORIES } from "../components/LRCategory";
+import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
 const SCANNABLE = {
@@ -78,6 +79,51 @@ export default function NewLR() {
     api.vehicles.list().then(setVehicles).catch((err) => setError(err.message));
     api.clients.list().then(setClients).catch((err) => setError(err.message));
   }, []);
+
+  // Rate-card routes of the consignor's client (e.g. Kalyani). The LR saves the chosen route so
+  // Billing charges exactly that rate. how: "auto" = suggested from From/To + truck,
+  // "picked" = chosen from the list, "off" = "Not on rate card".
+  const [rateRoutes, setRateRoutes] = useState([]);
+  const [route, setRoute] = useState({ id: "", how: "auto" });
+
+  useEffect(() => {
+    const name = form.consignorName.trim();
+    if (!name) return setRateRoutes([]);
+    const t = setTimeout(() => {
+      api.lrs.routes(name).then((d) => setRateRoutes(d.routes)).catch(() => setRateRoutes([]));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [form.consignorName]);
+
+  const vehicleType = vehicles.find((v) => String(v.id) === form.vehicleId)?.vehicle_type;
+
+  useEffect(() => {
+    setRoute((cur) => {
+      if (cur.how === "off") return cur;
+      const axle = axleOf(vehicleType);
+      if (cur.how === "picked") {
+        const r = rateRoutes.find((x) => x.id === cur.id);
+        if (r && r.from_location === form.fromLocation && r.to_location === form.toLocation) {
+          // Same trip at the truck's axle rate (Kia / Chennai: Multi vs Single Axle).
+          const sib = axle && r.axle && r.axle !== axle &&
+            rateRoutes.find((x) => x.from_location === r.from_location && x.to_location === r.to_location && x.axle === axle);
+          return sib ? { id: sib.id, how: "picked" } : cur;
+        }
+      }
+      const m = matchRoute({ from_location: form.fromLocation, to_location: form.toLocation, vehicle_type: vehicleType }, rateRoutes);
+      const id = m ? m.id : "";
+      return cur.how === "auto" && cur.id === id ? cur : { id, how: "auto" };
+    });
+  }, [form.fromLocation, form.toLocation, vehicleType, rateRoutes]);
+
+  function pickRoute(value) {
+    if (value === "none") return setRoute({ id: "", how: "off" });
+    const r = rateRoutes.find((x) => String(x.id) === value);
+    setForm((f) => ({ ...f, fromLocation: r.from_location, toLocation: r.to_location }));
+    clearAi("fromLocation");
+    clearAi("toLocation");
+    setRoute({ id: r.id, how: "picked" });
+  }
 
   const availableVehicles = useMemo(
     () =>
@@ -187,6 +233,7 @@ export default function NewLR() {
         ...rest,
         ...(showFreightTerms ? { freightTerms } : {}),
         vehicleId: form.vehicleId ? Number(form.vehicleId) : null,
+        routeId: route.id || null,
         amount: totalAmount,
         items,
       });
@@ -304,6 +351,44 @@ export default function NewLR() {
               </Field>
             </div>
           </div>
+
+          {rateRoutes.length > 0 && (
+            <div className="pt-md border-t border-hairline">
+              <label className="flex flex-col gap-xs text-sm">
+                <span className="font-medium text-on-surface-variant flex items-center gap-2 flex-wrap">
+                  Route (rate card)
+                  {route.id && route.how === "auto" && (
+                    <span className="inline-flex items-center rounded bg-[#e8f7ee] text-[#15803d] text-[10.5px] font-bold uppercase tracking-wide px-1.5 py-0.5">
+                      Suggested · check
+                    </span>
+                  )}
+                </span>
+                <Select
+                  value={route.how === "off" ? "none" : route.id ? String(route.id) : ""}
+                  onChange={pickRoute}
+                  placeholder="Pick the route"
+                  options={[
+                    { value: "none", label: "Not on rate card", hint: "Office sets the route at billing" },
+                    ...rateRoutes.map((r) => ({ value: String(r.id), label: routeLabel(r) })),
+                  ]}
+                />
+              </label>
+              <p className="text-[12px] text-on-surface-variant mt-1">
+                {route.id
+                  ? (() => {
+                      const r = rateRoutes.find((x) => x.id === route.id);
+                      return r?.axle && axleOf(vehicleType) === r.axle
+                        ? `${axleLabel(r.axle)} picked from the truck (${vehicleType}).`
+                        : r?.axle && !vehicleType
+                          ? `This route's rate depends on the truck — pick the vehicle to confirm ${axleLabel(r.axle)}.`
+                          : "Picking a route fills From and To. Billing uses this route's rate.";
+                    })()
+                  : route.how === "off"
+                    ? "Not on the rate card — Office will set the route when billing."
+                    : "Pick the route, or type From / To below and it will be suggested."}
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg pt-md border-t border-hairline">
             <Field label="From" ai={aiFilled.has("fromLocation")}>

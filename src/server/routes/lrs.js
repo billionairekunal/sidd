@@ -1,5 +1,6 @@
 import { db, withTransaction, NOW, TODAY_IST, istDate } from "../db.js";
 import { requireRole, route } from "../auth.js";
+import { clientForConsignor } from "./billing.js";
 
 const STATUSES = ["Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 
@@ -36,10 +37,14 @@ async function serializeMany(rows) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id).filter(Boolean))];
-  const [items, logs, vehicles] = await Promise.all([
+  const routeIds = [...new Set(rows.map((r) => r.route_id).filter(Boolean))];
+  const [items, logs, vehicles, routes] = await Promise.all([
     db.prepare("SELECT * FROM lr_items WHERE lr_id = ANY(?::int[]) ORDER BY id").all(ids),
     db.prepare("SELECT * FROM lr_status_log WHERE lr_id = ANY(?::int[]) ORDER BY changed_at, id").all(ids),
     vehicleIds.length ? db.prepare("SELECT * FROM vehicles WHERE id = ANY(?::int[])").all(vehicleIds) : [],
+    routeIds.length
+      ? db.prepare("SELECT id, from_location, to_location, axle FROM rate_routes WHERE id = ANY(?::int[])").all(routeIds)
+      : [],
   ]);
   const vehicleById = new Map(vehicles.map((v) => [v.id, v]));
   return rows.map((row) => ({
@@ -47,6 +52,7 @@ async function serializeMany(rows) {
     items: items.filter((i) => i.lr_id === row.id),
     statusLog: logs.filter((l) => l.lr_id === row.id),
     vehicle: row.vehicle_id ? vehicleById.get(row.vehicle_id) ?? null : null,
+    rateRoute: routes.find((r) => r.id === row.route_id) ?? null,
   }));
 }
 
@@ -311,10 +317,21 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     amount,
     remarks,
     items,
+    routeId,
   } = req.body || {};
 
   if (category !== "line" && category !== "local") {
     return res.status(400).json({ error: "Choose Local or Line for this LR" });
+  }
+  if (routeId) {
+    // The rate-card route must belong to this consignor's client (Billing bills it at that route).
+    const [r, client] = await Promise.all([
+      db.prepare("SELECT client_name FROM rate_routes WHERE id = ?").get(routeId),
+      clientForConsignor(consignorName),
+    ]);
+    if (!r || r.client_name !== client?.name) {
+      return res.status(400).json({ error: "That route isn't on this consignor's rate card" });
+    }
   }
   if (vehicleId) {
     const v = await db.prepare("SELECT vehicle_no, category FROM vehicles WHERE id = ?").get(vehicleId);
@@ -342,8 +359,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         `INSERT INTO lrs
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, delivery_at, eway_bill_no,
-           freight_terms, amount, status, remarks, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           freight_terms, amount, status, remarks, created_by, route_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         lrNo,
@@ -364,7 +381,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         amount || 0,
         lrStatus,
         remarks || null,
-        req.user?.id || null
+        req.user?.id || null,
+        routeId || null
       );
 
     const lrId = result.lastInsertRowid;

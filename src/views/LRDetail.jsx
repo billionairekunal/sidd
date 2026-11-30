@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
+import { routeLabel } from "../lib/billing";
 import OfficeHeader from "../components/OfficeHeader";
 
 const NEXT_STATUS = {
@@ -112,6 +113,9 @@ export default function LRDetail() {
           </h3>
           <p className="font-medium">
             {lr.from_location} → {lr.to_location}
+          </p>
+          <p className="text-sm text-on-surface-variant">
+            Rate card: {lr.rateRoute ? routeLabel(lr.rateRoute) : "not set (picked at billing)"}
           </p>
         </div>
         <div>

@@ -2,7 +2,7 @@ import { db, withTransaction } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
 import {
-  fortnight, previousFortnight, isMonth, clientKey, matchRoute, billTotals, returnable, routeLabel, returnRate,
+  fortnight, previousFortnight, isMonth, clientKey, norm, matchRoute, billTotals, returnable, routeLabel, returnRate,
 } from "../../lib/billing.js";
 
 const office = { roles: ["owner", "dispatcher"] };
@@ -227,6 +227,24 @@ export const updateBill = route(office, async (req, res) => {
 export const removeBill = route(office, async (req, res) => {
   await db.prepare("DELETE FROM bills WHERE id = ?").run(req.params.id);
   res.json({ ok: true });
+});
+
+// Client a consignor name belongs to (same first word, see clientKey), or null.
+export async function clientForConsignor(consignor) {
+  const key = norm(consignor);
+  if (!key) return null;
+  const clients = await db.prepare("SELECT name FROM clients").all();
+  return clients.find((c) => clientKey(c.name) && key.startsWith(clientKey(c.name))) || null;
+}
+
+// GET ?consignor= → that client's rate-card routes for New LR. No rates: the LR Creator picks the
+// route, money stays with Office.
+export const routesForConsignor = route({ roles: ["owner", "dispatcher", "creator"] }, async (req, res) => {
+  const client = await clientForConsignor(req.query.consignor);
+  const routes = client
+    ? await db.prepare("SELECT id, from_location, to_location, axle FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name)
+    : [];
+  res.json({ client: client?.name || null, routes });
 });
 
 // ---- Rate card ----

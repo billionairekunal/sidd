@@ -102,6 +102,7 @@ export const api = {
     setStatus: (id, status, note) =>
       request(`/lrs/${id}/status`, { method: "PATCH", body: { status, note } }),
     summary: () => request("/lrs/stats/summary"),
+    routes: (consignor) => request(`/lrs/routes?${new URLSearchParams({ consignor })}`),
     deliveryPending: () => request("/lrs/delivery/pending"),
     deliveryLog: (params = {}) => {
       const qs = new URLSearchParams(
