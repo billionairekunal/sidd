@@ -34,7 +34,12 @@ async function loadPeriod(clientName, p) {
     // Consignor typed many ways → match on the client's first word (see clientKey).
     db.prepare(
       `SELECT l.id, l.lr_no, l.lr_date, l.category, l.status, l.consignor_name, l.from_location, l.to_location,
-              l.route_id, l.vehicle_id, v.vehicle_no, v.vehicle_type
+              l.route_id, l.vehicle_id, v.vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
+              -- Goods for the cover list: material names, packages and weight (first number in each typed field).
+              -- No question marks in this SQL, not even in comments: db.prepare turns each one into a parameter.
+              (SELECT string_agg(DISTINCT NULLIF(trim(i.said_to_contain), ''), ', ') FROM lr_items i WHERE i.lr_id = l.id) AS material,
+              (SELECT sum(substring(i.no_of_pkgs FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS qty,
+              (SELECT sum(substring(i.weight_kg FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS weight
          FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
         WHERE l.lr_date BETWEEN ? AND ? AND l.status <> 'Cancelled'
           AND regexp_replace(lower(l.consignor_name), '[^a-z0-9]', '', 'g') LIKE ?
