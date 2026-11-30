@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "../lib/api";
 import StatusBadge from "../components/StatusBadge";
 import OfficeHeader from "../components/OfficeHeader";
+import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
 
 const STATUS_TABS = ["All", "Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 
@@ -13,6 +14,7 @@ export default function LRList() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [status, setStatus] = useState("All");
+  const [category, setCategory] = useState(""); // "" = Local and Line
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [search, setSearch] = useState(searchParams.get("search") || "");
@@ -29,10 +31,10 @@ export default function LRList() {
 
   useEffect(() => {
     api.lrs
-      .list({ status, dateFrom, dateTo, search, page, pageSize: 10 })
+      .list({ status, category, dateFrom, dateTo, search, page, pageSize: 10 })
       .then(setResult)
       .catch((err) => setError(err.message));
-  }, [status, dateFrom, dateTo, search, page]);
+  }, [status, category, dateFrom, dateTo, search, page]);
 
   useEffect(() => {
     api.lrs.summary().then(setSummary).catch(() => {});
@@ -71,6 +73,23 @@ export default function LRList() {
           ))}
         </div>
         <div className="flex flex-wrap gap-md items-center">
+          <div className="inline-flex rounded-lg border border-hairline p-0.5 bg-surface-container-low">
+            {[{ value: "", label: "All types" }, ...LR_CATEGORIES].map((c) => (
+              <button
+                key={c.value}
+                onClick={() => {
+                  setCategory(c.value);
+                  setPage(1);
+                }}
+                aria-pressed={category === c.value}
+                className={`px-md py-1.5 rounded-md text-sm font-medium ${
+                  category === c.value ? "bg-primary text-on-primary" : "text-on-surface-variant hover:text-ink-secondary"
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
           <input
             type="text"
             placeholder="Search by LR, Consignor, or Invoice…"
@@ -114,7 +133,10 @@ export default function LRList() {
                   className="w-full text-left px-4 py-3.5 active:bg-surface-container-low"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-[14.5px] font-bold text-primary">#{lr.lr_no}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="text-[14.5px] font-bold text-primary">#{lr.lr_no}</span>
+                      <CategoryBadge value={lr.category} />
+                    </span>
                     <StatusBadge status={lr.status} />
                   </div>
                   <div className="flex items-center justify-between gap-3 mt-1">
@@ -142,6 +164,7 @@ export default function LRList() {
             <thead>
               <tr className="bg-canvas-soft border-b border-hairline text-xs text-on-surface-variant uppercase tracking-wider">
                 <th className="py-sm px-lg">LR Number</th>
+                <th className="py-sm px-lg">Type</th>
                 <th className="py-sm px-lg">Date</th>
                 <th className="py-sm px-lg">Consignor</th>
                 <th className="py-sm px-lg">Route</th>
@@ -160,6 +183,9 @@ export default function LRList() {
                     onClick={() => router.push(`/lrs/${lr.id}`)}
                   >
                     <td className="py-sm px-lg font-medium text-primary">#{lr.lr_no}</td>
+                    <td className="py-sm px-lg">
+                      <CategoryBadge value={lr.category} />
+                    </td>
                     <td className="py-sm px-lg text-on-surface-variant">{lr.lr_date}</td>
                     <td className="py-sm px-lg">{lr.consignor_name}</td>
                     <td className="py-sm px-lg text-on-surface-variant">
@@ -179,7 +205,7 @@ export default function LRList() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-lg px-lg text-center text-on-surface-variant">
+                  <td colSpan={9} className="py-lg px-lg text-center text-on-surface-variant">
                     No lorry receipts match these filters.
                   </td>
                 </tr>

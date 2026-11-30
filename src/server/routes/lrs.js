@@ -70,13 +70,17 @@ async function nextLrNumber() {
 }
 
 export const list = route(async (req, res) => {
-  const { status, dateFrom, dateTo, search, page = "1", pageSize = "10" } = req.query;
+  const { status, category, dateFrom, dateTo, search, page = "1", pageSize = "10" } = req.query;
 
   const clauses = [];
   const params = [];
   if (status && status !== "All") {
     clauses.push("status = ?");
     params.push(status);
+  }
+  if (category === "line" || category === "local") {
+    clauses.push("category = ?");
+    params.push(category);
   }
   if (dateFrom) {
     clauses.push("lr_date >= ?");
@@ -291,6 +295,7 @@ export const get = route(async (req, res) => {
 
 export const create = route(requireRole(["owner", "dispatcher", "creator"]), async (req, res) => {
   const {
+    category,
     lrDate,
     consignorName,
     consignorAddress,
@@ -308,6 +313,17 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     items,
   } = req.body || {};
 
+  if (category !== "line" && category !== "local") {
+    return res.status(400).json({ error: "Choose Local or Line for this LR" });
+  }
+  if (vehicleId) {
+    const v = await db.prepare("SELECT vehicle_no, category FROM vehicles WHERE id = ?").get(vehicleId);
+    if (!v) return res.status(400).json({ error: "Vehicle not found" });
+    if (v.category !== category) {
+      return res.status(400).json({ error: `${v.vehicle_no} is a ${v.category} vehicle — pick a ${category} vehicle for a ${category} LR` });
+    }
+  }
+
   if (!consignorName || !consigneeName || !fromLocation || !toLocation || !lrDate) {
     return res.status(400).json({
       error: "consignorName, consigneeName, fromLocation, toLocation, and lrDate are required",
@@ -324,13 +340,14 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     const result = await db
       .prepare(
         `INSERT INTO lrs
-          (lr_no, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
+          (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, delivery_at, eway_bill_no,
            freight_terms, amount, status, remarks, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         lrNo,
+        category,
         lrDate,
         consignorName.trim(),
         consignorAddress || null,

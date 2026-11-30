@@ -8,6 +8,7 @@ import OfficeHeader from "../components/OfficeHeader";
 import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
+import { LR_CATEGORIES } from "../components/LRCategory";
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
 const SCANNABLE = {
@@ -52,6 +53,7 @@ export default function NewLR() {
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
+    category: "", // "local" | "line" — chosen first, before the rest of the form shows
     lrDate: todayLocalDate(),
     consignorName: "",
     consignorAddress: "",
@@ -78,8 +80,11 @@ export default function NewLR() {
   }, []);
 
   const availableVehicles = useMemo(
-    () => vehicles.filter((v) => v.status === "Available" || String(v.id) === form.vehicleId),
-    [vehicles, form.vehicleId]
+    () =>
+      vehicles.filter(
+        (v) => v.category === form.category && (v.status === "Available" || String(v.id) === form.vehicleId)
+      ),
+    [vehicles, form.vehicleId, form.category]
   );
 
   const totalAmount = useMemo(
@@ -93,6 +98,14 @@ export default function NewLR() {
       const next = new Set(prev);
       next.delete(key);
       return next;
+    });
+  }
+
+  // Switching Local/Line drops a vehicle from the other category.
+  function setCategory(category) {
+    setForm((f) => {
+      const v = vehicles.find((x) => String(x.id) === f.vehicleId);
+      return { ...f, category, vehicleId: v && v.category !== category ? "" : f.vehicleId };
     });
   }
 
@@ -128,12 +141,14 @@ export default function NewLR() {
     let vehicleNote = "";
     if (fields.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
-      if (v && v.status === "Available") {
+      if (v && v.status === "Available" && v.category === form.category) {
         patch.vehicleId = String(v.id);
         filled.add("vehicleId");
       } else {
         vehicleNote = v
-          ? `Vehicle ${v.vehicle_no} is ${v.status.toLowerCase()} right now, so it wasn't selected.`
+          ? v.category !== form.category
+            ? `Vehicle ${v.vehicle_no} is a ${v.category === "local" ? "Local" : "Line"} vehicle, so it wasn't selected. Switch the LR type at the top to use it.`
+            : `Vehicle ${v.vehicle_no} is ${v.status.toLowerCase()} right now, so it wasn't selected.`
           : `Vehicle "${fields.vehicleNo}" isn't in your vehicle list — pick it by hand or add it in Vehicles & Clients.`;
       }
     }
@@ -194,6 +209,10 @@ export default function NewLR() {
         </p>
       </header>
 
+      {!form.category ? (
+        <CategoryChooser onPick={setCategory} />
+      ) : (
+      <>
       <ScanLR onResult={applyScan} />
 
       {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
@@ -202,6 +221,25 @@ export default function NewLR() {
 
       <form onSubmit={handleSubmit} className="space-y-xl">
         <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
+          <div className="flex flex-wrap items-center gap-md pb-md border-b border-hairline">
+            <span className="text-sm font-medium text-on-surface-variant">LR type</span>
+            <div className="inline-flex rounded-lg border border-hairline p-0.5 bg-surface-container-low">
+              {LR_CATEGORIES.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  onClick={() => setCategory(c.value)}
+                  aria-pressed={form.category === c.value}
+                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+                    form.category === c.value ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:text-ink-secondary"
+                  }`}
+                >
+                  <c.Icon className="w-4 h-4" strokeWidth={2} />
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             <Field label="Date" ai={aiFilled.has("lrDate")}>
               <input
@@ -212,7 +250,7 @@ export default function NewLR() {
                 required
               />
             </Field>
-            <Field label="Vehicle (available only)" ai={aiFilled.has("vehicleId")}>
+            <Field label={`${form.category === "local" ? "Local" : "Line"} vehicle (available only)`} ai={aiFilled.has("vehicleId")}>
               <Select
                 value={form.vehicleId}
                 onChange={(v) => updateField("vehicleId", v)}
@@ -495,8 +533,37 @@ export default function NewLR() {
           </button>
         </div>
       </form>
+      </>
+      )}
       </div>
     </div>
+  );
+}
+
+// First step of a new LR: only the two LR types.
+function CategoryChooser({ onPick }) {
+  return (
+    <section className="space-y-md">
+      <h2 className="text-lg font-semibold text-ink-secondary">What kind of LR is this?</h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-lg max-w-2xl">
+        {LR_CATEGORIES.map((c) => (
+          <button
+            key={c.value}
+            type="button"
+            onClick={() => onPick(c.value)}
+            className="group text-left bg-surface rounded-xl border-2 border-hairline hover:border-primary focus-visible:border-primary focus:outline-none p-xl flex items-center gap-lg transition-colors"
+          >
+            <span className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 ${c.cls}`}>
+              <c.Icon className="w-7 h-7" strokeWidth={2} />
+            </span>
+            <span>
+              <span className="block text-2xl font-bold text-ink-secondary group-hover:text-primary">{c.label}</span>
+              <span className="block text-sm text-on-surface-variant mt-0.5">{c.hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
