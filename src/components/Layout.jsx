@@ -20,6 +20,7 @@ import {
   CalendarClock,
   Receipt,
   FileStack,
+  HandCoins,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
 
@@ -50,6 +51,7 @@ const NAV_BY_ROLE = {
       items: [
         { to: "/billing", label: "Billing", icon: FileStack },
         { to: "/payments", label: "Payments", icon: Wallet },
+        { to: "/payouts", label: "Salaries & Trips", icon: HandCoins },
         { to: "/expenses", label: "Expenses", icon: Receipt },
       ],
     },

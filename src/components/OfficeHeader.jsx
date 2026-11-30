@@ -13,6 +13,7 @@ const TABS = [
   { to: "/fleet", label: "Fleet", officeOnly: true },
   { to: "/billing", label: "Billing", officeOnly: true },
   { to: "/payments", label: "Payments", officeOnly: true },
+  { to: "/payouts", label: "Salaries", officeOnly: true },
   { to: "/expenses", label: "Expenses", officeOnly: true },
 ];
 

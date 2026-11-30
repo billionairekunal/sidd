@@ -77,6 +77,21 @@ export const api = {
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
   },
 
+  payroll: {
+    month: (month) => request(`/payroll/month?${new URLSearchParams({ month })}`),
+    saveInputs: (payload) => request("/payroll/month", { method: "PATCH", body: payload }),
+    pay: (payload) => request("/payroll/pay", { method: "POST", body: payload }),
+    lineTrips: (month) => request(`/payroll/line-trips?${new URLSearchParams({ month })}`),
+    saveSheet: (payload) => request("/payroll/line-trips", { method: "POST", body: payload }),
+    people: () => request("/payroll/people"),
+    createPerson: (payload) => request("/payroll/people", { method: "POST", body: payload }),
+    updatePerson: (id, payload) => request(`/payroll/people/${id}`, { method: "PATCH", body: payload }),
+    removePerson: (id) => request(`/payroll/people/${id}`, { method: "DELETE" }),
+    norms: () => request("/payroll/norms"),
+    createNorm: (payload) => request("/payroll/norms", { method: "POST", body: payload }),
+    updateNorm: (id, payload) => request(`/payroll/norms/${id}`, { method: "PATCH", body: payload }),
+    removeNorm: (id) => request(`/payroll/norms/${id}`, { method: "DELETE" }),
+  },
   billing: {
     period: (client, month, half) => request(`/billing/period?${new URLSearchParams({ client, month, half })}`),
     generate: (payload) => request("/billing/generate", { method: "POST", body: payload }),

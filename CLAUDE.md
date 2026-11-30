@@ -81,6 +81,15 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   (Sr, Date, LR, Vehicle, Invoice, Qty, From, To, Unloading Date) + POD pending + bills list, then each
   "Tax Invoice"; Creative / Classic designs. Old `kind=trip` bills (one per LR) still display.
   Rules check (rebuilds real Excel bills to the rupee): `node src/lib/billing.check.mjs`.
+- **Salaries & Trips** (`/payouts`, Office): `payees` = local drivers / line drivers / office staff
+  (fixed salary, bhatta per month, truck, `default_rate`) + `payee_rates` (company/place → ₹ per trip).
+  Trips per driver = LRs of the month whose `lrs.driver_id` (set on LR create from the truck's driver)
+  or truck is theirs. Local drivers: fixed + bhatta + Σ trip rate (best place match on To / consignee,
+  else default rate, else flagged) − advance taken ± adjustment (`payroll` row per person per month).
+  Line drivers are paid the trip advance: `trip_norms` (route + SXL/MXL → advance, diesel L, AdBlue,
+  maintenance) pre-fill `trip_sheets` per line LR. "Pay" / "Give" write the money into `expenses`
+  (Salary / Driver Payment / Diesel & Fuel) and Undo deletes it. Real people & rates live only in the DB.
+  Rules check: `node src/lib/payroll.check.mjs`.
 - Mobile: phone top bar + drawer + bottom tabs; Gate/Delivery/History/goods lines become cards.
 
 ## Conventions

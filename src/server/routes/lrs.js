@@ -359,8 +359,10 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         `INSERT INTO lrs
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, delivery_at, eway_bill_no,
-           freight_terms, amount, status, remarks, created_by, route_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           freight_terms, amount, status, remarks, created_by, route_id, driver_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           -- driver = the truck's current driver (Payments), kept even if the truck changes hands
+           (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1))`
       )
       .run(
         lrNo,
@@ -382,7 +384,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         lrStatus,
         remarks || null,
         req.user?.id || null,
-        routeId || null
+        routeId || null,
+        vehicleId || null
       );
 
     const lrId = result.lastInsertRowid;

@@ -39,7 +39,8 @@ const SYNONYMS = [
 const words = (s) => {
   let t = String(s || "").toLowerCase();
   for (const [re, to] of SYNONYMS) t = t.replace(re, to);
-  return new Set(t.split(/[^a-z0-9]+/).filter(Boolean));
+  // "Motors" = "Motor", "Logistics" = "Logistic" (plurals written both ways).
+  return new Set(t.split(/[^a-z0-9]+/).filter(Boolean).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w)));
 };
 
 // How well two place names match, 0 = not at all. One name's words must all appear in the other
