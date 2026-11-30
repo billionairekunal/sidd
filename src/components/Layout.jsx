@@ -21,6 +21,7 @@ import {
   FileStack,
   HandCoins,
 } from "lucide-react";
+import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
 
 // `match(pathname)` decides the active item; default is exact match.
@@ -90,17 +91,7 @@ const ROLE_LABEL = {
   receiver: "Receiving / Warehouse",
 };
 
-function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" className="w-8 h-8 shrink-0" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#13829f" />
-      <path d="M7 11h11v9H7z" fill="#fff" />
-      <path d="M18 14h4.5l2.5 3.2V20H18z" fill="#bfe3ec" />
-      <circle cx="11" cy="21.5" r="2.2" fill="#0e6a83" stroke="#fff" strokeWidth="1.4" />
-      <circle cx="21.5" cy="21.5" r="2.2" fill="#0e6a83" stroke="#fff" strokeWidth="1.4" />
-    </svg>
-  );
-}
+const Logo = () => <BrandLogo size={34} />;
 
 // Bottom tab bar on phones: each role's most-used screens (everything else is in the ☰ drawer).
 const BOTTOM_TABS = {

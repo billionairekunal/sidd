@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
+import BrandLogo from "../components/BrandLogo";
 import { useDesign, DesignSwitch, CreativeWayBill } from "./CreativePrint";
 
 // Way Bill — same fields as the printed paper way bill, nothing extra.
@@ -172,12 +173,7 @@ function WayBill({ lr, copyLabel, fit, last }) {
       {/* Header */}
       <header className={`border ${RULE} grid grid-cols-[1fr_52mm]`}>
         <div className="px-4 py-3 flex items-center gap-4">
-          <div
-            className="w-[58px] h-[58px] rounded-[999px] flex items-center justify-center text-white text-[22px] font-black shrink-0"
-            style={{ backgroundColor: NAVY }}
-          >
-            ST
-          </div>
+          <BrandLogo size={58} />
           <div className="min-w-0 text-center flex-1">
             {COMPANY.blessing && <p className="text-[9.5px] text-[#4b5563] mb-0.5">॥ {COMPANY.blessing} ॥</p>}
             <h1 className="text-[26px] leading-none font-black tracking-[0.06em] whitespace-nowrap" style={{ color: NAVY }}>

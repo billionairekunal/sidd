@@ -16,6 +16,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
+import BrandLogo from "../components/BrandLogo";
 
 const MODES = {
   office: {
@@ -90,9 +91,7 @@ export default function Login() {
           }}
         />
         <div className="relative flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
-            <Truck className="w-5 h-5" strokeWidth={2} />
-          </div>
+          <BrandLogo size={44} ring />
           <div>
             <p className="font-bold text-[16px] tracking-wide">SIDDHESHWER TRANSPORT</p>
             <p className="text-[12px] text-white/60">Fleet Owners &amp; Transport Contractors</p>
@@ -128,9 +127,7 @@ export default function Login() {
       <main className="flex items-center justify-center px-6 py-12">
         <div className="w-full max-w-[400px]">
           <div className="lg:hidden flex items-center gap-2.5 mb-8">
-            <div className="w-9 h-9 rounded-lg bg-primary text-white flex items-center justify-center">
-              <Truck className="w-5 h-5" />
-            </div>
+            <BrandLogo size={38} />
             <p className="font-bold text-ink-secondary">SIDDHESHWER TRANSPORT</p>
           </div>
 

@@ -4,6 +4,7 @@
 // bills). The "Classic" design stays in LRInvoice.jsx / BillPrint.jsx; the toolbar switch picks one.
 import { useEffect, useState } from "react";
 import { amountInWords } from "../lib/amountInWords";
+import BrandLogo from "../components/BrandLogo";
 import { routeLabel, billTitle } from "../lib/billing";
 
 export const C = {
@@ -76,17 +77,7 @@ export function DesignSwitch({ value, onChange }) {
 
 // ---------- Building blocks ----------
 
-export function Logo({ size = 56 }) {
-  return (
-    <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label="ST" className="shrink-0">
-      <circle cx="50" cy="50" r="49" fill="#ffffff" />
-      <circle cx="50" cy="50" r="44" fill="#0b0f19" />
-      <text x="50" y="52" textAnchor="middle" dominantBaseline="middle" fill="#ffffff" fontSize="38" fontWeight="800" fontFamily="Manrope, Arial, sans-serif" letterSpacing="-1">
-        ST
-      </text>
-    </svg>
-  );
-}
+export const Logo = ({ size = 56 }) => <BrandLogo size={size} ring />;
 
 function Stripes({ className = "" }) {
   return (
