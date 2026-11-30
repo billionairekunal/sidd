@@ -77,6 +77,18 @@ export const api = {
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
   },
 
+  billing: {
+    period: (client, month, half) => request(`/billing/period?${new URLSearchParams({ client, month, half })}`),
+    generate: (payload) => request("/billing/generate", { method: "POST", body: payload }),
+    setLrRoute: (lrId, routeId) => request("/billing/lr-route", { method: "POST", body: { lrId, routeId } }),
+    updateBill: (id, payload) => request(`/billing/bills/${id}`, { method: "PATCH", body: payload }),
+    removeBill: (id) => request(`/billing/bills/${id}`, { method: "DELETE" }),
+    rates: (client) => request(`/billing/rates?${new URLSearchParams({ client })}`),
+    createRate: (payload) => request("/billing/rates", { method: "POST", body: payload }),
+    updateRate: (id, payload) => request(`/billing/rates/${id}`, { method: "PATCH", body: payload }),
+    removeRate: (id) => request(`/billing/rates/${id}`, { method: "DELETE" }),
+    updateClient: (payload) => request("/billing/client", { method: "PATCH", body: payload }),
+  },
   lrs: {
     list: (params = {}) => {
       const qs = new URLSearchParams(

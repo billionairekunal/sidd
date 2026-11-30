@@ -19,6 +19,7 @@ import {
   X,
   CalendarClock,
   Receipt,
+  FileStack,
 } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
 
@@ -47,6 +48,7 @@ const NAV_BY_ROLE = {
     {
       section: "Finance",
       items: [
+        { to: "/billing", label: "Billing", icon: FileStack },
         { to: "/payments", label: "Payments", icon: Wallet },
         { to: "/expenses", label: "Expenses", icon: Receipt },
       ],

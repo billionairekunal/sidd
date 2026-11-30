@@ -1,0 +1,101 @@
+// Fortnightly client billing — pure rules shared by the API, the Billing screen and the print page.
+// Check: node src/lib/billing.check.mjs
+
+export const OUR_STATE = "27"; // Maharashtra: first two digits of our GSTIN
+export const RETURNABLE_EVERY = 4; // every 4 returnable trips are paid as 1 trip
+
+// Fortnight of a month: half 1 = 1st–15th, half 2 = 16th–month end. month = "YYYY-MM".
+export function fortnight(month, half) {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const start = half === 1 ? 1 : 16;
+  const end = half === 1 ? 15 : last;
+  const d = (n) => `${month}-${String(n).padStart(2, "0")}`;
+  const mon = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-IN", { month: "short", timeZone: "UTC" });
+  return { month, half, start: d(start), end: d(end), label: `${start}–${end} ${mon} ${y}` };
+}
+
+export const isMonth = (s) => typeof s === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+
+// The fortnight just before (for carrying returnable trips forward).
+export function previousFortnight(month, half) {
+  if (half === 2) return fortnight(month, 1);
+  const [y, m] = month.split("-").map(Number);
+  const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+  return fortnight(prev, 2);
+}
+
+export const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// LR consignor ↔ client: same first word ("KALYANI MAXION WHEELS PVT LTD", "Kalyani Marion Wheels" → Kalyani).
+export const clientKey = (name) => norm(String(name || "").trim().split(/\s+/)[0]);
+
+// Place words, with the spellings field staff use folded together.
+const SYNONYMS = [
+  [/mahindra\s*(?:and|&)\s*mahindra|m\s*&\s*m|m\s*and\s*m|mahindra/g, " mm "],
+  [/pithampur|pitampur/g, "pritampur"],
+  [/multi\s*ax[le]+|single\s*ax[le]+/g, " "],
+];
+const words = (s) => {
+  let t = String(s || "").toLowerCase();
+  for (const [re, to] of SYNONYMS) t = t.replace(re, to);
+  return new Set(t.split(/[^a-z0-9]+/).filter(Boolean));
+};
+
+// How well two place names match, 0 = not at all. One name's words must all appear in the other
+// ("Mahindra Nashik" ⊂ "M & M Chakan Nashik"). More shared words wins, and an exact match gets +1
+// ("M&M Chakan" → "M & M Chakan", not "M & M Chakan Nashik"). Partial ties stay ties.
+export function placeScore(a, b) {
+  const x = words(a);
+  const y = words(b);
+  const shared = [...x].filter((w) => y.has(w)).length;
+  if (!shared || (shared !== x.size && shared !== y.size)) return 0;
+  return shared + (x.size === y.size ? 1 : 0);
+}
+
+// Truck size from the vehicle type: MXL = multi axle, SXL = single axle.
+export const axleOf = (vehicleType) =>
+  /mxl|multi/i.test(vehicleType || "") ? "multi" : /sxl|single/i.test(vehicleType || "") ? "single" : null;
+
+// Route from the client's rate card for an LR: the destination must match; best destination + origin
+// match wins; a tie is settled by the truck's axle. Returns the route only when exactly one fits —
+// otherwise office picks it.
+export function matchRoute(lr, routes) {
+  const scored = routes
+    .map((r) => {
+      const to = placeScore(lr.to_location, r.to_location);
+      return [r, to && to + placeScore(lr.from_location, r.from_location)];
+    })
+    .filter(([, s]) => s > 0);
+  const best = Math.max(0, ...scored.map(([, s]) => s));
+  let c = scored.filter(([, s]) => s === best).map(([r]) => r);
+  const axle = axleOf(lr.vehicle_type);
+  if (c.length > 1 && axle && c.some((r) => r.axle === axle)) c = c.filter((r) => r.axle === axle);
+  return c.length === 1 ? c[0] : null;
+}
+
+export const axleLabel = (axle) => (axle === "multi" ? "Multi Axle" : axle === "single" ? "Single Axle" : "");
+// Rate of a paid returnable trip.
+export const returnRate = (r) => (r.return_rate ?? r.rate);
+
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+// GST: same state as us (or no GSTIN) → CGST + SGST halves; other state → IGST.
+export function billTotals(lines, gstRate, clientGstin) {
+  const subtotal = r2(lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0));
+  const tax = r2((subtotal * (Number(gstRate) || 0)) / 100);
+  const inter = !!clientGstin && String(clientGstin).slice(0, 2) !== OUR_STATE;
+  const cgst = inter ? 0 : r2(tax / 2);
+  const sgst = inter ? 0 : r2(tax - cgst);
+  const igst = inter ? tax : 0;
+  return { subtotal, cgst, sgst, igst, inter, total: r2(subtotal + cgst + sgst + igst) };
+}
+
+// Returnable empties: trips this fortnight + trips carried in → paid trips (every 4 = 1) and the rest carried out.
+export function returnable(trips, carryIn = 0) {
+  const counted = Math.max(0, (Number(trips) || 0) + (Number(carryIn) || 0));
+  const paid = Math.floor(counted / RETURNABLE_EVERY);
+  return { counted, paid, carryOut: counted - paid * RETURNABLE_EVERY };
+}
+
+export const routeLabel = (r) => (r ? `${r.from_location} → ${r.to_location}${r.axle ? ` (${axleLabel(r.axle)})` : ""}` : "");
