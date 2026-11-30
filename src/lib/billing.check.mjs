@@ -1,6 +1,6 @@
 // Self-check for the billing rules: node src/lib/billing.check.mjs
 import assert from "node:assert/strict";
-import { fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, returnable } from "./billing.js";
+import { fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips } from "./billing.js";
 
 assert.deepEqual([fortnight("2026-11", 1).start, fortnight("2026-11", 1).end], ["2026-11-01", "2026-11-15"]);
 assert.equal(fortnight("2026-11", 2).end, "2026-11-30");
@@ -49,8 +49,35 @@ const mh = billTotals([{ qty: 1, rate: 1001 }], 18, null); // no GSTIN → Mahar
 assert.equal(mh.cgst + mh.sgst, 180.18);
 assert.equal(mh.total, 1181.18);
 
-assert.deepEqual(returnable(9, 0), { counted: 9, paid: 2, carryOut: 1 });
-assert.deepEqual(returnable(3, 1), { counted: 4, paid: 1, carryOut: 0 });
-assert.deepEqual(returnable(2, 0), { counted: 2, paid: 0, carryOut: 2 });
+// Kalyani's real bills (Excel, Nov / Oct 2026) rebuilt from trips — totals must match to the rupee.
+const KGST = null; // Kalyani GSTIN 27… = Maharashtra → CGST 9% + SGST 9%
+const rt = (id, to, rate, extra = {}) => ({ id, from_location: "Kalyani", to_location: to, rate, mathadi: 0, ...extra });
+const mumbai = rt(1, "M & M Mumbai", 13550, { returnable: true, return_rate: 13550 });
+const nashik = rt(3, "M & M Chakan Nashik", 13500, { returnable: true, return_rate: 13500, mathadi: 2800 });
+const tata = rt(4, "Tata Motors INDICA", 3500, { mathadi: 1500, mathadi_label: "Unloading" });
+const kiaM = rt(14, "Kia", 62000, { axle: "multi" });
+const kiaS = rt(15, "Kia", 46000, { axle: "single" });
+const kiaR = { id: 16, from_location: "Kia", to_location: "Kalyani (Returnable 32 FT)", rate: 32600, mathadi: 0 };
+const trips = (route, n) => Array.from({ length: n }, () => ({ route }));
+const total = (lines) => billTotals(lines, 18, KGST);
+
+// 3152: Mumbai 16 × 13,550 + Nashik 1 × 13,500 + Mathadi 1 × 2,800 = 2,33,100 → 2,75,058
+const b3152 = groupLines([...trips(mumbai, 16), ...trips(nashik, 1)]);
+assert.deepEqual(b3152.map((l) => [l.qty, l.rate]), [[16, 13550], [1, 13500], [1, 2800]]);
+assert.deepEqual([total(b3152).subtotal, total(b3152).cgst, total(b3152).total], [233100, 20979, 275058]);
+// 3153: return trips Mumbai 16 ÷ 4 = 4, Nashik 1 ÷ 4 = 0.25 → 57,575 → 67,938.50
+const b3153 = returnLines([...trips(mumbai, 16), ...trips(nashik, 1)]);
+assert.deepEqual(b3153.map((l) => [l.qty, l.rate]), [[4, 13550], [0.25, 13500]]);
+assert.deepEqual([total(b3153).subtotal, total(b3153).total], [57575, 67938.5]);
+// 3141 (Oct): 15 Mumbai trips → 3.75 return trips → 50,812.50 → 59,958.75
+assert.deepEqual([returnTrips(15), total(returnLines(trips(mumbai, 15))).total], [3.75, 59958.75]);
+// 3155: Tata Indica 20 × 3,500 + Unloading 20 × 1,500 = 1,00,000 → 1,18,000
+const b3155 = groupLines(trips(tata, 20));
+assert.equal(b3155[1].particulars.startsWith("Unloading"), true);
+assert.deepEqual([total(b3155).subtotal, total(b3155).total], [100000, 118000]);
+// 3159: Kia Multi 12 × 62,000 + Single 9 × 46,000 + Kia→Kalyani 8 × 32,600 = 14,18,800 → 16,74,184
+const b3159 = groupLines([...trips(kiaS, 9), ...trips(kiaR, 8), ...trips(kiaM, 12)]);
+assert.deepEqual(b3159.map((l) => l.qty), [12, 9, 8]); // route order, not trip order
+assert.deepEqual([total(b3159).subtotal, total(b3159).cgst, total(b3159).total], [1418800, 127692, 1674184]);
 
 console.log("billing rules ok");

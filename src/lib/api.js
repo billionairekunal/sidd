@@ -80,7 +80,11 @@ export const api = {
   billing: {
     period: (client, month, half) => request(`/billing/period?${new URLSearchParams({ client, month, half })}`),
     generate: (payload) => request("/billing/generate", { method: "POST", body: payload }),
-    setLrRoute: (lrId, routeId) => request("/billing/lr-route", { method: "POST", body: { lrId, routeId } }),
+    // fields: route_id, bill_group_id, pod_pending, unloading_date, bill_note
+    updateTrip: (lrId, fields) => request("/billing/lr-route", { method: "POST", body: { lrId, ...fields } }),
+    createGroup: (payload) => request("/billing/groups", { method: "POST", body: payload }),
+    updateGroup: (id, payload) => request(`/billing/groups/${id}`, { method: "PATCH", body: payload }),
+    removeGroup: (id) => request(`/billing/groups/${id}`, { method: "DELETE" }),
     updateBill: (id, payload) => request(`/billing/bills/${id}`, { method: "PATCH", body: payload }),
     removeBill: (id) => request(`/billing/bills/${id}`, { method: "DELETE" }),
     rates: (client) => request(`/billing/rates?${new URLSearchParams({ client })}`),

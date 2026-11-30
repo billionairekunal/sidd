@@ -6,14 +6,13 @@ import { useSearchParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
 import { routeLabel, billTitle } from "../lib/billing";
-import { useDesign, DesignSwitch, CreativeBill, CreativeCover } from "./CreativePrint";
+import { useDesign, DesignSwitch, CreativeBill, CreativeCover, tripSections, TRIP_COLS, tripCells, podAmount } from "./CreativePrint";
 
-// Bill letterhead — copied from the paper bill.
-// ponytail: phone 1 is 11 digits on the paper too ("98224344005"); confirm and fix here.
+// Bill letterhead — as on the paper / Excel tax invoice.
 const COMPANY = {
   name: "SIDDHESHWAR TRANSPORT",
   address: "A/p Kuruli, Tal. Khed, Dist. Pune - 410501",
-  phone: "98224344005 / 9881777014",
+  phone: "9822434005 / 9881777014",
   email: "siddheshwartransport05@gmail.com",
   sac: "996511",
   gstin: "27AWVPM0141M1Z2",
@@ -26,7 +25,10 @@ const cell = "border border-black px-2 py-1";
 const sheet =
   "invoice-sheet bg-white text-black w-[210mm] min-h-[297mm] mx-auto p-[12mm] shadow-lg print:shadow-none [break-after:page] last:[break-after:auto] text-[12px]";
 
-// One printed fortnight bunch: cover list, then every trip bill, then the returnable bill.
+// A ₹0 return-trip bill has no page.
+const printable = (bill) => bill.kind !== "returnable" || (bill.bill_no && bill.total > 0);
+
+// One printed fortnight bunch: trip list first, then every tax invoice in bill-number order.
 export default function BillPrint() {
   const q = useSearchParams();
   const client = q.get("client") || "";
@@ -57,7 +59,7 @@ export default function BillPrint() {
         <div className="flex flex-wrap items-center gap-3">
           <DesignSwitch value={design} onChange={setDesign} />
           <span className="text-sm text-[#374151]">
-            {bunches.reduce((n, b) => n + 1 + b.bills.filter(printable).length, 0)} pages
+            {bunches.reduce((n, b) => n + b.bills.filter(printable).length, 0)} bills
           </span>
           <button onClick={() => window.print()} className="px-5 h-9 rounded-[4px] bg-[#1b2a4a] hover:bg-[#111827] text-white text-sm font-semibold">
             Print
@@ -73,18 +75,13 @@ export default function BillPrint() {
   );
 }
 
-// A returnable record with ₹0 (trips only carried forward) has no bill page.
-const printable = (bill) => bill.kind === "trip" || (bill.bill_no && bill.total > 0);
-
 function Bunch({ data, creative, lastBunch }) {
-  const tripBills = data.bills.filter((b) => b.kind === "trip");
-  const ret = data.returnableBill && printable(data.returnableBill) ? data.returnableBill : null;
+  const bills = data.bills.filter(printable);
+  const isLast = (i) => lastBunch && i === bills.length - 1;
   if (creative) {
-    const bills = [...tripBills, ...(ret ? [ret] : [])];
-    const isLast = (i) => lastBunch && i === bills.length - 1;
     return (
       <>
-        <CreativeCover data={data} tripBills={tripBills} ret={ret} last={lastBunch && !bills.length} />
+        <CreativeCover data={data} last={lastBunch && !bills.length} />
         {bills.map((b, i) => (
           <CreativeBill key={b.id} bill={b} client={data.client} period={data.period} last={isLast(i)} />
         ))}
@@ -93,11 +90,10 @@ function Bunch({ data, creative, lastBunch }) {
   }
   return (
     <>
-      <Cover data={data} tripBills={tripBills} ret={ret} />
-      {tripBills.map((b) => (
+      <Cover data={data} />
+      {bills.map((b) => (
         <Bill key={b.id} bill={b} client={data.client} period={data.period} />
       ))}
-      {ret && <Bill bill={ret} client={data.client} period={data.period} />}
     </>
   );
 }
@@ -117,106 +113,116 @@ function Letterhead() {
   );
 }
 
-function Cover({ data, tripBills, ret }) {
-  const { client, period, trips } = data;
-  const tripOf = (b) => trips.find((t) => t.id === b.lr_id);
-  const all = [...tripBills, ...(ret ? [ret] : [])];
-  // Cover list amounts are before GST (each bill behind it shows its own GST).
-  const amount = all.reduce((s, b) => s + b.subtotal, 0);
-  const goods = tripBills.map(tripOf).filter(Boolean);
-  const totalQty = goods.reduce((s, t) => s + (t.qty || 0), 0);
-  const totalWeight = goods.reduce((s, t) => s + (t.weight || 0), 0);
+// Trip list, laid out like the client's sheet: one block per route (per bill), then POD pending.
+function Cover({ data }) {
+  const { client, period, bills } = data;
+  const { sections, podPending } = tripSections(data);
   const c = `${cell} px-1.5 align-top`;
+  const amount = bills.reduce((s, b) => s + b.subtotal, 0);
   return (
     <section className={sheet}>
       <Letterhead />
       <div className="flex justify-between items-end mb-3">
         <div>
-          <p className="text-[16px] font-bold">Bill Summary</p>
+          <p className="text-[16px] font-bold">Trip List</p>
           <p>
-            To: <b>{client.name}</b>
-            {client.gstin && <> · GST No: {client.gstin}</>}
+            To: <b>{client.legal_name || client.name}</b>
+            {client.gstin && <> · GSTIN: {client.gstin}</>}
           </p>
         </div>
-        <div className="text-right">
-          <p>Period: <b>{dmy(period.start)} to {dmy(period.end)}</b></p>
-          <p>
-            Trips: <b>{tripBills.length}</b> · Bills: <b>{all.length}</b>
-            {all[0] && <> · Bill date: <b>{dmy(all[0].bill_date)}</b></>}
-          </p>
-        </div>
+        <p>Period: <b>{dmy(period.start)} To {dmy(period.end)}</b></p>
       </div>
-      {all.length ? (
-        <table className="w-full border-collapse text-[10px] leading-snug">
+      {!sections.length && <p className="border border-black p-4 text-center">No bills generated for this fortnight yet.</p>}
+      {sections.map((s) => (
+        <div key={`${s.bill.id}-${s.route?.id ?? 0}`} className="mb-4 [break-inside:avoid-page]">
+          <p className="text-center font-bold uppercase border border-black border-b-0 py-1 bg-[#f3f4f6]">
+            {s.route ? routeLabel(s.route) : "Other trips"} — Bill {s.bill.bill_no}
+            {s.bill.note && ` (${s.bill.note})`}
+          </p>
+          <table className="w-full border-collapse text-[9.5px] leading-snug">
+            <thead>
+              <tr>
+                {TRIP_COLS.map((h) => (
+                  <th key={h} className={`${c} text-left`}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {s.trips.map((t, i) => (
+                <tr key={t.id}>
+                  {tripCells(t, i).map((v, ci) => (
+                    <td key={ci} className={`${c} ${ci === 5 ? "text-right" : ""} ${ci === 4 ? "break-all" : ""}`}>{v}</td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="font-bold">
+                <td className={c} colSpan={5}>Total Trip = {s.trips.length}</td>
+                <td className={`${c} text-right`}>{(() => { const q = s.trips.reduce((a, t) => a + (t.qty || 0), 0); return q ? num(q) : ""; })()}</td>
+                <td className={c} colSpan={4} />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ))}
+      {podPending.length > 0 && (
+        <div className="mb-4 [break-inside:avoid-page]">
+          <p className="text-center font-bold uppercase border border-black border-b-0 py-1 bg-[#f3f4f6]">POD Pending</p>
+          <table className="w-full border-collapse text-[9.5px]">
+            <thead>
+              <tr>
+                {["Sr", "Date", "LR No", "Vehicle No", "Invoice No", "From", "To", "Amount"].map((h) => (
+                  <th key={h} className={`${c} text-left`}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {podPending.map((t, i) => (
+                <tr key={t.id}>
+                  <td className={c}>{i + 1}</td>
+                  <td className={c}>{dmy(t.lr_date)}</td>
+                  <td className={c}>{t.lr_no}</td>
+                  <td className={c}>{t.vehicle_no || "—"}</td>
+                  <td className={`${c} break-all`}>{t.invoice_no || "—"}</td>
+                  <td className={c}>{t.from_location}</td>
+                  <td className={c}>{t.to_location}</td>
+                  <td className={`${c} text-right`}>{money(podAmount(t))}</td>
+                </tr>
+              ))}
+              <tr className="font-bold">
+                <td className={c} colSpan={7}>Total</td>
+                <td className={`${c} text-right`}>{money(podPending.reduce((s, t) => s + podAmount(t), 0))}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      {bills.length > 0 && (
+        <table className="w-full border-collapse text-[10px] [break-inside:avoid-page]">
           <thead>
             <tr className="bg-[#f3f4f6]">
-              {["Sr", "Bill No", "LR No / Date", "Vehicle No", "From", "To", "Invoice No", "Material", "Qty", "Amount (₹)"].map((h) => (
-                <th key={h} className={`${c} text-left`}>{h}</th>
-              ))}
+              <th className={`${c} text-left`}>Bill No</th>
+              <th className={`${c} text-left`}>Particulars</th>
+              <th className={`${c} text-right`}>Amount (before GST)</th>
             </tr>
           </thead>
           <tbody>
-            {tripBills.map((b, i) => {
-              const t = tripOf(b);
-              return (
-                <tr key={b.id} className="[break-inside:avoid]">
-                  <td className={c}>{i + 1}</td>
-                  <td className={`${c} font-semibold whitespace-nowrap`}>{b.bill_no}</td>
-                  <td className={`${c} whitespace-nowrap`}>
-                    {t?.lr_no || "—"}
-                    <br />
-                    {dmy(t?.lr_date)}
-                  </td>
-                  <td className={`${c} whitespace-nowrap`}>{t?.vehicle_no || "—"}</td>
-                  <td className={c}>{t?.from_location || "—"}</td>
-                  <td className={c}>
-                    {t?.to_location || "—"}
-                    {t?.route && <span className="block text-[8.5px] text-[#4b5563]">Rate: {routeLabel(t.route)}</span>}
-                  </td>
-                  <td className={`${c} break-all`}>{t?.invoice_no || "—"}</td>
-                  <td className={`${c} break-words max-w-[42mm]`}>{t?.material || "—"}</td>
-                  <td className={`${c} text-right whitespace-nowrap`}>
-                    {t?.qty ? num(t.qty) : "—"}
-                    {t?.weight ? <span className="block text-[8.5px] text-[#4b5563]">{num(t.weight)} kg</span> : null}
-                  </td>
-                  <td className={`${c} text-right whitespace-nowrap font-semibold`}>{money(b.subtotal)}</td>
-                </tr>
-              );
-            })}
-            {ret && (
-              <tr className="[break-inside:avoid]">
-                <td className={c}>{tripBills.length + 1}</td>
-                <td className={`${c} font-semibold whitespace-nowrap`}>{ret.bill_no}</td>
-                <td className={c} colSpan={6}>
-                  Returnable empties (1 paid return trip per 4 trips):{" "}
-                  {ret.lines.filter((l) => l.qty > 0).map((l) => {
-                    const r = data.routes.find((x) => x.id === l.route_id);
-                    return `${r ? routeLabel(r) : "route"} — ${l.qty} paid trip${l.qty === 1 ? "" : "s"}`;
-                  }).join("; ")}
+            {bills.map((b) => (
+              <tr key={b.id}>
+                <td className={`${c} font-semibold`}>{b.bill_no}</td>
+                <td className={c}>
+                  {b.lines.map((l) => `${l.particulars.split(" · ")[0]} × ${num(l.qty)}`).join(" · ")}
+                  {b.note && ` — ${b.note} (${b.period_label})`}
                 </td>
-                <td className={`${c} text-right whitespace-nowrap`}>
-                  {(() => {
-                    const n = ret.lines.reduce((s, l) => s + l.qty, 0);
-                    return `${n} trip${n === 1 ? "" : "s"}`;
-                  })()}
-                </td>
-                <td className={`${c} text-right whitespace-nowrap font-semibold`}>{money(ret.subtotal)}</td>
+                <td className={`${c} text-right`}>{money(b.subtotal)}</td>
               </tr>
-            )}
-            <tr className="font-bold bg-[#f3f4f6] text-[11px]">
-              <td className={c} colSpan={8}>Total</td>
-              <td className={`${c} text-right whitespace-nowrap`}>
-                {totalQty ? num(totalQty) : "—"}
-                {totalWeight ? <span className="block text-[8.5px]">{num(totalWeight)} kg</span> : null}
-              </td>
-              <td className={`${c} text-right whitespace-nowrap`}>{money(amount)}</td>
+            ))}
+            <tr className="font-bold">
+              <td className={c} colSpan={2}>Total</td>
+              <td className={`${c} text-right`}>{money(amount)}</td>
             </tr>
           </tbody>
         </table>
-      ) : (
-        <p className="border border-black p-4 text-center">No bills generated for this fortnight yet.</p>
       )}
-      {all.length > 0 && <p className="mt-2">Total amount in words: <b>{amountInWords(amount)}</b></p>}
       <Signature />
     </section>
   );
@@ -234,14 +240,14 @@ function Signature() {
   );
 }
 
-// A single bill in the paper layout.
+// A single tax invoice in the paper layout.
 function Bill({ bill, client, period }) {
   const half = bill.gst_rate / 2;
   const filler = Math.max(0, 6 - bill.lines.length * 2);
   return (
     <section className={sheet}>
       <div className="border-2 border-black">
-        <p className="text-center font-bold text-[14px] border-b border-black py-1" style={{ fontFamily: "Georgia, serif" }}>
+        <p className="text-center font-bold text-[14px] border-b border-black py-1 uppercase" style={{ fontFamily: "Georgia, serif" }}>
           {billTitle(bill)}
         </p>
         <div className="px-3 pt-2">
@@ -250,13 +256,14 @@ function Bill({ bill, client, period }) {
         <div className="px-3 pb-3 grid grid-cols-2 gap-4 border-b border-black">
           <div>
             <p className="font-bold">Bill to Party :</p>
-            <p className="font-bold text-[13px]">{client.name}</p>
+            <p className="font-bold text-[13px]">{client.legal_name || client.name}</p>
             {client.address && <p className="whitespace-pre-line">{client.address}</p>}
-            {client.gstin && <p className="font-semibold">GST NO: {client.gstin}</p>}
+            {client.gstin && <p className="font-semibold">GSTIN :- {client.gstin}</p>}
           </div>
           <div className="text-right">
             <p>Bill No : <b>{bill.bill_no}</b></p>
             <p>Bill Date: <b>{dmy(bill.bill_date)}</b></p>
+            {bill.po_no && <p>PO NO = <b>{bill.po_no}</b></p>}
           </div>
         </div>
         <table className="w-full border-collapse">
@@ -272,18 +279,21 @@ function Bill({ bill, client, period }) {
           <tbody>
             <tr>
               <td className={`${cell} border-l-0`} />
-              <td className={`${cell} text-center font-semibold`}>{dmy(period.start)} TO {dmy(period.end)}</td>
+              <td className={`${cell} text-center font-semibold`}>
+                {bill.period_label || `${dmy(period.start)} To ${dmy(period.end)}`}
+                {bill.note && <span className="block">{bill.note}</span>}
+              </td>
               <td className={cell} /><td className={cell} /><td className={`${cell} border-r-0`} />
             </tr>
             {bill.lines.map((l, i) => (
               <tr key={l.id}>
                 <td className={`${cell} border-l-0 text-center align-top`}>{i + 1}</td>
                 <td className={cell}>
-                  {l.particulars.split(" · ").map((p) => (
+                  {l.particulars.replace(/^LR (LR-)/, "$1").split(" · ").map((p) => (
                     <p key={p}>{p}</p>
                   ))}
                 </td>
-                <td className={`${cell} text-center align-top`}>{l.qty}</td>
+                <td className={`${cell} text-center align-top`}>{num(l.qty)}</td>
                 <td className={`${cell} text-right align-top`}>{money(l.rate)}</td>
                 <td className={`${cell} border-r-0 text-right align-top`}>{money(l.qty * l.rate)}</td>
               </tr>

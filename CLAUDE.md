@@ -65,18 +65,22 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
   (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.
 - **Vehicles & Clients** (`/settings`): Papers badge (expired / due in 30 days / valid).
-- **Billing** (`/billing`, Office only): fortnights 1–15 / 16–month end per client. Rate card per
-  client (`rate_routes`, fixed rate per route, `returnable` flag); LRs match a client by the first
-  word of the consignor name and a route by destination (then origin) — office can override per LR
-  (`lrs.route_id`). "Generate" makes one bill per dispatched trip (Draft LRs are skipped) plus one
-  returnable bill per fortnight: every 4 trips on returnable routes = 1 paid trip, leftover carried to
-  the next fortnight (editable). Bills snapshot particulars/qty/rate in `bill_lines`; GST is computed
-  (`src/lib/billing.js`: CGST+SGST if client GSTIN starts 27 or is empty, else IGST). Print
-  `/billing/print?half=1|2|both` = cover list + bills in the paper bill layout, headed "Freight Bill" / "Returnable Bill" (or the bill's own `title`, editable).
-  Routes also have `axle` (MXL truck = multi, SXL = single; settles same-route ties), `mathadi`
-  (labour charge, own line on each trip bill) and `return_rate` (paid returnable trip). Matching folds
-  Mahindra = M & M, Pithampur = Pritampur. Kalyani rates are the real rate sheet (19 routes).
-  Rules check: `node src/lib/billing.check.mjs`.
+- **Billing** (`/billing`, Office only) — modelled on Kalyani's real Excel tax invoices (Nov 2026).
+  Fortnights 1–15 / 16–month end per client. Rate card `rate_routes` (rate per trip, `axle` MXL=multi /
+  SXL=single, extra charge `mathadi` + `mathadi_label` e.g. "Unloading", `returnable` + `return_rate`,
+  default `bill_group_id`). `bill_groups` = which routes share ONE tax invoice (+ PO no., order).
+  LRs match a client by the consignor's first word and a route by place names (Mahindra = M & M,
+  Pithampur = Pritampur); office can override route / group per LR and set `pod_pending`,
+  `unloading_date`, `bill_note` (Hold / Express). "Generate" = one `kind=group` invoice per bill group
+  (lines per route: qty = trips; extra-charge line), new trips join the group's existing invoice; ticked
+  earlier trips (POD came late) get "Pending PODs" invoices with `period_label` of their dates; one
+  return-trip bill (`kind=returnable`): trips on returnable routes ÷ 4, fractions kept (16 → 4, 1 → 0.25),
+  no carry-forward. Trips link to their bill via `lrs.bill_id` (deleting a bill frees them). Bill numbers
+  plain (prefix optional), never below `clients.next_bill_no` (Kalyani: 3166). GST: CGST+SGST if client
+  GSTIN starts 27 or empty, else IGST. Print `/billing/print?half=1|2|both` = trip list per bill/route
+  (Sr, Date, LR, Vehicle, Invoice, Qty, From, To, Unloading, Hold) + POD pending + bills list, then each
+  "Tax Invoice"; Creative / Classic designs. Old `kind=trip` bills (one per LR) still display.
+  Rules check (rebuilds real Excel bills to the rupee): `node src/lib/billing.check.mjs`.
 - Mobile: phone top bar + drawer + bottom tabs; Gate/Delivery/History/goods lines become cards.
 
 ## Conventions

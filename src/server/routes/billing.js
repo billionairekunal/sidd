@@ -1,13 +1,11 @@
 import { db, withTransaction } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
-import {
-  fortnight, previousFortnight, isMonth, clientKey, norm, matchRoute, billTotals, returnable, routeLabel, returnRate,
-} from "../../lib/billing.js";
+import { fortnight, isMonth, clientKey, norm, matchRoute, billTotals, groupLines, returnLines } from "../../lib/billing.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
-const ddmmyyyy = (d) => (d ? d.split("-").reverse().join("/") : "");
+const dmy = (d) => (d ? d.split("-").reverse().join("/") : "");
 
 function parsePeriod(q) {
   const half = Number(q.half);
@@ -16,7 +14,7 @@ function parsePeriod(q) {
 }
 
 async function billsWithLines(where, ...params) {
-  const bills = await db.prepare(`SELECT * FROM bills WHERE ${where} ORDER BY kind DESC, id`).all(...params);
+  const bills = await db.prepare(`SELECT * FROM bills WHERE ${where} ORDER BY id`).all(...params);
   if (!bills.length) return [];
   const lines = await db
     .prepare("SELECT * FROM bill_lines WHERE bill_id = ANY(?::int[]) ORDER BY id")
@@ -24,60 +22,77 @@ async function billsWithLines(where, ...params) {
   return bills.map((b) => ({ ...b, lines: lines.filter((l) => l.bill_id === b.id) }));
 }
 
+// Trip rows for billing. No question marks inside this SQL except parameters (db.prepare turns each
+// one into a parameter). Goods: material names, packages and weight (first number in each field).
+const TRIP_SQL = `
+  SELECT l.id, l.lr_no, l.lr_date, l.category, l.status, l.consignor_name, l.from_location, l.to_location,
+         l.route_id, l.bill_group_id, l.pod_pending, l.unloading_date, l.bill_note,
+         l.vehicle_id, v.vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
+         COALESCE(b.id, lb.id) AS bill_id, COALESCE(b.bill_no, lb.bill_no) AS bill_no,
+         (SELECT string_agg(DISTINCT NULLIF(trim(i.said_to_contain), ''), ', ') FROM lr_items i WHERE i.lr_id = l.id) AS material,
+         (SELECT sum(substring(i.no_of_pkgs FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS qty,
+         (SELECT sum(substring(i.weight_kg FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS weight
+    FROM lrs l
+    LEFT JOIN vehicles v ON v.id = l.vehicle_id
+    LEFT JOIN bills b ON b.id = l.bill_id
+    LEFT JOIN bills lb ON lb.lr_id = l.id
+   WHERE l.status <> 'Cancelled'
+     AND regexp_replace(lower(l.consignor_name), '[^a-z0-9]', '', 'g') LIKE `;
+
+const byBillNo = (a, b) =>
+  (Number(a.bill_no) || Infinity) - (Number(b.bill_no) || Infinity) || String(a.bill_no).localeCompare(String(b.bill_no)) || a.id - b.id;
+
 // Everything the Billing screen and the print page need for one client and one fortnight.
 async function loadPeriod(clientName, p) {
   const client = await db.prepare("SELECT * FROM clients WHERE name = ?").get(clientName);
   if (!client) return null;
-  const prev = previousFortnight(p.month, p.half);
-  const [routes, lrs, bills, prevLines] = await Promise.all([
+  const key = `${clientKey(client.name)}%`;
+  const [routes, groups, lrs, lateLrs, bills] = await Promise.all([
     db.prepare("SELECT * FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name),
-    // Consignor typed many ways → match on the client's first word (see clientKey).
-    db.prepare(
-      `SELECT l.id, l.lr_no, l.lr_date, l.category, l.status, l.consignor_name, l.from_location, l.to_location,
-              l.route_id, l.vehicle_id, v.vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
-              -- Goods for the cover list: material names, packages and weight (first number in each typed field).
-              -- No question marks in this SQL, not even in comments: db.prepare turns each one into a parameter.
-              (SELECT string_agg(DISTINCT NULLIF(trim(i.said_to_contain), ''), ', ') FROM lr_items i WHERE i.lr_id = l.id) AS material,
-              (SELECT sum(substring(i.no_of_pkgs FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS qty,
-              (SELECT sum(substring(i.weight_kg FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS weight
-         FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
-        WHERE l.lr_date BETWEEN ? AND ? AND l.status <> 'Cancelled'
-          AND regexp_replace(lower(l.consignor_name), '[^a-z0-9]', '', 'g') LIKE ?
-        ORDER BY l.lr_date, l.id`
-    ).all(p.start, p.end, `${clientKey(client.name)}%`),
+    db.prepare("SELECT * FROM bill_groups WHERE client_name = ? ORDER BY sort, id").all(client.name),
+    db.prepare(`${TRIP_SQL} ? AND l.lr_date BETWEEN ? AND ? ORDER BY l.lr_date, l.id`).all(key, p.start, p.end),
+    // Earlier trips not billed yet (POD came late, or missed): billed as "Pending PODs" bills.
+    db.prepare(`${TRIP_SQL} ? AND l.lr_date < ? AND l.status <> 'Draft' AND b.id IS NULL AND lb.id IS NULL ORDER BY l.lr_date, l.id`).all(key, p.start),
     billsWithLines("client_name = ? AND period_start = ?", client.name, p.start),
-    db.prepare(
-      `SELECT bl.route_id, bl.carry_out FROM bill_lines bl JOIN bills b ON b.id = bl.bill_id
-        WHERE b.kind = 'returnable' AND b.client_name = ? AND b.period_start = ?`
-    ).all(client.name, prev.start),
   ]);
 
-  const withTotals = (b) => ({ ...b, ...billTotals(b.lines, b.gst_rate, client.gstin) });
-  const allBills = bills.map(withTotals);
-  const trips = lrs.map((lr) => {
+  const enrich = (lr) => {
     const picked = lr.route_id ? routes.find((r) => r.id === lr.route_id) : null;
     const route = picked || matchRoute(lr, routes);
+    const billable = lr.status !== "Draft"; // Draft = no vehicle yet, the trip hasn't run
     return {
       ...lr,
-      billable: lr.status !== "Draft", // Draft = no vehicle yet, the trip hasn't run
+      billable,
       route,
       routeAuto: !picked && !!route,
-      bill: allBills.find((b) => b.kind === "trip" && b.lr_id === lr.id) || null,
+      group_id: lr.bill_group_id || route?.bill_group_id || null,
+      groupAuto: !lr.bill_group_id,
+      ready: billable && !!route && !lr.pod_pending && !lr.bill_id,
     };
-  });
+  };
+  const trips = lrs.map(enrich);
+  const late = lateLrs.map(enrich);
+  const allBills = bills.map((b) => ({ ...b, ...billTotals(b.lines, b.gst_rate, client.gstin) })).sort(byBillNo);
+  // Earlier trips that sit on this fortnight's "Pending PODs" bills (for the printed trip list).
+  const lateBilled = bills.length
+    ? (await db.prepare(`${TRIP_SQL} ? AND l.lr_date < ? AND l.bill_id = ANY(?::int[]) ORDER BY l.lr_date, l.id`).all(key, p.start, bills.map((b) => b.id))).map(enrich)
+    : [];
 
-  const retBill = allBills.find((b) => b.kind === "returnable") || null;
-  const returnables = routes
-    .filter((r) => r.returnable)
-    .map((r) => {
-      const line = retBill?.lines.find((l) => l.route_id === r.id);
-      const suggestedCarryIn = prevLines.find((l) => l.route_id === r.id)?.carry_out ?? 0;
-      const trips_ = trips.filter((t) => t.billable && t.route?.id === r.id).length;
-      const carryIn = line ? line.carry_in ?? 0 : suggestedCarryIn;
-      return { route: r, trips: trips_, carryIn, suggestedCarryIn, ...returnable(trips_, carryIn) };
-    });
+  // What the returnable bill will hold: this fortnight's trips on returnable routes that are billed or ready.
+  const returnPreview = returnLines(trips.filter((t) => t.billable && t.route && !t.pod_pending));
 
-  return { client, period: p, routes, trips, returnables, bills: allBills, returnableBill: retBill };
+  return {
+    client,
+    period: p,
+    routes,
+    groups,
+    trips,
+    late,
+    lateBilled,
+    returnPreview,
+    bills: allBills,
+    returnableBill: allBills.find((b) => b.kind === "returnable") || null,
+  };
 }
 
 export const period = route(office, async (req, res) => {
@@ -88,21 +103,31 @@ export const period = route(office, async (req, res) => {
   res.json(data);
 });
 
-// Next free number for a prefix: highest numeric suffix + 1.
-async function nextSeq(prefix) {
-  const rows = await db.prepare("SELECT bill_no FROM bills WHERE left(bill_no, ?) = ?").all(prefix.length, prefix);
-  return rows.reduce((max, r) => Math.max(max, Number(r.bill_no.slice(prefix.length)) || 0), 0) + 1;
+// Next bill number for a prefix: highest number used + 1, but not below the client's "next bill no".
+async function nextSeq(prefix, start) {
+  const rows = await db.prepare("SELECT bill_no FROM bills WHERE bill_no IS NOT NULL AND left(bill_no, ?) = ?").all(prefix.length, prefix);
+  const max = rows.reduce((m, r) => {
+    const rest = r.bill_no.slice(prefix.length);
+    return /^\d+$/.test(rest) ? Math.max(m, Number(rest)) : m;
+  }, 0);
+  return Math.max(max + 1, Number(start) || 1);
 }
 
-const tripParticulars = (t) =>
-  `${/^LR/i.test(t.lr_no) ? "" : "LR "}${t.lr_no} dt. ${ddmmyyyy(t.lr_date)} · Vehicle ${t.vehicle_no || "—"} · ${routeLabel(t.route)}`;
+const groupKey = (t) => (t.group_id ? `g${t.group_id}` : "none");
 
-const returnableParticulars = (x) =>
-  `Returnable empties ${routeLabel(x.route)}: ${x.trips} trips this fortnight + ${x.carryIn} carried = ${x.counted} → ` +
-  `${x.paid} paid return trip${x.paid === 1 ? "" : "s"} (1 per 4); ${x.carryOut} carried forward`;
+function groupTrips(trips) {
+  const m = new Map();
+  for (const t of trips) {
+    if (!m.has(groupKey(t))) m.set(groupKey(t), []);
+    m.get(groupKey(t)).push(t);
+  }
+  return m;
+}
 
-// POST { client, month, half, billDate, carryIn: { [routeId]: n } }
-// → one bill per unbilled trip that has a route, and the fortnight's returnable bill (recalculated).
+// POST { client, month, half, billDate, lateIds: [lrId] }
+// → one tax invoice per bill group for this fortnight's ready trips (added to the group's bill if it
+// exists), one "Pending PODs" invoice per group for the chosen earlier trips, and the returnable
+// bill (return trips = trips ÷ 4) recalculated.
 export const generate = route(office, async (req, res) => {
   const b = req.body || {};
   const p = parsePeriod(b);
@@ -110,117 +135,140 @@ export const generate = route(office, async (req, res) => {
   if (!isDate(b.billDate)) return res.status(400).json({ error: "Bill date is required" });
   const data = await loadPeriod(b.client, p);
   if (!data) return res.status(404).json({ error: "Client not found" });
-  const { client } = data;
-  const prefix = client.bill_prefix;
+  const { client, groups } = data;
+  const prefix = client.bill_prefix || "";
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const order = (key) => (key === "none" ? 1e9 : groups.findIndex((g) => `g${g.id}` === key));
+  const lateIds = new Set((Array.isArray(b.lateIds) ? b.lateIds : []).map(Number));
 
-  const made = await withTransaction(async () => {
-    let seq = await nextSeq(prefix);
-    let count = 0;
-    const insertBill = (billNo, kind, lrId) =>
-      db.prepare(
-        `INSERT INTO bills (bill_no, bill_date, kind, client_name, period_start, period_end, lr_id, gst_rate, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(billNo, b.billDate, kind, client.name, p.start, p.end, lrId, client.gst_rate, req.user.id);
-    // Many rows per statement: the database is far away, one round trip per bill is too slow.
-    const insertLines = (lines) =>
+  const result = await withTransaction(async () => {
+    let seq = await nextSeq(prefix, client.next_bill_no);
+    const made = [];
+
+    // Many rows per statement: the database is far away, one round trip per row is too slow.
+    const insertLines = (billId, lines) =>
       lines.length &&
       db.prepare(
-        `INSERT INTO bill_lines (bill_id, route_id, particulars, qty, rate, trips, carry_in, carry_out) VALUES ${lines.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`
-      ).run(...lines.flatMap((l) => [l.bill_id, l.route_id, l.particulars, l.qty, l.rate, l.trips ?? null, l.carry_in ?? null, l.carry_out ?? null]));
+        `INSERT INTO bill_lines (bill_id, route_id, particulars, qty, rate, trips) VALUES ${lines.map(() => "(?, ?, ?, ?, ?, ?)").join(", ")}`
+      ).run(...lines.flatMap((l) => [billId, l.route_id, l.particulars, l.qty, l.rate, l.trips ?? null]));
+    const newBill = async (kind, groupId, extra = {}) => {
+      const g = groupId ? groupById.get(groupId) : null;
+      const r = await db.prepare(
+        `INSERT INTO bills (bill_no, bill_date, kind, client_name, period_start, period_end, gst_rate, group_id, po_no, period_label, note, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(`${prefix}${seq++}`, b.billDate, kind, client.name, p.start, p.end, client.gst_rate, groupId, g?.po_no || null, extra.period_label || null, extra.note || null, req.user.id);
+      return r.lastInsertRowid;
+    };
+    const link = (billId, trips) => db.prepare("UPDATE lrs SET bill_id = ? WHERE id = ANY(?::int[])").run(billId, trips.map((t) => t.id));
+    const replaceLines = async (billId, lines) => {
+      await db.prepare("DELETE FROM bill_lines WHERE bill_id = ?").run(billId);
+      await insertLines(billId, lines);
+    };
 
-    const todo = data.trips.filter((t) => t.billable && t.route && !t.bill);
-    if (todo.length) {
-      const rows = await db.prepare(
-        `INSERT INTO bills (bill_no, bill_date, kind, client_name, period_start, period_end, lr_id, gst_rate, created_by)
-         VALUES ${todo.map(() => "(?, ?, 'trip', ?, ?, ?, ?, ?, ?)").join(", ")} RETURNING id, lr_id`
-      ).all(...todo.flatMap((t) => [`${prefix}${seq++}`, b.billDate, client.name, p.start, p.end, t.id, client.gst_rate, req.user.id]));
-      await insertLines(todo.flatMap((t) => {
-        const bill_id = rows.find((r) => r.lr_id === t.id).id;
-        const trip = { bill_id, route_id: t.route.id, particulars: tripParticulars(t), qty: 1, rate: t.route.rate };
-        // Mathadi (loading/unloading labour) at that plant: its own line on the bill.
-        return t.route.mathadi > 0
-          ? [trip, { bill_id, route_id: t.route.id, particulars: `Mathadi charges — ${t.route.to_location}`, qty: 1, rate: t.route.mathadi }]
-          : [trip];
-      }));
-      count = todo.length;
+    // 1. This fortnight: one invoice per bill group.
+    const ready = groupTrips(data.trips.filter((t) => t.ready));
+    for (const key of [...ready.keys()].sort((a, c) => order(a) - order(c))) {
+      const groupId = key === "none" ? null : Number(key.slice(1));
+      const existing = data.bills.find((x) => x.kind === "group" && !x.note && (x.group_id ?? null) === groupId);
+      const billId = existing ? existing.id : await newBill("group", groupId);
+      await link(billId, ready.get(key));
+      // Lines from every trip on this bill (earlier ones + the new ones).
+      const onBill = data.trips.filter((t) => t.bill_id === billId || ready.get(key).includes(t));
+      await replaceLines(billId, groupLines(onBill));
+      if (existing) await db.prepare("UPDATE bills SET bill_date = ? WHERE id = ?").run(b.billDate, billId);
+      made.push(billId);
     }
 
-    // Returnable bill: recalculated every time (office can edit it afterwards).
-    const lines = data.returnables
-      .map((x) => {
-        const override = b.carryIn?.[x.route.id];
-        const carryIn = Number.isInteger(Number(override)) && Number(override) >= 0 ? Number(override) : x.carryIn;
-        return { ...x, carryIn, ...returnable(x.trips, carryIn) };
-      })
-      .filter((x) => x.counted > 0);
-    const paidAny = lines.some((x) => x.paid > 0);
-    let ret = data.returnableBill;
-    if (ret) {
-      await db.prepare("DELETE FROM bill_lines WHERE bill_id = ?").run(ret.id);
-      if (!lines.length) {
-        await db.prepare("DELETE FROM bills WHERE id = ?").run(ret.id);
-        ret = null;
-      } else {
-        // A ₹0 returnable record has no number; it gets one once trips are paid.
-        const billNo = ret.bill_no || (paidAny ? `${prefix}${seq++}` : null);
-        await db.prepare("UPDATE bills SET bill_date = ?, bill_no = ?, gst_rate = ? WHERE id = ?").run(b.billDate, billNo, client.gst_rate, ret.id);
-      }
-    } else if (lines.length) {
-      const r = await insertBill(paidAny ? `${prefix}${seq++}` : null, "returnable", null);
-      ret = { id: r.lastInsertRowid };
+    // 2. Earlier trips chosen by office (POD received late): "Pending PODs" invoices per group.
+    const lateReady = groupTrips(data.late.filter((t) => lateIds.has(t.id) && t.ready));
+    for (const key of [...lateReady.keys()].sort((a, c) => order(a) - order(c))) {
+      const trips = lateReady.get(key);
+      const dates = trips.map((t) => t.lr_date).sort();
+      const billId = await newBill("group", key === "none" ? null : Number(key.slice(1)), {
+        note: "Pending PODs",
+        period_label: `${dmy(dates[0])} To ${dmy(dates[dates.length - 1])}`,
+      });
+      await link(billId, trips);
+      await insertLines(billId, groupLines(trips));
+      made.push(billId);
     }
-    if (ret) {
-      await insertLines(lines.map((x) => ({
-        bill_id: ret.id, route_id: x.route.id, particulars: returnableParticulars(x), qty: x.paid, rate: returnRate(x.route),
-        trips: x.trips, carry_in: x.carryIn, carry_out: x.carryOut,
-      })));
+
+    // 3. Returnable bill: trips on returnable routes this fortnight that are now billed, ÷ 4.
+    const nowBilled = data.trips.filter((t) => t.route && (t.bill_id || t.ready));
+    const rLines = returnLines(nowBilled);
+    const ret = data.returnableBill;
+    if (!rLines.length) {
+      if (ret) await db.prepare("DELETE FROM bills WHERE id = ?").run(ret.id);
+    } else if (ret) {
+      await replaceLines(ret.id, rLines);
+      await db.prepare("UPDATE bills SET bill_date = ?, bill_no = COALESCE(bill_no, ?) WHERE id = ?").run(b.billDate, `${prefix}${seq++}`, ret.id);
+    } else {
+      await insertLines(await newBill("returnable", null), rLines);
     }
-    return count;
+    return made.length;
   });
 
-  res.json({ made, ...(await loadPeriod(client.name, p)) });
+  res.json({ made: result, ...(await loadPeriod(client.name, p)) });
 });
 
-// POST { lrId, routeId|null } — office picks the rate-card route for an LR.
-export const setLrRoute = route(office, async (req, res) => {
-  const { lrId, routeId } = req.body || {};
-  if (routeId && !(await db.prepare("SELECT 1 FROM rate_routes WHERE id = ?").get(routeId))) {
-    return res.status(400).json({ error: "Route not found" });
+// POST { lrId, route_id, bill_group_id, pod_pending, unloading_date, bill_note } — billing details of
+// a trip, edited on the Billing screen. Route / group / POD can only change while the trip isn't billed.
+export const updateTrip = route(office, async (req, res) => {
+  const b = req.body || {};
+  const lr = await db.prepare("SELECT id, bill_id FROM lrs WHERE id = ?").get(b.lrId);
+  if (!lr) return res.status(404).json({ error: "LR not found" });
+  const sets = [];
+  const vals = [];
+  const set = (col, v) => {
+    sets.push(`${col} = ?`);
+    vals.push(v);
+  };
+  const billingField = ["route_id", "bill_group_id", "pod_pending"].some((k) => k in b);
+  if (billingField && lr.bill_id) return res.status(400).json({ error: "This trip is already on a bill — delete that bill first to change it" });
+  if ("route_id" in b) {
+    if (b.route_id && !(await db.prepare("SELECT 1 FROM rate_routes WHERE id = ?").get(b.route_id))) return res.status(400).json({ error: "Route not found" });
+    set("route_id", b.route_id || null);
   }
-  await db.prepare("UPDATE lrs SET route_id = ? WHERE id = ?").run(routeId || null, lrId);
+  if ("bill_group_id" in b) {
+    if (b.bill_group_id && !(await db.prepare("SELECT 1 FROM bill_groups WHERE id = ?").get(b.bill_group_id))) return res.status(400).json({ error: "Bill group not found" });
+    set("bill_group_id", b.bill_group_id || null);
+  }
+  if ("pod_pending" in b) set("pod_pending", !!b.pod_pending);
+  if ("unloading_date" in b) {
+    if (b.unloading_date && !isDate(b.unloading_date)) return res.status(400).json({ error: "Unloading date is invalid" });
+    set("unloading_date", b.unloading_date || null);
+  }
+  if ("bill_note" in b) set("bill_note", String(b.bill_note || "").trim().slice(0, 80) || null);
+  if (!sets.length) return res.json({ ok: true });
+  await db.prepare(`UPDATE lrs SET ${sets.join(", ")} WHERE id = ?`).run(...vals, lr.id);
   res.json({ ok: true });
 });
 
-// PATCH { bill_no, bill_date, lines: [{ id, particulars, qty, rate }] }
+// PATCH { bill_no, bill_date, title, po_no, lines: [{ id, particulars, qty, rate }] }
 export const updateBill = route(office, async (req, res) => {
   const bill = (await billsWithLines("id = ?", req.params.id))[0];
   if (!bill) return res.status(404).json({ error: "Bill not found" });
   const b = req.body || {};
-  if (b.bill_no !== undefined && !String(b.bill_no).trim() && bill.kind === "trip") {
-    return res.status(400).json({ error: "Bill number can't be empty" });
-  }
+  if (b.bill_no !== undefined && !String(b.bill_no).trim()) return res.status(400).json({ error: "Bill number can't be empty" });
   if (b.bill_date !== undefined && !isDate(b.bill_date)) return res.status(400).json({ error: "Bill date is invalid" });
   for (const l of b.lines || []) {
     if (!bill.lines.some((x) => x.id === l.id)) return res.status(400).json({ error: "Line not on this bill" });
     if (!String(l.particulars || "").trim()) return res.status(400).json({ error: "Particulars can't be empty" });
     if (!(Number(l.qty) >= 0) || !(Number(l.rate) >= 0)) return res.status(400).json({ error: "Qty and rate must be 0 or more" });
   }
+  const text = (v, max, old) => (v !== undefined ? String(v).trim().slice(0, max) || null : old);
   try {
     await withTransaction(async () => {
-      if (b.bill_no !== undefined || b.bill_date !== undefined || b.title !== undefined) {
-        await db.prepare("UPDATE bills SET bill_no = ?, bill_date = ?, title = ? WHERE id = ?").run(
-          b.bill_no !== undefined ? String(b.bill_no).trim() || null : bill.bill_no,
-          b.bill_date ?? bill.bill_date,
-          b.title !== undefined ? String(b.title).trim().slice(0, 60) || null : bill.title, // empty = default name
-          bill.id
-        );
-      }
+      await db.prepare("UPDATE bills SET bill_no = ?, bill_date = ?, title = ?, po_no = ? WHERE id = ?").run(
+        b.bill_no !== undefined ? String(b.bill_no).trim() : bill.bill_no,
+        b.bill_date ?? bill.bill_date,
+        text(b.title, 60, bill.title), // empty = "Tax Invoice"
+        text(b.po_no, 40, bill.po_no),
+        bill.id
+      );
       for (const l of b.lines || []) {
-        const old = bill.lines.find((x) => x.id === l.id);
-        // Returnable line: paid trips changed → what's left to carry changes too.
-        const carryOut = old.trips == null ? null : Math.max(0, old.trips + (old.carry_in || 0) - 4 * Number(l.qty));
-        await db.prepare("UPDATE bill_lines SET particulars = ?, qty = ?, rate = ?, carry_out = ? WHERE id = ?")
-          .run(String(l.particulars).trim(), Number(l.qty), Number(l.rate), carryOut, l.id);
+        await db.prepare("UPDATE bill_lines SET particulars = ?, qty = ?, rate = ? WHERE id = ?")
+          .run(String(l.particulars).trim(), Number(l.qty), Number(l.rate), l.id);
       }
     });
   } catch (err) {
@@ -230,6 +278,7 @@ export const updateBill = route(office, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Deleting a bill frees its trips (lrs.bill_id → null) so they can be billed again.
 export const removeBill = route(office, async (req, res) => {
   await db.prepare("DELETE FROM bills WHERE id = ?").run(req.params.id);
   res.json({ ok: true });
@@ -263,8 +312,10 @@ function cleanRate(b = {}) {
     axle: b.axle === "single" || b.axle === "multi" ? b.axle : null,
     rate: Number(b.rate),
     mathadi: blank(b.mathadi) ? 0 : Number(b.mathadi),
+    mathadi_label: String(b.mathadi_label || "").trim().slice(0, 30) || "Mathadi",
     returnable: !!b.returnable,
     return_rate: b.returnable && !blank(b.return_rate) ? Number(b.return_rate) : null,
+    bill_group_id: Number(b.bill_group_id) || null,
   };
   if (!out.from_location || !out.to_location) return [null, "From and To are required"];
   if (!(out.rate >= 0)) return [null, "Rate must be 0 or more"];
@@ -272,13 +323,16 @@ function cleanRate(b = {}) {
   if (out.return_rate != null && !(out.return_rate >= 0)) return [null, "Return-trip rate must be 0 or more"];
   return [out, null];
 }
-const RATE_COLS = ["from_location", "to_location", "axle", "rate", "mathadi", "returnable", "return_rate"];
+const RATE_COLS = ["from_location", "to_location", "axle", "rate", "mathadi", "mathadi_label", "returnable", "return_rate", "bill_group_id"];
 
 export const listRates = route(office, async (req, res) => {
   const client = await db.prepare("SELECT * FROM clients WHERE name = ?").get(req.query.client);
   if (!client) return res.status(404).json({ error: "Client not found" });
-  const routes = await db.prepare("SELECT * FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name);
-  res.json({ client, routes });
+  const [routes, groups] = await Promise.all([
+    db.prepare("SELECT * FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name),
+    db.prepare("SELECT * FROM bill_groups WHERE client_name = ? ORDER BY sort, id").all(client.name),
+  ]);
+  res.json({ client, routes, groups });
 });
 
 export const createRate = route(office, async (req, res) => {
@@ -304,17 +358,52 @@ export const removeRate = route(office, async (req, res) => {
   res.json({ ok: true });
 });
 
-// PATCH { client, gst_rate, bill_prefix, address, gstin } — billing details of a client.
+// ---- Bill groups (which routes share one tax invoice, and its PO number) ----
+
+function cleanGroup(b = {}) {
+  const out = {
+    name: String(b.name || "").trim().slice(0, 60),
+    po_no: String(b.po_no || "").trim().slice(0, 40) || null,
+    sort: Number.parseInt(b.sort, 10) || 0,
+  };
+  return out.name ? [out, null] : [null, "Bill group name is required"];
+}
+
+export const createGroup = route(office, async (req, res) => {
+  const client = await db.prepare("SELECT name FROM clients WHERE name = ?").get(req.body?.client);
+  if (!client) return res.status(400).json({ error: "Client not found" });
+  const [v, error] = cleanGroup(req.body);
+  if (error) return res.status(400).json({ error });
+  const r = await db.prepare("INSERT INTO bill_groups (client_name, name, po_no, sort) VALUES (?, ?, ?, ?)").run(client.name, v.name, v.po_no, v.sort);
+  res.status(201).json(await db.prepare("SELECT * FROM bill_groups WHERE id = ?").get(r.lastInsertRowid));
+});
+
+export const updateGroup = route(office, async (req, res) => {
+  const [v, error] = cleanGroup(req.body);
+  if (error) return res.status(400).json({ error });
+  await db.prepare("UPDATE bill_groups SET name = ?, po_no = ?, sort = ? WHERE id = ?").run(v.name, v.po_no, v.sort, req.params.id);
+  res.json(await db.prepare("SELECT * FROM bill_groups WHERE id = ?").get(req.params.id));
+});
+
+export const removeGroup = route(office, async (req, res) => {
+  await db.prepare("DELETE FROM bill_groups WHERE id = ?").run(req.params.id);
+  res.json({ ok: true });
+});
+
+// PATCH { client, legal_name, gst_rate, bill_prefix, next_bill_no, address, gstin } — billing details.
 export const updateClient = route(office, async (req, res) => {
   const b = req.body || {};
   const gst = Number(b.gst_rate);
   const prefix = String(b.bill_prefix || "").trim();
   const gstin = String(b.gstin || "").trim().toUpperCase();
+  const next = b.next_bill_no === "" || b.next_bill_no == null ? null : Number(b.next_bill_no);
   if (!(gst >= 0 && gst <= 28)) return res.status(400).json({ error: "GST % must be between 0 and 28" });
-  if (!prefix || prefix.length > 20) return res.status(400).json({ error: "Bill number prefix is required (up to 20 characters)" });
+  if (prefix.length > 20) return res.status(400).json({ error: "Bill number prefix can be up to 20 characters" });
+  if (next != null && !(Number.isInteger(next) && next > 0)) return res.status(400).json({ error: "Next bill number must be a whole number" });
   if (gstin && !/^\d{2}[A-Z0-9]{13}$/.test(gstin)) return res.status(400).json({ error: "GSTIN must be 15 characters" });
-  const r = await db.prepare("UPDATE clients SET gst_rate = ?, bill_prefix = ?, address = ?, gstin = ? WHERE name = ?")
-    .run(gst, prefix, String(b.address || "").trim() || null, gstin || null, b.client);
+  const r = await db.prepare(
+    "UPDATE clients SET legal_name = ?, gst_rate = ?, bill_prefix = ?, next_bill_no = ?, address = ?, gstin = ? WHERE name = ?"
+  ).run(String(b.legal_name || "").trim() || null, gst, prefix, next, String(b.address || "").trim() || null, gstin || null, b.client);
   if (!r.changes) return res.status(404).json({ error: "Client not found" });
   res.json(await db.prepare("SELECT * FROM clients WHERE name = ?").get(b.client));
 });

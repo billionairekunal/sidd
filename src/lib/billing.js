@@ -92,13 +92,46 @@ export function billTotals(lines, gstRate, clientGstin) {
 }
 
 // Returnable empties: trips this fortnight + trips carried in → paid trips (every 4 = 1) and the rest carried out.
-export function returnable(trips, carryIn = 0) {
-  const counted = Math.max(0, (Number(trips) || 0) + (Number(carryIn) || 0));
-  const paid = Math.floor(counted / RETURNABLE_EVERY);
-  return { counted, paid, carryOut: counted - paid * RETURNABLE_EVERY };
+// Paid return trips for the returnable bill: trips ÷ 4, fractions kept (as on Kalyani's bills:
+// 16 trips → 4, 15 → 3.75, 1 → 0.25). Nothing carries to the next fortnight.
+export const returnTrips = (trips) => r2((Number(trips) || 0) / RETURNABLE_EVERY);
+
+const sortById = (a, b) => a.id - b.id;
+
+// Lines of one tax invoice for a bill group: per route, qty = number of trips at the route rate,
+// plus the route's mathadi / unloading charge per trip as its own line.
+export function groupLines(trips) {
+  const byRoute = new Map();
+  for (const t of trips) {
+    if (!byRoute.has(t.route.id)) byRoute.set(t.route.id, { route: t.route, n: 0 });
+    byRoute.get(t.route.id).n++;
+  }
+  const lines = [];
+  for (const { route: r, n } of [...byRoute.values()].sort((a, b) => sortById(a.route, b.route))) {
+    lines.push({ route_id: r.id, particulars: `${routeLabel(r)} · Total trips = ${n}`, qty: n, rate: r.rate });
+    if (r.mathadi > 0) {
+      lines.push({ route_id: r.id, particulars: `${r.mathadi_label || "Mathadi"} · ${r.to_location}`, qty: n, rate: r.mathadi });
+    }
+  }
+  return lines;
 }
 
-// Heading printed on a bill: its own title, else its type.
-export const billTitle = (bill) => bill.title || (bill.kind === "returnable" ? "Returnable Bill" : "Freight Bill");
+// Lines of the returnable bill: per returnable route, trips ÷ 4 at the return-trip rate.
+export function returnLines(trips) {
+  const byRoute = new Map();
+  for (const t of trips) if (t.route.returnable) byRoute.set(t.route.id, { route: t.route, n: (byRoute.get(t.route.id)?.n || 0) + 1 });
+  return [...byRoute.values()]
+    .sort((a, b) => sortById(a.route, b.route))
+    .map(({ route: r, n }) => ({
+      route_id: r.id,
+      particulars: `${routeLabel(r)} · Total trips = ${n} · Return trips = ${returnTrips(n)} (1 per ${RETURNABLE_EVERY})`,
+      qty: returnTrips(n),
+      rate: returnRate(r),
+      trips: n,
+    }));
+}
+
+// Heading printed on a bill: its own title, else "Tax Invoice" (as on the client's bills).
+export const billTitle = (bill) => bill.title || "Tax Invoice";
 
 export const routeLabel = (r) => (r ? `${r.from_location} → ${r.to_location}${r.axle ? ` (${axleLabel(r.axle)})` : ""}` : "");
