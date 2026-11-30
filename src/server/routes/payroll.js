@@ -18,15 +18,13 @@ const LR_SQL = `
     FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
    WHERE l.lr_date BETWEEN ? AND ? AND l.status NOT IN ('Draft', 'Cancelled')`;
 
-async function peopleWithRates(where = "TRUE", ...params) {
-  const people = await db.prepare(
-    `SELECT p.*, v.vehicle_no FROM payees p LEFT JOIN vehicles v ON v.id = p.vehicle_id WHERE ${where} ORDER BY p.kind, p.name`
+// People with their per-trip rates, in one query.
+const peopleWithRates = (where = "TRUE", ...params) =>
+  db.prepare(
+    `SELECT p.*, v.vehicle_no,
+            COALESCE((SELECT json_agg(r ORDER BY r.id) FROM payee_rates r WHERE r.payee_id = p.id), '[]') AS rates
+       FROM payees p LEFT JOIN vehicles v ON v.id = p.vehicle_id WHERE ${where} ORDER BY p.kind, p.name`
   ).all(...params);
-  const rates = people.length
-    ? await db.prepare("SELECT * FROM payee_rates WHERE payee_id = ANY(?::int[]) ORDER BY id").all(people.map((p) => p.id))
-    : [];
-  return people.map((p) => ({ ...p, rates: rates.filter((r) => r.payee_id === p.id) }));
-}
 
 // ---------- Monthly payroll ----------
 

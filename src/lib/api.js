@@ -11,16 +11,39 @@ export function getStoredUser() {
 }
 
 export function setSession(token, user) {
+  cache.clear();
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
 }
 
 export function clearSession() {
+  cache.clear();
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
 }
 
-async function request(path, { method = "GET", body, auth = true } = {}) {
+// Recent GET answers, so opening a page again shows at once. Any change (POST / PATCH / DELETE),
+// login or logout clears it; answers expire after 15 s so other people's changes show soon.
+const cache = new Map(); // path → { at, promise }
+const FRESH_MS = 15000;
+
+function request(path, opts = {}) {
+  if ((opts.method || "GET") !== "GET") {
+    cache.clear();
+    return send(path, opts);
+  }
+  const hit = cache.get(path);
+  if (!hit || Date.now() - hit.at > FRESH_MS) {
+    const promise = send(path, opts);
+    cache.set(path, { at: Date.now(), promise });
+    promise.catch(() => cache.delete(path));
+    return promise.then((d) => (d == null ? d : structuredClone(d)));
+  }
+  // A copy each time, so one screen changing its data can't change another's.
+  return hit.promise.then((d) => (d == null ? d : structuredClone(d)));
+}
+
+async function send(path, { method = "GET", body, auth = true } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (auth) {
     const token = getToken();

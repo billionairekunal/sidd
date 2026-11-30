@@ -31,32 +31,26 @@ const VEHICLE_STATUS_BY_LR_STATUS = {
 const count = async (text, ...params) => (await db.prepare(text).get(...params)).c;
 const getLr = (id) => db.prepare("SELECT * FROM lrs WHERE id = ?").get(id);
 
-// Attach items, status log and vehicle to LR rows — 3 queries for the whole
-// page instead of 3 per LR (the database is remote now).
+// An LR with its goods, status log, vehicle and rate-card route — all in ONE query (the database
+// is far away: every round trip costs time). No question marks in this SQL except parameters.
+const LR_FULL = `
+  SELECT l.*,
+         COALESCE((SELECT json_agg(i ORDER BY i.id) FROM lr_items i WHERE i.lr_id = l.id), '[]') AS items,
+         COALESCE((SELECT json_agg(s ORDER BY s.changed_at, s.id) FROM lr_status_log s WHERE s.lr_id = l.id), '[]') AS "statusLog",
+         (SELECT row_to_json(v) FROM vehicles v WHERE v.id = l.vehicle_id) AS vehicle,
+         (SELECT json_build_object('id', r.id, 'from_location', r.from_location, 'to_location', r.to_location, 'axle', r.axle)
+            FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute"
+    FROM lrs l`;
+
+const getFull = (id) => db.prepare(`${LR_FULL} WHERE l.id = ?`).get(id);
+
+// Full LRs for some rows, in the same order.
 async function serializeMany(rows) {
   if (!rows.length) return [];
-  const ids = rows.map((r) => r.id);
-  const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id).filter(Boolean))];
-  const routeIds = [...new Set(rows.map((r) => r.route_id).filter(Boolean))];
-  const [items, logs, vehicles, routes] = await Promise.all([
-    db.prepare("SELECT * FROM lr_items WHERE lr_id = ANY(?::int[]) ORDER BY id").all(ids),
-    db.prepare("SELECT * FROM lr_status_log WHERE lr_id = ANY(?::int[]) ORDER BY changed_at, id").all(ids),
-    vehicleIds.length ? db.prepare("SELECT * FROM vehicles WHERE id = ANY(?::int[])").all(vehicleIds) : [],
-    routeIds.length
-      ? db.prepare("SELECT id, from_location, to_location, axle FROM rate_routes WHERE id = ANY(?::int[])").all(routeIds)
-      : [],
-  ]);
-  const vehicleById = new Map(vehicles.map((v) => [v.id, v]));
-  return rows.map((row) => ({
-    ...row,
-    items: items.filter((i) => i.lr_id === row.id),
-    statusLog: logs.filter((l) => l.lr_id === row.id),
-    vehicle: row.vehicle_id ? vehicleById.get(row.vehicle_id) ?? null : null,
-    rateRoute: routes.find((r) => r.id === row.route_id) ?? null,
-  }));
+  const full = await db.prepare(`${LR_FULL} WHERE l.id = ANY(?::int[])`).all(rows.map((r) => r.id));
+  return rows.map((r) => full.find((f) => f.id === r.id));
 }
 
-const serializeLr = async (row) => (row ? (await serializeMany([row]))[0] : row);
 
 function localDateString(date) {
   const yyyy = date.getFullYear();
@@ -108,11 +102,11 @@ export const list = route(async (req, res) => {
 
   const [total, rows] = await Promise.all([
     count(`SELECT COUNT(*) AS c FROM lrs ${where}`, ...params),
-    db.prepare(`SELECT * FROM lrs ${where} ORDER BY lr_date DESC, id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset),
+    db.prepare(`${LR_FULL} ${where} ORDER BY lr_date DESC, id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset),
   ]);
 
   res.json({
-    data: await serializeMany(rows),
+    data: rows,
     total,
     page: Number(page),
     pageSize: limit,
@@ -123,48 +117,35 @@ export const summary = route(requireRole(["owner", "dispatcher"]), async (req, r
   const today = localDateString(new Date());
   const thirtyDaysAgo = localDateString(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
-  const [
-    activeTrips,
-    pendingPods,
-    totalToday,
-    drafts,
-    disputed,
-    pendingInvoices,
-    revenue,
-    delayed,
-    deliveredToday,
-    recentRows,
-  ] = await Promise.all([
-    count("SELECT COUNT(*) AS c FROM lrs WHERE status = 'In Transit'"),
-    count("SELECT COUNT(*) AS c FROM lrs WHERE status = 'In Transit' AND delivery_at IS NOT NULL"),
-    count("SELECT COUNT(*) AS c FROM lrs WHERE lr_date = ?", today),
-    count("SELECT COUNT(*) AS c FROM lrs WHERE status = 'Draft'"),
-    count("SELECT COUNT(*) AS c FROM lrs WHERE status = 'Disputed'"),
-    count("SELECT COUNT(*) AS c FROM lrs WHERE status IN ('Delivered') AND (invoice_no IS NULL OR invoice_no = '')"),
-    db
-      .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM lrs WHERE lr_date >= ? AND status != 'Cancelled'")
-      .get(thirtyDaysAgo),
-    // "Delayed": still in transit past its own dispatch day — a proxy in the
-    // absence of a modeled ETA/expected-transit-time field.
-    count("SELECT COUNT(*) AS c FROM lrs WHERE status = 'In Transit' AND lr_date < ?", today),
-    count(
-      `SELECT COUNT(*) AS c FROM lr_status_log
-       WHERE status = 'Delivered' AND ${istDate("changed_at")} = ${TODAY_IST}`
-    ),
-    db.prepare("SELECT * FROM lrs ORDER BY lr_date DESC, id DESC LIMIT 5").all(),
+  // One query for every count (was 10 separate round trips), plus the 5 latest LRs.
+  const [c, recent] = await Promise.all([
+    db.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM lrs WHERE status = 'In Transit') AS active_trips,
+         (SELECT COUNT(*) FROM lrs WHERE status = 'In Transit' AND delivery_at IS NOT NULL) AS pending_pods,
+         (SELECT COUNT(*) FROM lrs WHERE lr_date = ?) AS total_today,
+         (SELECT COUNT(*) FROM lrs WHERE status = 'Draft') AS drafts,
+         (SELECT COUNT(*) FROM lrs WHERE status = 'Disputed') AS disputed,
+         (SELECT COUNT(*) FROM lrs WHERE status = 'Delivered' AND (invoice_no IS NULL OR invoice_no = '')) AS pending_invoices,
+         (SELECT COALESCE(SUM(amount), 0) FROM lrs WHERE lr_date >= ? AND status <> 'Cancelled') AS revenue,
+         -- "Delayed": still in transit past its own dispatch day (no ETA field yet).
+         (SELECT COUNT(*) FROM lrs WHERE status = 'In Transit' AND lr_date < ?) AS delayed,
+         (SELECT COUNT(*) FROM lr_status_log WHERE status = 'Delivered' AND ${istDate("changed_at")} = ${TODAY_IST}) AS delivered_today`
+    ).get(today, thirtyDaysAgo, today),
+    db.prepare(`${LR_FULL} ORDER BY lr_date DESC, id DESC LIMIT 5`).all(),
   ]);
 
   res.json({
-    activeTrips,
-    pendingPods,
-    totalToday,
-    drafts,
-    disputed,
-    pendingInvoices,
-    revenue30d: revenue.total,
-    delayed,
-    deliveredToday,
-    recent: await serializeMany(recentRows),
+    activeTrips: c.active_trips,
+    pendingPods: c.pending_pods,
+    totalToday: c.total_today,
+    drafts: c.drafts,
+    disputed: c.disputed,
+    pendingInvoices: c.pending_invoices,
+    revenue30d: Number(c.revenue),
+    delayed: c.delayed,
+    deliveredToday: c.delivered_today,
+    recent,
   });
 });
 
@@ -290,13 +271,13 @@ export const updateItems = route(requireRole(["receiver"]), async (req, res) => 
     }
   });
 
-  res.json(await serializeLr(await getLr(id)));
+  res.json(await getFull(id));
 });
 
 export const get = route(async (req, res) => {
-  const row = await getLr(req.params.id);
+  const row = await getFull(req.params.id);
   if (!row) return res.status(404).json({ error: "LR not found" });
-  res.json(await serializeLr(row));
+  res.json(row);
 });
 
 export const create = route(requireRole(["owner", "dispatcher", "creator"]), async (req, res) => {
@@ -416,7 +397,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     return lrId;
   });
 
-  res.status(201).json(await serializeLr(await getLr(lrId)));
+  res.status(201).json(await getFull(lrId));
 });
 
 export const setStatus = route(async (req, res) => {
@@ -467,7 +448,7 @@ export const setStatus = route(async (req, res) => {
     }
   });
 
-  res.json(await serializeLr(await getLr(id)));
+  res.json(await getFull(id));
 });
 
 export const update = route(requireRole(["owner", "dispatcher"]), async (req, res) => {
@@ -527,5 +508,5 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
       id
     );
 
-  res.json(await serializeLr(await getLr(id)));
+  res.json(await getFull(id));
 });

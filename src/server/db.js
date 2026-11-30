@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import bcrypt from "bcryptjs";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 
 // Supabase Postgres (DATABASE_URL in .env.local — the SESSION pooler, port 5432: right for a
 // long-running server; the transaction pooler (6543) stalls on concurrent queries here).
@@ -19,8 +20,8 @@ export function getSql() {
     prepare: false, // also safe if DATABASE_URL ever points at the transaction pooler
     onnotice: () => {}, // silence "already exists, skipping" from CREATE IF NOT EXISTS
     // Serverless (Vercel) runs many small instances: keep each one's share of the pool small.
-    max: process.env.VERCEL ? 2 : 5,
-    idle_timeout: 20,
+    max: process.env.VERCEL ? 4 : 5, // a page's queries run side by side instead of queueing
+    idle_timeout: 300, // keep connections open: opening one to the far-away database takes ~0.8 s
     // COUNT(*) etc. come back as bigint; the app expects plain numbers.
     types: { bigint: { to: 20, from: [20], parse: (v) => Number(v), serialize: (v) => String(v) } },
   }));
@@ -351,6 +352,17 @@ CREATE TABLE IF NOT EXISTS payroll (
   expense_id integer REFERENCES expenses(id) ON DELETE SET NULL,
   UNIQUE (month, payee_id)
 );
+-- Indexes for the lookups every screen makes (stay fast as LRs grow into thousands).
+CREATE INDEX IF NOT EXISTS lrs_lr_date ON lrs (lr_date);
+CREATE INDEX IF NOT EXISTS lrs_status ON lrs (status);
+CREATE INDEX IF NOT EXISTS lrs_vehicle_id ON lrs (vehicle_id);
+CREATE INDEX IF NOT EXISTS lrs_bill_id ON lrs (bill_id);
+CREATE INDEX IF NOT EXISTS lrs_driver_id ON lrs (driver_id);
+CREATE INDEX IF NOT EXISTS bills_lr_id ON bills (lr_id);
+CREATE INDEX IF NOT EXISTS payroll_month ON payroll (month);
+CREATE INDEX IF NOT EXISTS lr_status_log_status ON lr_status_log (status);
+-- Which version of this schema the database has (so startup can skip re-running it).
+CREATE TABLE IF NOT EXISTS app_meta (key text PRIMARY KEY, value text NOT NULL);
 CREATE INDEX IF NOT EXISTS lr_items_lr_id ON lr_items (lr_id);
 CREATE INDEX IF NOT EXISTS lr_status_log_lr_id ON lr_status_log (lr_id);
 -- Supabase exposes the public schema through its web API. RLS with no policies
@@ -372,6 +384,7 @@ ALTER TABLE payee_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE trip_norms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE trip_sheets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payroll ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_meta ENABLE ROW LEVEL SECURITY;
 `;
 
 // Vehicles are real fleet data and live only in the database (Vehicles & Clients screen) — no demo trucks.
@@ -383,18 +396,25 @@ const DEMO_USERS = [
   ["CRT-3001", "LR Creator", "create123", "creator"], // only creates LRs / views history
 ];
 
+// Runs once per server start. The full schema (and demo accounts) only run when this code's
+// schema differs from what the database last ran — otherwise one quick check (fast cold starts).
 async function init() {
   const sql = getSql();
+  const version = createHash("sha1").update(SCHEMA + JSON.stringify(DEMO_USERS.map((u) => u[0]))).digest("hex");
+  const done = await sql`SELECT 1 FROM app_meta WHERE key = 'schema' AND value = ${version}`.catch(() => []);
+  if (done.length) return;
   await sql.unsafe(SCHEMA);
 
   // Demo accounts: added if missing, on new and existing databases.
+  const have = new Set((await sql`SELECT employee_id FROM users WHERE employee_id = ANY(${DEMO_USERS.map((u) => u[0])})`).map((r) => r.employee_id));
   for (const [employeeId, name, password, role] of DEMO_USERS) {
-    const [exists] = await sql`SELECT 1 FROM users WHERE employee_id = ${employeeId}`;
-    if (!exists) {
+    if (!have.has(employeeId)) {
       await sql`INSERT INTO users (employee_id, name, password_hash, role)
                 VALUES (${employeeId}, ${name}, ${bcrypt.hashSync(password, 10)}, ${role})`;
     }
   }
+  await sql`INSERT INTO app_meta (key, value) VALUES ('schema', ${version})
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
   // Clients (consignors) are real data, managed in Vehicles & Clients — no demo clients.
 }
 

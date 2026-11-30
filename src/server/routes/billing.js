@@ -13,14 +13,12 @@ function parsePeriod(q) {
   return fortnight(q.month, half);
 }
 
-async function billsWithLines(where, ...params) {
-  const bills = await db.prepare(`SELECT * FROM bills WHERE ${where} ORDER BY id`).all(...params);
-  if (!bills.length) return [];
-  const lines = await db
-    .prepare("SELECT * FROM bill_lines WHERE bill_id = ANY(?::int[]) ORDER BY id")
-    .all(bills.map((b) => b.id));
-  return bills.map((b) => ({ ...b, lines: lines.filter((l) => l.bill_id === b.id) }));
-}
+// Bills with their lines in one query.
+const billsWithLines = (where, ...params) =>
+  db.prepare(
+    `SELECT b.*, COALESCE((SELECT json_agg(bl ORDER BY bl.id) FROM bill_lines bl WHERE bl.bill_id = b.id), '[]') AS lines
+       FROM bills b WHERE ${where} ORDER BY b.id`
+  ).all(...params);
 
 // Trip rows for billing. No question marks inside this SQL except parameters (db.prepare turns each
 // one into a parameter). Goods: material names, packages and weight (first number in each field).
@@ -47,17 +45,22 @@ const byBillNo = (a, b) =>
 
 // Everything the Billing screen and the print page need for one client and one fortnight.
 async function loadPeriod(clientName, p) {
-  const client = await db.prepare("SELECT * FROM clients WHERE name = ?").get(clientName);
-  if (!client) return null;
-  const key = `${clientKey(client.name)}%`;
-  const [routes, groups, lrs, lateLrs, bills] = await Promise.all([
-    db.prepare("SELECT * FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name),
-    db.prepare("SELECT * FROM bill_groups WHERE client_name = ? ORDER BY sort, id").all(client.name),
+  // Everything in one parallel round (each round trip to the database costs time).
+  const key = `${clientKey(clientName)}%`;
+  const [client, routes, groups, lrs, lateLrs, bills, lateBilledRows] = await Promise.all([
+    db.prepare("SELECT * FROM clients WHERE name = ?").get(clientName),
+    db.prepare("SELECT * FROM rate_routes WHERE client_name = ? ORDER BY id").all(clientName),
+    db.prepare("SELECT * FROM bill_groups WHERE client_name = ? ORDER BY sort, id").all(clientName),
     db.prepare(`${TRIP_SQL} ? AND l.lr_date BETWEEN ? AND ? ORDER BY l.lr_date, l.id`).all(key, p.start, p.end),
     // Earlier trips not billed yet (POD came late, or missed): billed as "Pending PODs" bills.
     db.prepare(`${TRIP_SQL} ? AND l.lr_date < ? AND l.status <> 'Draft' AND b.id IS NULL AND lb.id IS NULL ORDER BY l.lr_date, l.id`).all(key, p.start),
-    billsWithLines("client_name = ? AND period_start = ?", client.name, p.start),
+    billsWithLines("b.client_name = ? AND b.period_start = ?", clientName, p.start),
+    // Earlier trips that sit on this fortnight's "Pending PODs" bills (for the printed trip list).
+    db.prepare(
+      `${TRIP_SQL} ? AND l.lr_date < ? AND l.bill_id IN (SELECT id FROM bills WHERE client_name = ? AND period_start = ?) ORDER BY l.lr_date, l.id`
+    ).all(key, p.start, clientName, p.start),
   ]);
+  if (!client) return null;
 
   const enrich = (lr) => {
     const picked = lr.route_id ? routes.find((r) => r.id === lr.route_id) : null;
@@ -76,10 +79,7 @@ async function loadPeriod(clientName, p) {
   const trips = lrs.map(enrich);
   const late = lateLrs.map(enrich);
   const allBills = bills.map((b) => ({ ...b, ...billTotals(b.lines, b.gst_rate, client.gstin) })).sort(byBillNo);
-  // Earlier trips that sit on this fortnight's "Pending PODs" bills (for the printed trip list).
-  const lateBilled = bills.length
-    ? (await db.prepare(`${TRIP_SQL} ? AND l.lr_date < ? AND l.bill_id = ANY(?::int[]) ORDER BY l.lr_date, l.id`).all(key, p.start, bills.map((b) => b.id))).map(enrich)
-    : [];
+  const lateBilled = lateBilledRows.map(enrich);
 
   // What the returnable bill will hold: this fortnight's trips on returnable routes that are billed or ready.
   const returnPreview = returnLines(trips.filter((t) => t.billable && t.route && !t.pod_pending));
@@ -239,7 +239,7 @@ export const updateTrip = route(office, async (req, res) => {
 
 // PATCH { bill_no, bill_date, title, po_no, lines: [{ id, particulars, qty, rate }] }
 export const updateBill = route(office, async (req, res) => {
-  const bill = (await billsWithLines("id = ?", req.params.id))[0];
+  const bill = (await billsWithLines("b.id = ?", req.params.id))[0];
   if (!bill) return res.status(404).json({ error: "Bill not found" });
   const b = req.body || {};
   if (b.bill_no !== undefined && !String(b.bill_no).trim()) return res.status(400).json({ error: "Bill number can't be empty" });

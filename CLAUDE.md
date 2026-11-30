@@ -49,6 +49,11 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 ## Database notes
 - `DATABASE_URL` must be the Supabase **session pooler, port 5432**. The transaction pooler (6543)
   stalled concurrent queries — don't switch back.
+- **Speed** (DB is in Seoul, ~0.15 s per round trip from India): Vercel runs in `icn1` (Seoul,
+  `vercel.json`) next to the DB. Keep round trips few: one query per screen where possible (`LR_FULL`
+  in lrs.js loads an LR with items / log / vehicle / route via json_agg; Promise.all the rest). Startup
+  skips the schema when `app_meta.schema` matches the SCHEMA hash. Browser keeps GET answers 15 s
+  (`src/lib/api.js`), cleared on any change. No `?` inside SQL text except parameters.
 - All tables have **Row Level Security ON with no policies** so Supabase's public REST API can't
   read them; the server connects as the owner. Keep RLS on for any new table.
 - Timestamps are TEXT `'YYYY-MM-DD HH:MM:SS'` UTC (`NOW` helper); "today" counts use India time
