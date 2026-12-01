@@ -59,14 +59,14 @@ function localDateString(date) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+// LR numbers continue the printed LR books (Sr. No. 34441, 34442, …): highest plain number + 1.
+// Runs inside the create transaction; the lock makes two LRs saved at the same moment wait in
+// turn, so they never get the same number. Old "LR-2611-101" style numbers are ignored.
+const FIRST_LR_NO = 34441; // first book number entered in the app (Dec 2026)
 async function nextLrNumber() {
-  const now = new Date();
-  const yy = String(now.getFullYear()).slice(-2);
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const prefix = `LR-${yy}${mm}-`;
-  const c = await count("SELECT COUNT(*) AS c FROM lrs WHERE lr_no LIKE ?", `${prefix}%`);
-  const seq = String(c + 101).padStart(3, "0");
-  return `${prefix}${seq}`;
+  await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
+  const r = await db.prepare("SELECT MAX(lr_no::bigint) AS n FROM lrs WHERE lr_no ~ '^[0-9]+$'").get();
+  return String(r?.n ? Number(r.n) + 1 : FIRST_LR_NO);
 }
 
 export const list = route(async (req, res) => {
