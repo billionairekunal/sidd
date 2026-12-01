@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Download,
-  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, Smartphone, Download as Save,
+  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
 } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
@@ -609,12 +609,12 @@ function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, 
           </button>
           {r.has_photo && (
             <button onClick={() => onPhoto("photo")} title="See bill photo" aria-label="See bill photo" className="shrink-0 h-6 px-1.5 inline-flex items-center gap-1 rounded-[4px] bg-primary-container text-primary text-[11px] font-semibold hover:bg-primary hover:text-white">
-              <Camera className="w-3.5 h-3.5" /> Bill
+              <ReceiptText className="w-3.5 h-3.5" /> Bill
             </button>
           )}
           {r.has_payment_photo && (
             <button onClick={() => onPhoto("payment_photo")} title="See payment screenshot" aria-label="See payment screenshot" className="shrink-0 h-6 px-1.5 inline-flex items-center gap-1 rounded-[4px] bg-[#ecfdf3] text-[#15803d] text-[11px] font-semibold hover:bg-[#15803d] hover:text-white">
-              <Smartphone className="w-3.5 h-3.5" /> Paid
+              <BadgeIndianRupee className="w-3.5 h-3.5" /> Paid
             </button>
           )}
         </span>
@@ -898,7 +898,7 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
         <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <PhotoSlot
             title="Bill / receipt photo"
-            icon={Camera}
+            icon={ReceiptText}
             busy={photosBusy}
             preview={previews.photo}
             onChange={(url) => setPhoto("photo", url, url === null)}
@@ -907,7 +907,7 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
           <PhotoSlot
             title="Payment screenshot"
             hint="GPay / PhonePe / bank"
-            icon={Smartphone}
+            icon={BadgeIndianRupee}
             busy={photosBusy}
             preview={previews.payment_photo}
             maxSide={1600}
@@ -1038,8 +1038,8 @@ function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onC
 }
 
 const PHOTO_KINDS = [
-  { key: "photo", label: "Bill", icon: Camera },
-  { key: "payment_photo", label: "Payment screenshot", icon: Smartphone },
+  { key: "photo", label: "Bill", icon: ReceiptText },
+  { key: "payment_photo", label: "Payment screenshot", icon: BadgeIndianRupee },
 ];
 
 // Bill photo and payment screenshot, loaded only when opened. Tabs switch between them.
