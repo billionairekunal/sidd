@@ -130,6 +130,11 @@ export default function LRDetail() {
             Invoice / E-way Bill
           </h3>
           <p className="text-sm">{lr.invoice_no || "—"} / {lr.eway_bill_no || "—"}</p>
+          {lr.invoice_total != null && (
+            <p className="text-xs text-on-surface-variant mt-xs">
+              Value ₹{Number(lr.invoice_value || 0).toLocaleString("en-IN")} + Taxes ₹{Number(lr.invoice_tax || 0).toLocaleString("en-IN")} = <strong>₹{Number(lr.invoice_total).toLocaleString("en-IN")}</strong>
+            </p>
+          )}
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">

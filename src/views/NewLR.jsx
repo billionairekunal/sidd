@@ -21,7 +21,6 @@ const SCANNABLE = {
   fromLocation: "From",
   toLocation: "To",
   invoiceNo: "Invoice no.",
-  deliveryAt: "Delivery at",
   ewayBillNo: "E-way bill no.",
   freightTerms: "Freight terms",
   remarks: "Remarks",
@@ -64,7 +63,9 @@ export default function NewLR() {
     fromLocation: "",
     toLocation: "",
     invoiceNo: "",
-    deliveryAt: "",
+    invoiceValue: "",
+    invoiceTax: "",
+    invoiceTotal: "",
     ewayBillNo: "",
     freightTerms: "To Pay",
     remarks: "",
@@ -158,6 +159,17 @@ export default function NewLR() {
   function updateField(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
     clearAi(field);
+  }
+
+  // Value or taxes changed → Total Value = value + taxes (still editable after).
+  function updateInvoiceMoney(field, value) {
+    setForm((f) => {
+      const next = { ...f, [field]: value };
+      const n = (v) => Number(String(v).replace(/,/g, "")) || 0;
+      const sum = n(next.invoiceValue) + n(next.invoiceTax);
+      next.invoiceTotal = next.invoiceValue === "" && next.invoiceTax === "" ? "" : String(Math.round(sum * 100) / 100);
+      return next;
+    });
   }
 
   function applyScan({ legible, fields, items: scannedItems, unclearFields }) {
@@ -559,11 +571,28 @@ export default function NewLR() {
                 onChange={(e) => updateField("invoiceNo", e.target.value)}
               />
             </Field>
-            <Field label="Delivery At" ai={aiFilled.has("deliveryAt")}>
+            <Field label="Transactional Value (₹)">
               <input
                 className="input"
-                value={form.deliveryAt}
-                onChange={(e) => updateField("deliveryAt", e.target.value)}
+                inputMode="decimal"
+                value={form.invoiceValue}
+                onChange={(e) => updateInvoiceMoney("invoiceValue", e.target.value)}
+              />
+            </Field>
+            <Field label="Taxes (₹)">
+              <input
+                className="input"
+                inputMode="decimal"
+                value={form.invoiceTax}
+                onChange={(e) => updateInvoiceMoney("invoiceTax", e.target.value)}
+              />
+            </Field>
+            <Field label="Total Value (₹)">
+              <input
+                className="input"
+                inputMode="decimal"
+                value={form.invoiceTotal}
+                onChange={(e) => updateField("invoiceTotal", e.target.value)}
               />
             </Field>
             <Field label="E-way Bill No." ai={aiFilled.has("ewayBillNo")}>

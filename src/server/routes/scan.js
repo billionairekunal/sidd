@@ -47,7 +47,6 @@ const RESPONSE_SCHEMA = {
     vehicleNo: S,
     invoiceNo: S,
     ewayBillNo: S,
-    deliveryAt: S,
     freightTerms: S,
     remarks: S,
     items: {
@@ -98,7 +97,6 @@ function clean(raw) {
       vehicleNo: str(raw.vehicleNo).toUpperCase(),
       invoiceNo: str(raw.invoiceNo),
       ewayBillNo: str(raw.ewayBillNo).replace(/\s/g, ""),
-      deliveryAt: str(raw.deliveryAt),
       freightTerms: terms,
       remarks: str(raw.remarks),
     },

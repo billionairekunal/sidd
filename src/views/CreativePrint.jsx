@@ -546,15 +546,15 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
         <div className="text-right">
           <Label>To</Label>
           <p className="text-[15px] font-extrabold mt-0.5" style={{ color: C.ink }}>{lr.to_location}</p>
-          {lr.delivery_at && <p className="text-[9.5px] mt-0.5" style={{ color: C.mute }}>Delivery at {lr.delivery_at}</p>}
         </div>
       </div>
 
       {/* Facts */}
-      <div className="mx-[14mm] mt-[3mm] grid grid-cols-4 gap-[3mm]">
+      <div className="mx-[14mm] mt-[3mm] grid grid-cols-5 gap-[3mm]">
         {[
           ["Lorry No.", lr.vehicle?.vehicle_no],
           ["Invoice No.", lr.invoice_no],
+          ["Invoice Value", lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""],
           ["E-way Bill No.", lr.eway_bill_no],
           ["Freight", lr.freight_terms],
         ].map(([k, v]) => (

@@ -211,7 +211,7 @@ function WayBill({ lr, copyLabel, fit, last }) {
         <Box label="From">{lr.from_location}</Box>
         <Box label="To">{lr.to_location}</Box>
         <Box label="Invoice No.">{lr.invoice_no}</Box>
-        <Box label="Delivery At">{lr.delivery_at}</Box>
+        <Box label="Invoice Value">{lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
       </div>
 
       {/* Goods */}

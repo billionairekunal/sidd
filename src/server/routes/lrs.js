@@ -280,6 +280,13 @@ export const get = route(async (req, res) => {
   res.json(row);
 });
 
+// Rupee field from the form: blank → null, otherwise a number (commas allowed).
+const money = (v) => {
+  if (v == null || String(v).trim() === "") return null;
+  const n = Number(String(v).replace(/,/g, ""));
+  return Number.isFinite(n) ? n : null;
+};
+
 export const create = route(requireRole(["owner", "dispatcher", "creator"]), async (req, res) => {
   const {
     category,
@@ -292,7 +299,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     fromLocation,
     toLocation,
     invoiceNo,
-    deliveryAt,
+    invoiceValue,
+    invoiceTax,
+    invoiceTotal,
     ewayBillNo,
     freightTerms,
     amount,
@@ -339,9 +348,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
       .prepare(
         `INSERT INTO lrs
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
-           vehicle_id, from_location, to_location, invoice_no, delivery_at, eway_bill_no,
+           vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, driver_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the truck's current driver (Payments), kept even if the truck changes hands
            (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1))`
       )
@@ -357,7 +366,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         fromLocation.trim(),
         toLocation.trim(),
         invoiceNo || null,
-        deliveryAt || null,
+        money(invoiceValue),
+        money(invoiceTax),
+        money(invoiceTotal),
         ewayBillNo || null,
         // LR Creator doesn't set freight terms — always the default.
         (req.user?.role !== "creator" && freightTerms) || "To Pay",
@@ -465,7 +476,9 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
     fromLocation,
     toLocation,
     invoiceNo,
-    deliveryAt,
+    invoiceValue,
+    invoiceTax,
+    invoiceTotal,
     ewayBillNo,
     freightTerms,
     amount,
@@ -483,7 +496,9 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
         from_location = COALESCE(?, from_location),
         to_location = COALESCE(?, to_location),
         invoice_no = COALESCE(?, invoice_no),
-        delivery_at = COALESCE(?, delivery_at),
+        invoice_value = COALESCE(?::double precision, invoice_value),
+        invoice_tax = COALESCE(?::double precision, invoice_tax),
+        invoice_total = COALESCE(?::double precision, invoice_total),
         eway_bill_no = COALESCE(?, eway_bill_no),
         freight_terms = COALESCE(?, freight_terms),
         amount = COALESCE(?::double precision, amount),
@@ -500,7 +515,9 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
       fromLocation ?? null,
       toLocation ?? null,
       invoiceNo ?? null,
-      deliveryAt ?? null,
+      money(invoiceValue),
+      money(invoiceTax),
+      money(invoiceTotal),
       ewayBillNo ?? null,
       freightTerms ?? null,
       amount ?? null,
