@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Download,
-  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, Download as Save,
+  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, Smartphone, Download as Save,
 } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
@@ -11,7 +11,8 @@ import Select from "../components/Select";
 import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expenses";
 import { todayIST } from "../lib/papers";
 import { Modal, Plate } from "./Fleet";
-import { toJpegBase64 } from "../components/ScanLR";
+import { compressPhoto } from "../lib/image";
+import { askConfirm } from "../components/confirm";
 
 // One colour per category (chips, bars, truck split).
 const CAT_COLOR = {
@@ -136,7 +137,7 @@ export default function Expenses() {
   const [day, setDay] = useState("");
   // Entry dialogs + bulk selection
   const [dialog, setDialog] = useState(null); // { mode: "add"|"edit", row? }
-  const [viewing, setViewing] = useState(null); // row whose bill photo is open
+  const [viewing, setViewing] = useState(null); // { row, kind } whose photos are open
   const [sel, setSel] = useState(() => new Set());
   const [bulkCat, setBulkCat] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -164,7 +165,7 @@ export default function Expenses() {
   // "N" opens a new entry from anywhere on the page.
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || dialog) return;
+      if ((e.key || "").toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || dialog) return;
       if (/input|textarea|select/i.test(e.target.tagName) || e.target.isContentEditable) return;
       e.preventDefault();
       setDialog({ mode: "add" });
@@ -230,7 +231,7 @@ export default function Expenses() {
   }, [shown]);
 
   async function remove(r) {
-    if (!confirm(`Delete ${rupees(r.amount)} paid to ${r.paid_to} on ${dayName(r.exp_date)}?`)) return;
+    if (!await askConfirm(`Delete ${rupees(r.amount)} paid to ${r.paid_to} on ${dayName(r.exp_date)}?`)) return;
     try {
       await api.expenses.remove(r.id);
       load();
@@ -505,8 +506,8 @@ export default function Expenses() {
                         onToggle={(v) => toggle([r.id], v)}
                         onCategory={(c) => setCategory([r.id], c)}
                         onEdit={() => setDialog({ mode: "edit", row: r })}
-                        onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today, has_photo: false } })}
-                        onPhoto={() => setViewing(r)}
+                        onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today, has_photo: false, has_payment_photo: false } })}
+                        onPhoto={(kind) => setViewing({ row: r, kind })}
                         onDelete={() => remove(r)}
                         onPerson={() => setPerson(r.paid_to)}
                         onTruck={() => setTruck(r.vehicle_no)}
@@ -552,7 +553,7 @@ export default function Expenses() {
         </button>
       )}
 
-      {viewing && <PhotoViewer row={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <PhotoViewer row={viewing.row} first={viewing.kind} onClose={() => setViewing(null)} />}
 
       {dialog && (
         <Modal title={dialog.mode === "edit" ? "Edit expense" : dialog.row ? "Copy expense" : "Add expense"} onClose={() => setDialog(null)} wide>
@@ -607,8 +608,13 @@ function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, 
             {r.paid_to}
           </button>
           {r.has_photo && (
-            <button onClick={onPhoto} title="See bill photo" aria-label="See bill photo" className="shrink-0 h-6 px-1.5 inline-flex items-center gap-1 rounded-[4px] bg-primary-container text-primary text-[11px] font-semibold hover:bg-primary hover:text-white">
+            <button onClick={() => onPhoto("photo")} title="See bill photo" aria-label="See bill photo" className="shrink-0 h-6 px-1.5 inline-flex items-center gap-1 rounded-[4px] bg-primary-container text-primary text-[11px] font-semibold hover:bg-primary hover:text-white">
               <Camera className="w-3.5 h-3.5" /> Bill
+            </button>
+          )}
+          {r.has_payment_photo && (
+            <button onClick={() => onPhoto("payment_photo")} title="See payment screenshot" aria-label="See payment screenshot" className="shrink-0 h-6 px-1.5 inline-flex items-center gap-1 rounded-[4px] bg-[#ecfdf3] text-[#15803d] text-[11px] font-semibold hover:bg-[#15803d] hover:text-white">
+              <Smartphone className="w-3.5 h-3.5" /> Paid
             </button>
           )}
         </span>
@@ -762,40 +768,35 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState([]);
-  // photo: undefined = unchanged, null = removed, data URL = new. preview = what's shown.
-  const [photo, setPhoto] = useState(undefined);
-  const [preview, setPreview] = useState(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const cameraRef = useRef(null);
-  const uploadRef = useRef(null);
+  // changes: { photo?, payment_photo? } — a key left out = unchanged, null = removed, data URL = new.
+  const [changes, setChanges] = useState({});
+  const [previews, setPreviews] = useState({ photo: null, payment_photo: null });
+  const [photosBusy, setPhotosBusy] = useState(false);
   const firstRef = useRef(null);
   const amountRef = useRef(null);
   const known = useMemo(() => new Map(payees.map((p) => [norm(p.name), p])), [payees]);
 
   useEffect(() => {
     (initial ? amountRef : firstRef).current?.focus();
-    if (edit && initial?.has_photo) {
-      setPhotoBusy(true);
-      api.expenses.photo(initial.id).then((d) => setPreview(d.photo)).catch(() => {}).finally(() => setPhotoBusy(false));
+    if (edit && (initial?.has_photo || initial?.has_payment_photo)) {
+      setPhotosBusy(true);
+      api.expenses
+        .photo(initial.id)
+        .then((d) => setPreviews({ photo: d.photo, payment_photo: d.payment_photo }))
+        .catch(() => {})
+        .finally(() => setPhotosBusy(false));
     }
   }, []);
 
-  async function pickPhoto(e) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setPhotoBusy(true);
-    setError("");
-    try {
-      // 1280 px JPEG is clear enough to read a bill and stays ~150-250 KB.
-      const { preview: url } = await toJpegBase64(file, 1280, 0.75);
-      setPhoto(url);
-      setPreview(url);
-    } catch (err) {
-      setError(err.message);
-    }
-    setPhotoBusy(false);
-  }
+  const setPhoto = (kind, url, removed) => {
+    // Removing a photo that was never saved is just "no change".
+    setChanges((c) => {
+      const n = { ...c, [kind]: url };
+      if (removed && !(edit && initial?.[kind === "photo" ? "has_photo" : "has_payment_photo"])) delete n[kind];
+      return n;
+    });
+    setPreviews((p) => ({ ...p, [kind]: url }));
+  };
 
   function set(k, v) {
     setF((x) => {
@@ -821,16 +822,16 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
     setBusy(true);
     setError("");
     try {
-      const { has_photo, ...rest } = f;
-      await onSave({ ...rest, amount: Number(f.amount), ...(photo === undefined ? {} : { photo }) });
+      const { has_photo, has_payment_photo, ...rest } = f;
+      await onSave({ ...rest, amount: Number(f.amount), ...changes });
       localStorage.setItem(LAST_PAYER, f.paid_by);
       if (!edit) {
         setSaved((s) => [{ to: f.paid_to, amount: Number(f.amount) }, ...s].slice(0, 5));
         // Keep date and payer for the next row, like the Excel sheet.
         setF((x) => ({ ...blank(), exp_date: x.exp_date, paid_by: x.paid_by }));
         setPicked({ category: false, vehicle_id: false });
-        setPhoto(undefined);
-        setPreview(null);
+        setChanges({});
+        setPreviews({ photo: null, payment_photo: null });
         firstRef.current?.focus();
       }
     } catch (err) {
@@ -894,46 +895,26 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
           <span className={label}>Reason</span>
           <input className="input" value={f.reason} onChange={(e) => set("reason", e.target.value)} placeholder="e.g. 1238 diesel, mathadi, advance" />
         </label>
-        <div className="sm:col-span-2">
-          <span className={label}>Bill / receipt photo <span className="font-normal">(optional, the owner can see it later)</span></span>
-          {photoBusy ? (
-            <p className="h-20 flex items-center gap-2 text-[13px] text-ink-mute">
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading photo…
-            </p>
-          ) : preview ? (
-            <div className="flex items-center gap-3">
-              <a href={preview} target="_blank" rel="noreferrer" title="Open full size">
-                <img src={preview} alt="Bill photo" className="w-24 h-24 object-cover rounded-md border border-hairline bg-white" />
-              </a>
-              <div className="flex flex-col gap-1.5">
-                <button type="button" onClick={() => cameraRef.current?.click()} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-md border border-hairline text-[12.5px] font-semibold text-ink-secondary hover:border-primary">
-                  <Camera className="w-4 h-4" /> Retake
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhoto(edit ? null : undefined);
-                    setPreview(null);
-                  }}
-                  className="h-8 px-3 inline-flex items-center gap-1.5 rounded-md text-[12.5px] font-semibold text-error hover:bg-[#fef2f2]"
-                >
-                  <X className="w-4 h-4" /> Remove
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => cameraRef.current?.click()} className="h-12 inline-flex items-center justify-center gap-2 rounded-md border-2 border-dashed border-primary/50 bg-primary-container/40 text-[13.5px] font-semibold text-primary hover:bg-primary-container">
-                <Camera className="w-5 h-5" /> Take photo
-              </button>
-              <button type="button" onClick={() => uploadRef.current?.click()} className="h-12 inline-flex items-center justify-center gap-2 rounded-md border-2 border-dashed border-hairline text-[13.5px] font-semibold text-ink-secondary hover:border-primary">
-                <ImageUp className="w-5 h-5" /> Upload
-              </button>
-            </div>
-          )}
-          {/* capture="environment" opens the back camera on phones; on computers it acts like Upload */}
-          <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pickPhoto} />
-          <input ref={uploadRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
+        <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <PhotoSlot
+            title="Bill / receipt photo"
+            icon={Camera}
+            busy={photosBusy}
+            preview={previews.photo}
+            onChange={(url) => setPhoto("photo", url, url === null)}
+            onError={setError}
+          />
+          <PhotoSlot
+            title="Payment screenshot"
+            hint="GPay / PhonePe / bank"
+            icon={Smartphone}
+            busy={photosBusy}
+            preview={previews.payment_photo}
+            maxSide={1600}
+            onChange={(url) => setPhoto("payment_photo", url, url === null)}
+            onError={setError}
+          />
+          <p className="sm:col-span-2 -mt-1 text-[11.5px] text-ink-mute">Both optional. The owner can open them later from the list.</p>
         </div>
         <label>
           <span className={label}>Category {!picked.category && f.paid_to && <span className="font-normal text-primary">· auto</span>}</span>
@@ -995,30 +976,120 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
   );
 }
 
-// Full-size bill photo, loaded only when opened.
-function PhotoViewer({ row, onClose }) {
-  const [src, setSrc] = useState(null);
+// One photo box in the expense form: take with camera or upload, then preview / retake / remove.
+function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onChange, onError }) {
+  const cameraRef = useRef(null);
+  const uploadRef = useRef(null);
+  const [working, setWorking] = useState(false);
+  async function pick(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setWorking(true);
+    try {
+      // Shrunk in the browser to ~180 KB WebP/JPEG, still clear enough to read.
+      const url = await compressPhoto(file, { maxSide });
+      onChange(url);
+    } catch (err) {
+      onError(err.message);
+    }
+    setWorking(false);
+  }
+  const btn = "h-9 inline-flex items-center justify-center gap-1.5 rounded-md text-[12.5px] font-semibold";
+  return (
+    <div className="rounded-lg border border-hairline p-3">
+      <p className="flex items-center gap-1.5 text-[12.5px] font-bold text-ink-secondary whitespace-nowrap">
+        <Icon className="w-4 h-4 text-primary" /> {title}
+      </p>
+      <p className="text-[11px] text-ink-mute mb-2 pl-[22px] h-4">{hint}</p>
+      {busy || working ? (
+        <p className="h-[76px] flex items-center gap-2 text-[13px] text-ink-mute">
+          <Loader2 className="w-4 h-4 animate-spin" /> {working ? "Getting photo ready…" : "Loading photo…"}
+        </p>
+      ) : preview ? (
+        <div className="flex items-center gap-3">
+          <a href={preview} target="_blank" rel="noreferrer" title="Open full size" className="shrink-0">
+            <img src={preview} alt={title} className="w-[76px] h-[76px] object-cover rounded-md border border-hairline bg-white" />
+          </a>
+          <div className="flex flex-col gap-1">
+            <button type="button" onClick={() => cameraRef.current?.click()} className={`${btn} px-3 border border-hairline text-ink-secondary hover:border-primary`}>
+              <Camera className="w-4 h-4" /> Retake
+            </button>
+            <button type="button" onClick={() => onChange(null)} className={`${btn} px-3 text-error hover:bg-[#fef2f2]`}>
+              <X className="w-4 h-4" /> Remove
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => cameraRef.current?.click()} className={`${btn} h-[76px] flex-col border-2 border-dashed border-primary/50 bg-primary-container/40 text-primary hover:bg-primary-container`}>
+            <Camera className="w-5 h-5" /> Take photo
+          </button>
+          <button type="button" onClick={() => uploadRef.current?.click()} className={`${btn} h-[76px] flex-col border-2 border-dashed border-hairline text-ink-secondary hover:border-primary`}>
+            <ImageUp className="w-5 h-5" /> Upload
+          </button>
+        </div>
+      )}
+      {/* capture="environment" opens the back camera on phones; on computers it acts like Upload */}
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
+      <input ref={uploadRef} type="file" accept="image/*" className="hidden" onChange={pick} />
+    </div>
+  );
+}
+
+const PHOTO_KINDS = [
+  { key: "photo", label: "Bill", icon: Camera },
+  { key: "payment_photo", label: "Payment screenshot", icon: Smartphone },
+];
+
+// Bill photo and payment screenshot, loaded only when opened. Tabs switch between them.
+function PhotoViewer({ row, first = "photo", onClose }) {
+  const [photos, setPhotos] = useState(null);
+  const [kind, setKind] = useState(first);
   const [error, setError] = useState("");
   useEffect(() => {
-    api.expenses.photo(row.id).then((d) => setSrc(d.photo)).catch((err) => setError(err.message));
+    api.expenses.photo(row.id).then(setPhotos).catch((err) => setError(err.message));
   }, [row.id]);
+  const src = photos?.[kind];
   return (
-    <Modal title={`Bill · ${row.paid_to}`} onClose={onClose} wide>
+    <Modal title={row.paid_to} onClose={onClose} wide>
       <p className="text-[13px] text-ink-mute mb-3">
         {dayName(row.exp_date)} · <b className="text-ink-secondary">{rupees(row.amount)}</b> · paid by {row.paid_by}
         {row.reason ? ` · ${row.reason}` : ""}
       </p>
+      <div className="flex gap-1 p-1 rounded-md bg-surface-container mb-3 w-fit">
+        {PHOTO_KINDS.map(({ key, label, icon: Icon }) => {
+          const has = key === "photo" ? row.has_photo : row.has_payment_photo;
+          return (
+            <button
+              key={key}
+              disabled={!has}
+              onClick={() => setKind(key)}
+              className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-[4px] text-[12.5px] font-semibold disabled:opacity-40 ${kind === key ? "bg-white text-primary shadow-sm" : "text-ink-mute hover:text-ink-secondary"}`}
+            >
+              <Icon className="w-4 h-4" /> {label}
+              {!has && <span className="font-normal">· none</span>}
+            </button>
+          );
+        })}
+      </div>
       {error ? (
         <p className="text-error text-sm">{error}</p>
-      ) : !src ? (
+      ) : !photos ? (
         <p className="h-60 flex items-center justify-center gap-2 text-[13px] text-ink-mute">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading photo…
         </p>
+      ) : !src ? (
+        <p className="h-40 flex items-center justify-center text-[13px] text-ink-mute">No {kind === "photo" ? "bill photo" : "payment screenshot"} for this expense.</p>
       ) : (
         <>
-          <img src={src} alt={`Bill for ${row.paid_to}`} className="w-full max-h-[70dvh] object-contain rounded-md bg-surface-container" />
-          <a href={src} download={`Bill ${row.exp_date} ${row.paid_to}.jpg`} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary">
-            <Save className="w-4 h-4" /> Download photo
+          <img src={src} alt={`${kind === "photo" ? "Bill" : "Payment screenshot"} for ${row.paid_to}`} className="w-full max-h-[70dvh] object-contain rounded-md bg-surface-container" />
+          <a
+            href={src}
+            download={`${kind === "photo" ? "Bill" : "Payment"} ${row.exp_date} ${row.paid_to}.${src.startsWith("data:image/webp") ? "webp" : "jpg"}`}
+            className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary"
+          >
+            <Save className="w-4 h-4" /> Download
           </a>
         </>
       )}

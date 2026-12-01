@@ -198,6 +198,8 @@ CREATE TABLE IF NOT EXISTS expenses (
 CREATE INDEX IF NOT EXISTS expenses_exp_date ON expenses (exp_date);
 -- Bill / receipt photo as a small JPEG data URL (shrunk in the browser). Never sent in lists.
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS photo text;
+-- Payment proof: screenshot from the payment app (GPay / PhonePe / bank). Same format as photo.
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS payment_photo text;
 -- Fortnightly client billing (1–15, 16–month end). Rates per route, per client; editable.
 ALTER TABLE clients
   ADD COLUMN IF NOT EXISTS gst_rate double precision NOT NULL DEFAULT 18,

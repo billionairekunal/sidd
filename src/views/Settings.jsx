@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
+import { askConfirm } from "../components/confirm";
 
 // Vehicles moved to their own section: /fleet (Fleet & Renewals).
 export default function Settings() {
@@ -47,7 +48,7 @@ function ClientsPanel() {
   }
 
   async function handleDelete(id) {
-    if (!confirm("Remove this client?")) return;
+    if (!await askConfirm("Remove this client?")) return;
     await api.clients.remove(id);
     reload();
   }

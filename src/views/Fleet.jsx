@@ -9,6 +9,7 @@ import Select from "../components/Select";
 import {
   PAPERS, CATEGORIES, BUCKETS, RED_DAYS, paperByKey, paperRows, daysLeft, bucketOf, todayIST, addMonths, fmtDate, daysText,
 } from "../lib/papers";
+import { askConfirm } from "../components/confirm";
 
 const STATUSES = ["Available", "Loading", "In Transit", "Maintenance", "Idle"];
 const CAT_LABEL = { line: "Line", local: "Local" };
@@ -626,7 +627,7 @@ function VehicleDrawer({ vehicle: v, today, onClose, onRenew, onChanged }) {
   }, [onClose]);
 
   async function remove() {
-    if (!confirm(`Remove ${v.vehicle_no} and its renewal history? This cannot be undone.`)) return;
+    if (!await askConfirm(`Remove ${v.vehicle_no} and its renewal history? This cannot be undone.`)) return;
     try {
       await api.vehicles.remove(v.id);
       onClose();

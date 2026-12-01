@@ -10,6 +10,7 @@ import { rupees } from "../lib/expenses";
 import { todayIST } from "../lib/papers";
 import { fortnight, routeLabel, returnRate, billTitle, RETURNABLE_EVERY } from "../lib/billing";
 import { Modal } from "./Fleet";
+import { askConfirm } from "../components/confirm";
 
 const card = "bg-surface rounded-xl border border-hairline";
 const th = "py-2 px-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant whitespace-nowrap";
@@ -571,7 +572,7 @@ function BillEditor({ bill, onClose, onSaved }) {
   }
 
   async function remove() {
-    if (!window.confirm(`Delete bill ${bill.bill_no || ""}? Its trips can be billed again.`)) return;
+    if (!await askConfirm(`Delete bill ${bill.bill_no || ""}? Its trips can be billed again.`)) return;
     setBusy(true);
     try {
       await api.billing.removeBill(bill.id);
@@ -835,7 +836,7 @@ function GroupRow({ group, onChanged, onError }) {
           <button onClick={() => run(() => api.billing.updateGroup(group.id, v))} className={`${btn} h-8 px-3 bg-primary text-white`}>Save</button>
         ) : (
           <button
-            onClick={() => window.confirm(`Delete bill group "${group.name}"? Its routes become ungrouped.`) && run(() => api.billing.removeGroup(group.id))}
+            onClick={async () => await askConfirm(`Delete bill group "${group.name}"? Its routes become ungrouped.`) && run(() => api.billing.removeGroup(group.id))}
             aria-label="Delete group"
             className="w-8 h-8 inline-flex items-center justify-center rounded-md text-ink-mute hover:text-error hover:bg-error-container/40"
           >
@@ -884,7 +885,7 @@ function RateRow({ n, route, client, groups, onChanged, onError }) {
   }
 
   async function remove() {
-    if (!window.confirm(`Delete route ${routeLabel(route)}? Existing bills are not changed.`)) return;
+    if (!await askConfirm(`Delete route ${routeLabel(route)}? Existing bills are not changed.`)) return;
     try {
       await api.billing.removeRate(route.id);
       await onChanged();

@@ -10,6 +10,7 @@ import { todayIST } from "../lib/papers";
 import { KINDS, monthLabel } from "../lib/payroll";
 import { axleLabel } from "../lib/billing";
 import { Modal } from "./Fleet";
+import { askConfirm } from "../components/confirm";
 
 const card = "bg-surface rounded-xl border border-hairline";
 const th = "py-2 px-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant whitespace-nowrap";
@@ -223,7 +224,7 @@ function MonthlyPay({ month }) {
   }
 
   async function undo(r) {
-    if (!window.confirm(`Undo ${r.payee.name}'s payment for ${data.label}? The Expenses book entry is removed too.`)) return;
+    if (!await askConfirm(`Undo ${r.payee.name}'s payment for ${data.label}? The Expenses book entry is removed too.`)) return;
     setError("");
     try {
       await api.payroll.pay({ month, payee_id: r.payee.id, undo: true });
@@ -544,7 +545,7 @@ function SheetRow({ t, onChanged, onError, onNotice }) {
             </span>
             <button
               title="Take back (removes the Expenses entries)"
-              onClick={() => window.confirm(`Undo what was given for ${t.lr_no}?`) && run(() => api.payroll.saveSheet({ lr_id: t.id, undo: true }))}
+              onClick={async () => await askConfirm(`Undo what was given for ${t.lr_no}?`) && run(() => api.payroll.saveSheet({ lr_id: t.id, undo: true }))}
               className="text-ink-mute hover:text-error"
             >
               <Undo2 className="w-4 h-4" />
@@ -702,7 +703,7 @@ function PersonEditor({ person, vehicles, onClose, onSaved }) {
     }
   }
   async function remove() {
-    if (!window.confirm(`Remove ${person.name}? Someone with paid months is kept as "left" so the pay history stays.`)) return;
+    if (!await askConfirm(`Remove ${person.name}? Someone with paid months is kept as "left" so the pay history stays.`)) return;
     setBusy(true);
     try {
       await api.payroll.removePerson(person.id);
@@ -881,7 +882,7 @@ function NormRow({ norm, next, onChanged, onError }) {
         )}
         {norm && !dirty && (
           <button
-            onClick={() => window.confirm(`Delete norm "${norm.trip}"?`) && run(() => api.payroll.removeNorm(norm.id))}
+            onClick={async () => await askConfirm(`Delete norm "${norm.trip}"?`) && run(() => api.payroll.removeNorm(norm.id))}
             aria-label="Delete norm"
             className="w-8 h-8 inline-flex items-center justify-center rounded-md text-ink-mute hover:text-error"
           >

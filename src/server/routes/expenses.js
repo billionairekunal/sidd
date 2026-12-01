@@ -5,10 +5,10 @@ import { CATEGORY_KEYS } from "../../lib/expenses.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
-// Every column except the photo (big); has_photo tells the list to show the camera icon.
+// Every column except the two photos (big); has_photo / has_payment_photo tell the list to show the buttons.
 const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amount, e.category, e.vehicle_id, e.created_by, e.created_at,
-  (e.photo IS NOT NULL) AS has_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
-const MAX_PHOTO = 3_000_000; // chars of base64 ≈ 2.2 MB; the browser sends ~200 KB
+  (e.photo IS NOT NULL) AS has_photo, (e.payment_photo IS NOT NULL) AS has_payment_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
+const MAX_PHOTO = 700_000; // chars of base64 ≈ 500 KB; the browser shrinks photos to ~180 KB (src/lib/image.js)
 
 // body.photo: undefined = leave as is, null/"" = remove, "data:image/jpeg;base64,..." = set.
 function cleanPhoto(p) {
@@ -36,8 +36,11 @@ function clean(b = {}) {
   if (!out.paid_to) return [null, "Paid to is required"];
   if (!(out.amount > 0)) return [null, "Amount must be more than 0"];
   const [photo, photoError] = cleanPhoto(b.photo);
-  if (photoError) return [null, photoError];
+  if (photoError) return [null, `Bill photo: ${photoError}`];
+  const [payment_photo, payError] = cleanPhoto(b.payment_photo);
+  if (payError) return [null, `Payment screenshot: ${payError}`];
   out.photo = photo;
+  out.payment_photo = payment_photo;
   return [out, null];
 }
 
@@ -85,19 +88,23 @@ export const create = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
   const r = await db
-    .prepare("INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, req.user.id);
+    .prepare(
+      "INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, v.payment_photo ?? null, req.user.id);
   res.status(201).json(await db.prepare(`${ROW_SQL} WHERE e.id = ?`).get(r.lastInsertRowid));
 });
 
 export const update = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
+  // A photo left out of the body stays as it is.
+  const photos = ["photo", "payment_photo"].filter((k) => v[k] !== undefined);
   const r = await db
     .prepare(
-      `UPDATE expenses SET exp_date = ?, paid_by = ?, paid_to = ?, reason = ?, amount = ?, category = ?, vehicle_id = ?${v.photo === undefined ? "" : ", photo = ?"} WHERE id = ?`
+      `UPDATE expenses SET exp_date = ?, paid_by = ?, paid_to = ?, reason = ?, amount = ?, category = ?, vehicle_id = ?${photos.map((k) => `, ${k} = ?`).join("")} WHERE id = ?`
     )
-    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, ...(v.photo === undefined ? [] : [v.photo]), req.params.id);
+    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, ...photos.map((k) => v[k]), req.params.id);
   if (!r.changes) return res.status(404).json({ error: "Expense not found" });
   res.json(await db.prepare(`${ROW_SQL} WHERE e.id = ?`).get(req.params.id));
 });
@@ -107,9 +114,9 @@ export const remove = route(office, async (req, res) => {
   res.status(204).end();
 });
 
-// GET /api/expenses/:id/photo → { photo } (data URL), loaded only when someone opens it.
+// GET /api/expenses/:id/photo → { photo, payment_photo } (data URLs or null), loaded only when someone opens them.
 export const photo = route(office, async (req, res) => {
-  const r = await db.prepare("SELECT photo FROM expenses WHERE id = ?").get(req.params.id);
-  if (!r?.photo) return res.status(404).json({ error: "No photo for this expense" });
-  res.json({ photo: r.photo });
+  const r = await db.prepare("SELECT photo, payment_photo FROM expenses WHERE id = ?").get(req.params.id);
+  if (!r?.photo && !r?.payment_photo) return res.status(404).json({ error: "No photos for this expense" });
+  res.json({ photo: r.photo, payment_photo: r.payment_photo });
 });
