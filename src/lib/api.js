@@ -91,6 +91,7 @@ export const api = {
     create: (payload) => request("/expenses", { method: "POST", body: payload }),
     update: (id, payload) => request(`/expenses/${id}`, { method: "PATCH", body: payload }),
     remove: (id) => request(`/expenses/${id}`, { method: "DELETE" }),
+    photo: (id) => request(`/expenses/${id}/photo`),
   },
 
   clients: {

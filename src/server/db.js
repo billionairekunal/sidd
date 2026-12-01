@@ -196,6 +196,8 @@ CREATE TABLE IF NOT EXISTS expenses (
   created_at text NOT NULL DEFAULT ${NOW}
 );
 CREATE INDEX IF NOT EXISTS expenses_exp_date ON expenses (exp_date);
+-- Bill / receipt photo as a small JPEG data URL (shrunk in the browser). Never sent in lists.
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS photo text;
 -- Fortnightly client billing (1–15, 16–month end). Rates per route, per client; editable.
 ALTER TABLE clients
   ADD COLUMN IF NOT EXISTS gst_rate double precision NOT NULL DEFAULT 18,

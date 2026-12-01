@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Download,
-  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X,
+  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, Download as Save,
 } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
@@ -11,6 +11,7 @@ import Select from "../components/Select";
 import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expenses";
 import { todayIST } from "../lib/papers";
 import { Modal, Plate } from "./Fleet";
+import { toJpegBase64 } from "../components/ScanLR";
 
 // One colour per category (chips, bars, truck split).
 const CAT_COLOR = {
@@ -135,6 +136,7 @@ export default function Expenses() {
   const [day, setDay] = useState("");
   // Entry dialogs + bulk selection
   const [dialog, setDialog] = useState(null); // { mode: "add"|"edit", row? }
+  const [viewing, setViewing] = useState(null); // row whose bill photo is open
   const [sel, setSel] = useState(() => new Set());
   const [bulkCat, setBulkCat] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -503,7 +505,8 @@ export default function Expenses() {
                         onToggle={(v) => toggle([r.id], v)}
                         onCategory={(c) => setCategory([r.id], c)}
                         onEdit={() => setDialog({ mode: "edit", row: r })}
-                        onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today } })}
+                        onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today, has_photo: false } })}
+                        onPhoto={() => setViewing(r)}
                         onDelete={() => remove(r)}
                         onPerson={() => setPerson(r.paid_to)}
                         onTruck={() => setTruck(r.vehicle_no)}
@@ -549,6 +552,8 @@ export default function Expenses() {
         </button>
       )}
 
+      {viewing && <PhotoViewer row={viewing} onClose={() => setViewing(null)} />}
+
       {dialog && (
         <Modal title={dialog.mode === "edit" ? "Edit expense" : dialog.row ? "Copy expense" : "Add expense"} onClose={() => setDialog(null)} wide>
           <ExpenseForm
@@ -590,16 +595,23 @@ function Kpi({ label, value, children, tone, onClick }) {
   );
 }
 
-function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, onTruck }) {
+function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, onTruck, onPhoto }) {
   const icon = "w-8 h-8 flex items-center justify-center rounded-md text-ink-mute hover:bg-white";
   return (
     <li className={`group grid grid-cols-[20px_1fr_auto] md:grid-cols-[20px_100px_minmax(0,1.3fr)_minmax(0,1.4fr)_200px_120px_100px] gap-x-3 gap-y-1.5 items-center px-4 py-2 ${on ? "bg-primary-container/60" : "hover:bg-surface-container-low"}`}>
       <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} aria-label="Select" className="w-4 h-4" />
       <span className="hidden md:block text-[12.5px] text-ink-mute truncate">{r.paid_by}</span>
       <span className="min-w-0">
-        <button onClick={onPerson} title="Show everything paid to this person" className="block max-w-full text-left text-[14px] font-semibold text-ink-secondary truncate hover:text-primary">
-          {r.paid_to}
-        </button>
+        <span className="flex items-center gap-1.5 min-w-0">
+          <button onClick={onPerson} title="Show everything paid to this person" className="min-w-0 text-left text-[14px] font-semibold text-ink-secondary truncate hover:text-primary">
+            {r.paid_to}
+          </button>
+          {r.has_photo && (
+            <button onClick={onPhoto} title="See bill photo" aria-label="See bill photo" className="shrink-0 h-6 px-1.5 inline-flex items-center gap-1 rounded-[4px] bg-primary-container text-primary text-[11px] font-semibold hover:bg-primary hover:text-white">
+              <Camera className="w-3.5 h-3.5" /> Bill
+            </button>
+          )}
+        </span>
         <span className="md:hidden flex items-center gap-1.5 text-[12px] text-ink-mute min-w-0">
           {r.vehicle_no && <Plate no={r.vehicle_no} small />}
           <span className="truncate">{[r.reason, r.paid_by].filter(Boolean).join(" · ")}</span>
@@ -750,13 +762,40 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState([]);
+  // photo: undefined = unchanged, null = removed, data URL = new. preview = what's shown.
+  const [photo, setPhoto] = useState(undefined);
+  const [preview, setPreview] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const cameraRef = useRef(null);
+  const uploadRef = useRef(null);
   const firstRef = useRef(null);
   const amountRef = useRef(null);
   const known = useMemo(() => new Map(payees.map((p) => [norm(p.name), p])), [payees]);
 
   useEffect(() => {
     (initial ? amountRef : firstRef).current?.focus();
+    if (edit && initial?.has_photo) {
+      setPhotoBusy(true);
+      api.expenses.photo(initial.id).then((d) => setPreview(d.photo)).catch(() => {}).finally(() => setPhotoBusy(false));
+    }
   }, []);
+
+  async function pickPhoto(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPhotoBusy(true);
+    setError("");
+    try {
+      // 1280 px JPEG is clear enough to read a bill and stays ~150-250 KB.
+      const { preview: url } = await toJpegBase64(file, 1280, 0.75);
+      setPhoto(url);
+      setPreview(url);
+    } catch (err) {
+      setError(err.message);
+    }
+    setPhotoBusy(false);
+  }
 
   function set(k, v) {
     setF((x) => {
@@ -782,13 +821,16 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
     setBusy(true);
     setError("");
     try {
-      await onSave({ ...f, amount: Number(f.amount) });
+      const { has_photo, ...rest } = f;
+      await onSave({ ...rest, amount: Number(f.amount), ...(photo === undefined ? {} : { photo }) });
       localStorage.setItem(LAST_PAYER, f.paid_by);
       if (!edit) {
         setSaved((s) => [{ to: f.paid_to, amount: Number(f.amount) }, ...s].slice(0, 5));
         // Keep date and payer for the next row, like the Excel sheet.
         setF((x) => ({ ...blank(), exp_date: x.exp_date, paid_by: x.paid_by }));
         setPicked({ category: false, vehicle_id: false });
+        setPhoto(undefined);
+        setPreview(null);
         firstRef.current?.focus();
       }
     } catch (err) {
@@ -852,6 +894,47 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
           <span className={label}>Reason</span>
           <input className="input" value={f.reason} onChange={(e) => set("reason", e.target.value)} placeholder="e.g. 1238 diesel, mathadi, advance" />
         </label>
+        <div className="sm:col-span-2">
+          <span className={label}>Bill / receipt photo <span className="font-normal">(optional, the owner can see it later)</span></span>
+          {photoBusy ? (
+            <p className="h-20 flex items-center gap-2 text-[13px] text-ink-mute">
+              <Loader2 className="w-4 h-4 animate-spin" /> Loading photo…
+            </p>
+          ) : preview ? (
+            <div className="flex items-center gap-3">
+              <a href={preview} target="_blank" rel="noreferrer" title="Open full size">
+                <img src={preview} alt="Bill photo" className="w-24 h-24 object-cover rounded-md border border-hairline bg-white" />
+              </a>
+              <div className="flex flex-col gap-1.5">
+                <button type="button" onClick={() => cameraRef.current?.click()} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-md border border-hairline text-[12.5px] font-semibold text-ink-secondary hover:border-primary">
+                  <Camera className="w-4 h-4" /> Retake
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoto(edit ? null : undefined);
+                    setPreview(null);
+                  }}
+                  className="h-8 px-3 inline-flex items-center gap-1.5 rounded-md text-[12.5px] font-semibold text-error hover:bg-[#fef2f2]"
+                >
+                  <X className="w-4 h-4" /> Remove
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => cameraRef.current?.click()} className="h-12 inline-flex items-center justify-center gap-2 rounded-md border-2 border-dashed border-primary/50 bg-primary-container/40 text-[13.5px] font-semibold text-primary hover:bg-primary-container">
+                <Camera className="w-5 h-5" /> Take photo
+              </button>
+              <button type="button" onClick={() => uploadRef.current?.click()} className="h-12 inline-flex items-center justify-center gap-2 rounded-md border-2 border-dashed border-hairline text-[13.5px] font-semibold text-ink-secondary hover:border-primary">
+                <ImageUp className="w-5 h-5" /> Upload
+              </button>
+            </div>
+          )}
+          {/* capture="environment" opens the back camera on phones; on computers it acts like Upload */}
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pickPhoto} />
+          <input ref={uploadRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
+        </div>
         <label>
           <span className={label}>Category {!picked.category && f.paid_to && <span className="font-normal text-primary">· auto</span>}</span>
           <Select
@@ -909,5 +992,36 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
         ))}
       </datalist>
     </form>
+  );
+}
+
+// Full-size bill photo, loaded only when opened.
+function PhotoViewer({ row, onClose }) {
+  const [src, setSrc] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.expenses.photo(row.id).then((d) => setSrc(d.photo)).catch((err) => setError(err.message));
+  }, [row.id]);
+  return (
+    <Modal title={`Bill · ${row.paid_to}`} onClose={onClose} wide>
+      <p className="text-[13px] text-ink-mute mb-3">
+        {dayName(row.exp_date)} · <b className="text-ink-secondary">{rupees(row.amount)}</b> · paid by {row.paid_by}
+        {row.reason ? ` · ${row.reason}` : ""}
+      </p>
+      {error ? (
+        <p className="text-error text-sm">{error}</p>
+      ) : !src ? (
+        <p className="h-60 flex items-center justify-center gap-2 text-[13px] text-ink-mute">
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading photo…
+        </p>
+      ) : (
+        <>
+          <img src={src} alt={`Bill for ${row.paid_to}`} className="w-full max-h-[70dvh] object-contain rounded-md bg-surface-container" />
+          <a href={src} download={`Bill ${row.exp_date} ${row.paid_to}.jpg`} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary">
+            <Save className="w-4 h-4" /> Download photo
+          </a>
+        </>
+      )}
+    </Modal>
   );
 }

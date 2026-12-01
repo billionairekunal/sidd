@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 const MAX_SIDE = 1600; // px — plenty for handwriting, keeps uploads small and fast
 
 // Shrinks the photo in the browser and returns base64 JPEG (no "data:" prefix).
-async function toJpegBase64(file) {
+export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -16,7 +16,7 @@ async function toJpegBase64(file) {
       el.onerror = () => reject(new Error("This file isn't a photo the browser can open. Please use a JPG or PNG."));
       el.src = url;
     });
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(img.naturalWidth * scale);
     canvas.height = Math.round(img.naturalHeight * scale);
@@ -24,7 +24,7 @@ async function toJpegBase64(file) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
     return { base64: dataUrl.split(",")[1], preview: dataUrl };
   } finally {
     URL.revokeObjectURL(url);

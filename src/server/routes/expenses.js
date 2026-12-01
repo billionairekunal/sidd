@@ -5,7 +5,19 @@ import { CATEGORY_KEYS } from "../../lib/expenses.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
-const ROW_SQL = `SELECT e.*, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
+// Every column except the photo (big); has_photo tells the list to show the camera icon.
+const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amount, e.category, e.vehicle_id, e.created_by, e.created_at,
+  (e.photo IS NOT NULL) AS has_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
+const MAX_PHOTO = 3_000_000; // chars of base64 ≈ 2.2 MB; the browser sends ~200 KB
+
+// body.photo: undefined = leave as is, null/"" = remove, "data:image/jpeg;base64,..." = set.
+function cleanPhoto(p) {
+  if (p === undefined) return [undefined, null];
+  if (!p) return [null, null];
+  if (typeof p !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) return [undefined, "Photo must be a JPG or PNG image"];
+  if (p.length > MAX_PHOTO) return [undefined, "Photo is too big"];
+  return [p, null];
+}
 
 // Validates the body. Returns [values, error].
 function clean(b = {}) {
@@ -23,6 +35,9 @@ function clean(b = {}) {
   if (!out.paid_by) return [null, "Paid by is required"];
   if (!out.paid_to) return [null, "Paid to is required"];
   if (!(out.amount > 0)) return [null, "Amount must be more than 0"];
+  const [photo, photoError] = cleanPhoto(b.photo);
+  if (photoError) return [null, photoError];
+  out.photo = photo;
   return [out, null];
 }
 
@@ -70,8 +85,8 @@ export const create = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
   const r = await db
-    .prepare("INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, req.user.id);
+    .prepare("INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, req.user.id);
   res.status(201).json(await db.prepare(`${ROW_SQL} WHERE e.id = ?`).get(r.lastInsertRowid));
 });
 
@@ -79,8 +94,10 @@ export const update = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
   const r = await db
-    .prepare("UPDATE expenses SET exp_date = ?, paid_by = ?, paid_to = ?, reason = ?, amount = ?, category = ?, vehicle_id = ? WHERE id = ?")
-    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, req.params.id);
+    .prepare(
+      `UPDATE expenses SET exp_date = ?, paid_by = ?, paid_to = ?, reason = ?, amount = ?, category = ?, vehicle_id = ?${v.photo === undefined ? "" : ", photo = ?"} WHERE id = ?`
+    )
+    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, ...(v.photo === undefined ? [] : [v.photo]), req.params.id);
   if (!r.changes) return res.status(404).json({ error: "Expense not found" });
   res.json(await db.prepare(`${ROW_SQL} WHERE e.id = ?`).get(req.params.id));
 });
@@ -88,4 +105,11 @@ export const update = route(office, async (req, res) => {
 export const remove = route(office, async (req, res) => {
   await db.prepare("DELETE FROM expenses WHERE id = ?").run(req.params.id);
   res.status(204).end();
+});
+
+// GET /api/expenses/:id/photo → { photo } (data URL), loaded only when someone opens it.
+export const photo = route(office, async (req, res) => {
+  const r = await db.prepare("SELECT photo FROM expenses WHERE id = ?").get(req.params.id);
+  if (!r?.photo) return res.status(404).json({ error: "No photo for this expense" });
+  res.json({ photo: r.photo });
 });
