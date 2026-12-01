@@ -598,9 +598,9 @@ function Kpi({ label, value, children, tone, onClick }) {
 function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, onTruck, onPhoto }) {
   const icon = "w-8 h-8 flex items-center justify-center rounded-md text-ink-mute hover:bg-white";
   return (
-    <li className={`group grid grid-cols-[20px_1fr_auto] md:grid-cols-[20px_100px_minmax(0,1.3fr)_minmax(0,1.4fr)_200px_120px_100px] gap-x-3 gap-y-1.5 items-center px-4 py-2 ${on ? "bg-primary-container/60" : "hover:bg-surface-container-low"}`}>
+    <li className={`group grid grid-cols-[20px_1fr_auto] lg:grid-cols-[20px_100px_minmax(0,1.3fr)_minmax(0,1.4fr)_200px_120px_100px] gap-x-3 gap-y-1.5 items-center px-4 py-2 ${on ? "bg-primary-container/60" : "hover:bg-surface-container-low"}`}>
       <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} aria-label="Select" className="w-4 h-4" />
-      <span className="hidden md:block text-[12.5px] text-ink-mute truncate">{r.paid_by}</span>
+      <span className="hidden lg:block text-[12.5px] text-ink-mute truncate">{r.paid_by}</span>
       <span className="min-w-0">
         <span className="flex items-center gap-1.5 min-w-0">
           <button onClick={onPerson} title="Show everything paid to this person" className="min-w-0 text-left text-[14px] font-semibold text-ink-secondary truncate hover:text-primary">
@@ -612,12 +612,12 @@ function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, 
             </button>
           )}
         </span>
-        <span className="md:hidden flex items-center gap-1.5 text-[12px] text-ink-mute min-w-0">
+        <span className="lg:hidden flex items-center gap-1.5 text-[12px] text-ink-mute min-w-0">
           {r.vehicle_no && <Plate no={r.vehicle_no} small />}
           <span className="truncate">{[r.reason, r.paid_by].filter(Boolean).join(" · ")}</span>
         </span>
       </span>
-      <span className="hidden md:flex items-center gap-2 min-w-0 text-[13px] text-[#46525c]">
+      <span className="hidden lg:flex items-center gap-2 min-w-0 text-[13px] text-[#46525c]">
         {r.vehicle_no && (
           <button onClick={onTruck} title="Show this truck only">
             <Plate no={r.vehicle_no} small />
@@ -625,11 +625,11 @@ function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, 
         )}
         <span className="truncate">{r.reason || ""}</span>
       </span>
-      <span className="col-start-2 col-span-1 md:col-start-auto md:col-span-1 flex items-center gap-2 min-w-0">
+      <span className="col-start-2 col-span-1 lg:col-start-auto lg:col-span-1 flex items-center gap-2 min-w-0">
         <Select size="sm" className={`w-full max-w-[200px] ${r.category === "Other" ? "ring-1 ring-[#f5c26b] rounded-md" : ""}`} value={r.category} onChange={(c) => c !== r.category && onCategory(c)} options={CATEGORY_KEYS.map((c) => ({ value: c, label: c }))} />
       </span>
-      <span className="row-start-1 col-start-3 md:row-start-auto md:col-start-auto text-[14.5px] font-bold text-ink-secondary text-right whitespace-nowrap">{rupees(r.amount)}</span>
-      <span className="col-start-3 md:col-start-auto flex justify-end gap-0.5 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
+      <span className="row-start-1 col-start-3 lg:row-start-auto lg:col-start-auto text-[14.5px] font-bold text-ink-secondary text-right whitespace-nowrap">{rupees(r.amount)}</span>
+      <span className="col-start-3 lg:col-start-auto flex justify-end gap-0.5 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100">
         <button onClick={onCopy} aria-label="Copy to today" title="Copy to today" className={`${icon} hover:text-primary`}>
           <Copy className="w-4 h-4" />
         </button>
