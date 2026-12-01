@@ -153,8 +153,10 @@ export default function LRDetail() {
         <table className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="text-xs text-on-surface-variant uppercase tracking-wider border-b border-hairline">
-              <th className="py-sm px-lg">Pkgs</th>
+              <th className="py-sm px-lg">Qty</th>
               <th className="py-sm px-lg">Contents</th>
+              <th className="py-sm px-lg">Invoice No.</th>
+              <th className="py-sm px-lg">Trans. Value</th>
               <th className="py-sm px-lg">Weight</th>
               <th className="py-sm px-lg">Rate/Kg</th>
               <th className="py-sm px-lg">Freight</th>
@@ -172,6 +174,8 @@ export default function LRDetail() {
               <tr key={item.id}>
                 <td className="py-sm px-lg">{item.no_of_pkgs}</td>
                 <td className="py-sm px-lg">{item.said_to_contain}</td>
+                <td className="py-sm px-lg">{item.invoice_no || "—"}</td>
+                <td className="py-sm px-lg">{item.invoice_value ? `₹${Number(item.invoice_value).toLocaleString("en-IN")}` : "—"}</td>
                 <td className="py-sm px-lg">{item.weight_kg}</td>
                 <td className="py-sm px-lg">{item.rate_per_kg}</td>
                 <td className="py-sm px-lg">{item.freight_amount}</td>

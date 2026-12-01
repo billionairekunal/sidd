@@ -585,7 +585,7 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
           <thead>
             <tr style={{ background: C.ink }}>
               <th className={`${th} text-left text-[#111827]`} style={{ background: C.amber }}>Said to contain</th>
-              <th className={`${th} text-right w-[14mm]`}>Pkgs</th>
+              <th className={`${th} text-right w-[14mm]`}>Qty</th>
               <th className={`${th} text-right w-[20mm]`}>Weight (kg)</th>
               <th className={`${th} text-right w-[16mm]`}>Rate/kg</th>
               <th className={`${th} text-right w-[24mm]`}>To pay (₹)</th>
@@ -596,7 +596,14 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
           <tbody>
             {items.map((it, i) => (
               <tr key={it.id} style={{ background: i % 2 ? C.soft : "#fff" }}>
-                <td className={`${td} font-semibold break-words`} style={{ color: C.ink }}>{it.said_to_contain}</td>
+                <td className={`${td} font-semibold break-words`} style={{ color: C.ink }}>
+                  {it.said_to_contain}
+                  {(it.invoice_no || it.invoice_value) && (
+                  <span className="block font-medium text-[9px] text-[#6b7280]">
+                    {[it.invoice_no && `Inv ${it.invoice_no}`, it.invoice_value && `Value ₹${Number(it.invoice_value).toLocaleString("en-IN")}`].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+                </td>
                 <td className={`${td} text-right`}>{it.no_of_pkgs}</td>
                 <td className={`${td} text-right`}>{it.weight_kg}</td>
                 <td className={`${td} text-right`}>{it.rate_per_kg}</td>

@@ -342,6 +342,14 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
   // Transit. Delivery and payment stay with the Receiver.
   const lrStatus = vehicleId ? "In Transit" : "Draft";
 
+  // Each goods line can carry its own tax invoice. The LR keeps the list of invoice nos. and the
+  // summed value, so search, billing and the dashboard keep reading lrs.invoice_no / invoice_value.
+  const lines = Array.isArray(items) ? items : [];
+  const lineInvoices = [...new Set(lines.map((i) => String(i.invoiceNo || "").trim()).filter(Boolean))];
+  const lineValues = lines.map((i) => money(i.invoiceValue)).filter((v) => v != null);
+  const lrInvoiceNo = lineInvoices.length ? lineInvoices.join(", ") : invoiceNo;
+  const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
+
   const lrId = await withTransaction(async () => {
     const lrNo = await nextLrNumber();
     const result = await db
@@ -365,10 +373,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         vehicleId || null,
         fromLocation.trim(),
         toLocation.trim(),
-        invoiceNo || null,
-        money(invoiceValue),
+        lrInvoiceNo || null,
+        lrInvoiceValue,
         money(invoiceTax),
-        money(invoiceTotal),
+        // blank total = value + taxes
+        money(invoiceTotal) ?? (lrInvoiceValue != null || money(invoiceTax) != null ? (lrInvoiceValue || 0) + (money(invoiceTax) || 0) : null),
         ewayBillNo || null,
         // LR Creator doesn't set freight terms — always the default.
         (req.user?.role !== "creator" && freightTerms) || "To Pay",
@@ -383,9 +392,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     const lrId = result.lastInsertRowid;
 
     const insertItem = db.prepare(
-      "INSERT INTO lr_items (lr_id, no_of_pkgs, said_to_contain, weight_kg, rate_per_kg, freight_amount, remarks) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO lr_items (lr_id, no_of_pkgs, said_to_contain, weight_kg, rate_per_kg, freight_amount, remarks, invoice_no, invoice_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
-    for (const item of items || []) {
+    for (const item of lines) {
       await insertItem.run(
         lrId,
         item.noOfPkgs || null,
@@ -393,7 +402,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         item.weightKg || null,
         item.ratePerKg || null,
         item.freightAmount || null,
-        item.remarks || null
+        item.remarks || null,
+        String(item.invoiceNo || "").trim() || null,
+        money(item.invoiceValue) == null ? null : String(money(item.invoiceValue))
       );
     }
 

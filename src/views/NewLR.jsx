@@ -20,11 +20,21 @@ const SCANNABLE = {
   consigneeAddress: "Consignee address",
   fromLocation: "From",
   toLocation: "To",
-  invoiceNo: "Invoice no.",
   ewayBillNo: "E-way bill no.",
   freightTerms: "Freight terms",
   remarks: "Remarks",
 };
+// Goods lines on computers: [field, heading, min width]. One line per material / tax invoice.
+const ITEM_COLS = [
+  ["noOfPkgs", "Qty", 60],
+  ["saidToContain", "Said to Contain", 150],
+  ["invoiceNo", "Invoice No.", 110],
+  ["invoiceValue", "Trans. Value (₹)", 110],
+  ["weightKg", "Weight (Kg)", 80],
+  ["ratePerKg", "Rate/Kg", 70],
+  ["freightAmount", "Freight (₹)", 90],
+  ["remarks", "Remarks", 110],
+];
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 const emptyItem = () => ({
@@ -34,7 +44,11 @@ const emptyItem = () => ({
   ratePerKg: "",
   freightAmount: "",
   remarks: "",
+  invoiceNo: "",
+  invoiceValue: "",
 });
+const isBlankItem = (i) => !Object.values(i).some((v) => String(v).trim());
+const toNum = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
 
 function todayLocalDate() {
   const now = new Date();
@@ -63,9 +77,8 @@ export default function NewLR() {
     fromLocation: "",
     toLocation: "",
     invoiceNo: "",
-    invoiceValue: "",
     invoiceTax: "",
-    invoiceTotal: "",
+    invoiceTotal: "", // "" = automatic (value + taxes)
     ewayBillNo: "",
     freightTerms: "To Pay",
     remarks: "",
@@ -134,6 +147,11 @@ export default function NewLR() {
     [vehicles, form.vehicleId, form.category]
   );
 
+  // Transactional value = sum of the goods lines; total = value + taxes unless typed over.
+  const invoiceValue = useMemo(() => items.reduce((s, i) => s + toNum(i.invoiceValue), 0), [items]);
+  const autoTotal = Math.round((invoiceValue + toNum(form.invoiceTax)) * 100) / 100;
+  const invoiceTotal = form.invoiceTotal !== "" ? form.invoiceTotal : invoiceValue || form.invoiceTax ? String(autoTotal) : "";
+
   const totalAmount = useMemo(
     () => items.reduce((sum, item) => sum + (parseFloat(item.freightAmount) || 0), 0),
     [items]
@@ -161,18 +179,10 @@ export default function NewLR() {
     clearAi(field);
   }
 
-  // Value or taxes changed → Total Value = value + taxes (still editable after).
-  function updateInvoiceMoney(field, value) {
-    setForm((f) => {
-      const next = { ...f, [field]: value };
-      const n = (v) => Number(String(v).replace(/,/g, "")) || 0;
-      const sum = n(next.invoiceValue) + n(next.invoiceTax);
-      next.invoiceTotal = next.invoiceValue === "" && next.invoiceTax === "" ? "" : String(Math.round(sum * 100) / 100);
-      return next;
-    });
-  }
-
-  function applyScan({ legible, fields, items: scannedItems, unclearFields }) {
+  // photoIndex 0 = first photo: it may overwrite the form. Later photos (more tax invoices for the
+  // same truck) only fill empty boxes, add their goods lines and add their taxes.
+  function applyScan({ legible, fields, items: scannedItems, unclearFields }, photoIndex = 0) {
+    const first = photoIndex === 0;
     const filled = new Set();
     const patch = {};
     for (const key of Object.keys(SCANNABLE)) {
@@ -211,13 +221,25 @@ export default function NewLR() {
       }
     }
 
-    setForm((f) => ({ ...f, ...patch }));
+    if (fields.taxAmount) filled.add("invoiceTax");
+    // Updater form: photos are read one after another, each must see the form the last one left.
+    setForm((f) => {
+      const next = { ...f };
+      for (const [k, v] of Object.entries(patch)) {
+        if (first || (k !== "lrDate" && !String(f[k] || "").trim())) next[k] = v;
+      }
+      if (fields.taxAmount) {
+        next.invoiceTax = first ? fields.taxAmount : String(Math.round((toNum(f.invoiceTax) + toNum(fields.taxAmount)) * 100) / 100);
+      }
+      return next;
+    });
     if (scannedItems.length) {
-      setItems(scannedItems.map((i) => ({ ...emptyItem(), ...i })));
+      // Drop empty rows, keep what's there, add this photo's lines below.
+      setItems((rows) => [...rows.filter((r) => !isBlankItem(r)), ...scannedItems.map((i) => ({ ...emptyItem(), ...i }))]);
       filled.add("items");
     }
-    setAiFilled(filled);
-    setScanNote({ count: filled.size, legible, unclearFields, vehicleNote });
+    setAiFilled((prev) => (first ? filled : new Set([...prev, ...filled])));
+    setScanNote({ count: filled.size, legible, unclearFields, vehicleNote, photo: photoIndex + 1 });
   }
 
   function updateItem(index, field, value) {
@@ -247,7 +269,8 @@ export default function NewLR() {
         vehicleId: form.vehicleId ? Number(form.vehicleId) : null,
         routeId: route.id || null,
         amount: totalAmount,
-        items,
+        invoiceTotal,
+        items: items.filter((i) => !isBlankItem(i)),
       });
       router.push(`/lrs/${lr.id}/invoice`);
     } catch (err) {
@@ -461,7 +484,9 @@ export default function NewLR() {
                 </MobileItemField>
                 <div className="grid grid-cols-2 gap-2.5">
                   {[
-                    ["noOfPkgs", "No. of Pkgs", "numeric"],
+                    ["noOfPkgs", "Quantity", "decimal"],
+                    ["invoiceNo", "Invoice No.", "text"],
+                    ["invoiceValue", "Transactional Value (₹)", "decimal"],
                     ["weightKg", "Weight (Kg)", "decimal"],
                     ["ratePerKg", "Rate / Kg", "decimal"],
                     ["freightAmount", "Freight (₹)", "decimal"],
@@ -487,60 +512,20 @@ export default function NewLR() {
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="text-xs text-on-surface-variant uppercase tracking-wider border-b border-hairline">
-                  <th className="py-sm pr-sm">No. of Pkgs</th>
-                  <th className="py-sm pr-sm">Said to Contain</th>
-                  <th className="py-sm pr-sm">Weight (Kg)</th>
-                  <th className="py-sm pr-sm">Rate/Kg</th>
-                  <th className="py-sm pr-sm">Freight (₹)</th>
-                  <th className="py-sm pr-sm">Remarks</th>
+                  {ITEM_COLS.map(([, label]) => (
+                    <th key={label} className="py-sm pr-sm whitespace-nowrap">{label}</th>
+                  ))}
                   <th className="py-sm"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
                 {items.map((item, i) => (
                   <tr key={i}>
-                    <td className="py-xs pr-sm">
-                      <input
-                        className="input-sm"
-                        value={item.noOfPkgs}
-                        onChange={(e) => updateItem(i, "noOfPkgs", e.target.value)}
-                      />
-                    </td>
-                    <td className="py-xs pr-sm">
-                      <input
-                        className="input-sm"
-                        value={item.saidToContain}
-                        onChange={(e) => updateItem(i, "saidToContain", e.target.value)}
-                      />
-                    </td>
-                    <td className="py-xs pr-sm">
-                      <input
-                        className="input-sm"
-                        value={item.weightKg}
-                        onChange={(e) => updateItem(i, "weightKg", e.target.value)}
-                      />
-                    </td>
-                    <td className="py-xs pr-sm">
-                      <input
-                        className="input-sm"
-                        value={item.ratePerKg}
-                        onChange={(e) => updateItem(i, "ratePerKg", e.target.value)}
-                      />
-                    </td>
-                    <td className="py-xs pr-sm">
-                      <input
-                        className="input-sm"
-                        value={item.freightAmount}
-                        onChange={(e) => updateItem(i, "freightAmount", e.target.value)}
-                      />
-                    </td>
-                    <td className="py-xs pr-sm">
-                      <input
-                        className="input-sm"
-                        value={item.remarks}
-                        onChange={(e) => updateItem(i, "remarks", e.target.value)}
-                      />
-                    </td>
+                    {ITEM_COLS.map(([key, , width]) => (
+                      <td key={key} className="py-xs pr-sm" style={{ minWidth: width }}>
+                        <input className="input-sm" value={item[key]} onChange={(e) => updateItem(i, key, e.target.value)} />
+                      </td>
+                    ))}
                     <td className="py-xs">
                       {items.length > 1 && (
                         <button
@@ -557,41 +542,30 @@ export default function NewLR() {
               </tbody>
             </table>
           </div>
-          <div className="flex justify-end text-sm font-semibold text-ink-secondary">
-            Total Freight: ₹{totalAmount.toLocaleString("en-IN")}
+          <div className="flex flex-wrap justify-end gap-x-lg gap-y-1 text-sm font-semibold text-ink-secondary">
+            <span>Transactional Value: ₹{invoiceValue.toLocaleString("en-IN")}</span>
+            <span>Total Freight: ₹{totalAmount.toLocaleString("en-IN")}</span>
           </div>
         </section>
 
         <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
-            <Field label="Invoice No." ai={aiFilled.has("invoiceNo")}>
-              <input
-                className="input"
-                value={form.invoiceNo}
-                onChange={(e) => updateField("invoiceNo", e.target.value)}
-              />
+            <Field label="Transactional Value (₹) — sum of goods lines">
+              <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
             </Field>
-            <Field label="Transactional Value (₹)">
-              <input
-                className="input"
-                inputMode="decimal"
-                value={form.invoiceValue}
-                onChange={(e) => updateInvoiceMoney("invoiceValue", e.target.value)}
-              />
-            </Field>
-            <Field label="Taxes (₹)">
+            <Field label="Taxes (₹)" ai={aiFilled.has("invoiceTax")}>
               <input
                 className="input"
                 inputMode="decimal"
                 value={form.invoiceTax}
-                onChange={(e) => updateInvoiceMoney("invoiceTax", e.target.value)}
+                onChange={(e) => updateField("invoiceTax", e.target.value)}
               />
             </Field>
             <Field label="Total Value (₹)">
               <input
                 className="input"
                 inputMode="decimal"
-                value={form.invoiceTotal}
+                value={invoiceTotal}
                 onChange={(e) => updateField("invoiceTotal", e.target.value)}
               />
             </Field>
@@ -716,7 +690,7 @@ function ScanSummary({ note, onClose }) {
           {!note.legible
             ? "The photo was hard to read. Please retake it in good light with the whole LR in the frame."
             : note.count
-              ? `Filled ${note.count} field${note.count === 1 ? "" : "s"} from the photo. Please check the highlighted fields before saving.`
+              ? `Filled ${note.count} field${note.count === 1 ? "" : "s"} from ${note.photo > 1 ? `photo ${note.photo}` : "the photo"}. Please check the highlighted fields before saving.`
               : "Couldn't find LR details in this photo. Please retake it or fill the form by hand."}
         </p>
         {unclear && <p>Couldn't read clearly: {unclear}.</p>}

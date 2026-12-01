@@ -28,7 +28,12 @@ Rules:
 - fromLocation / toLocation: the city or place names of the route.
 - vehicleNo: truck number like MH-12-AB-1234, uppercase.
 - freightTerms: exactly one of "Paid", "To Pay", "To Be Billed", or "".
-- items: one entry per goods line. Numbers as plain digits without units or commas.
+- items: one entry per goods line / material. Numbers as plain digits without units or commas.
+  noOfPkgs = the quantity (pieces / nos / packages) of that line.
+  invoiceNo = the tax invoice number that line belongs to (on a tax invoice: the invoice's own number).
+  invoiceValue = the transactional / taxable value of that line in rupees, BEFORE GST.
+- taxAmount: on a tax invoice, the total GST of the whole document (CGST + SGST, or IGST), digits only.
+- totalValue: on a tax invoice, the grand total / invoice value after tax, digits only.
 - legible: false only if the photo is too blurry/dark/cropped to read the main fields.
 - unclearFields: names of fields you saw but could not read with confidence.`;
 
@@ -49,6 +54,8 @@ const RESPONSE_SCHEMA = {
     ewayBillNo: S,
     freightTerms: S,
     remarks: S,
+    taxAmount: S,
+    totalValue: S,
     items: {
       type: "ARRAY",
       items: {
@@ -60,12 +67,16 @@ const RESPONSE_SCHEMA = {
           ratePerKg: S,
           freightAmount: S,
           remarks: S,
+          invoiceNo: S,
+          invoiceValue: S,
         },
+        required: ["saidToContain", "noOfPkgs", "invoiceNo", "invoiceValue"],
       },
     },
     unclearFields: { type: "ARRAY", items: S },
   },
-  required: ["legible"],
+  // Lite models skip optional keys (often the whole goods list), so ask for the main ones always.
+  required: ["legible", "consignorName", "consigneeName", "invoiceNo", "items", "taxAmount"],
 };
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -82,8 +93,10 @@ function clean(raw) {
       ratePerKg: num(i.ratePerKg),
       freightAmount: num(i.freightAmount),
       remarks: str(i.remarks),
+      invoiceNo: str(i.invoiceNo) || str(raw.invoiceNo),
+      invoiceValue: num(i.invoiceValue),
     }))
-    .filter((i) => Object.values(i).some(Boolean));
+    .filter(({ invoiceNo, ...rest }) => Object.values(rest).some(Boolean));
   return {
     legible: raw.legible !== false,
     fields: {
@@ -99,6 +112,8 @@ function clean(raw) {
       ewayBillNo: str(raw.ewayBillNo).replace(/\s/g, ""),
       freightTerms: terms,
       remarks: str(raw.remarks),
+      taxAmount: num(raw.taxAmount),
+      totalValue: num(raw.totalValue),
     },
     items,
     unclearFields: Array.isArray(raw.unclearFields) ? raw.unclearFields.map(str).filter(Boolean) : [],
@@ -124,9 +139,10 @@ export const scan = route(requireRole(["owner", "dispatcher", "creator"]), async
     generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: 0 },
   });
 
-  // Free models are sometimes busy (503) and have per-model daily limits (429),
-  // so try the next model in the list before giving up.
   let response;
+  // Free models are sometimes busy (503), have per-model daily limits (429), and the lite one
+  // now and then answers with nothing found — in all those cases try the next model.
+  let empty = null; // an answer without goods lines, used if no model does better
   for (const model of MODELS) {
     try {
       response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -139,34 +155,36 @@ export const scan = route(requireRole(["owner", "dispatcher", "creator"]), async
       response = null; // network error or timeout: try the next model
       continue;
     }
-    if (![404, 429, 500, 503].includes(response.status)) break; // 404 = model retired
+    if ([404, 429, 500, 503].includes(response.status)) continue; // 404 = model retired
+    if (!response.ok) break;
+    const data = await response.json().catch(() => null);
+    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+    let result;
+    try {
+      result = clean(JSON.parse(text));
+    } catch {
+      continue;
+    }
+    if (result.items.length) return res.json(result); // every LR / invoice has goods lines
+    empty ??= result;
   }
+  if (empty) return res.json(empty);
 
   if (!response) {
     return res.status(504).json({ error: "Couldn't reach the scanning service. Check the internet and try again." });
   }
-
-  if (!response.ok) {
-    const status = response.status;
-    const message =
-      status === 429
-        ? "Today's free scanning limit is used up. Please fill the form by hand or try again later."
-        : status === 503 || status === 500
-          ? "The scanning service is busy right now. Please try again in a minute."
-        : status === 401 || status === 403
-          ? "The scanning key was rejected. Please check GEMINI_API_KEY."
-          : "The scanning service couldn't read this photo. Please try again.";
-    return res.status(status === 429 ? 429 : 502).json({ error: message });
-  }
-
-  const data = await response.json().catch(() => null);
-  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch {
+  if (response.ok) {
     return res.status(502).json({ error: "Couldn't understand this photo. Please retake it with the whole LR visible." });
   }
 
-  res.json(clean(raw));
+  const status = response.status;
+  const message =
+    status === 429
+      ? "Today's free scanning limit is used up. Please fill the form by hand or try again later."
+      : status === 503 || status === 500
+        ? "The scanning service is busy right now. Please try again in a minute."
+      : status === 401 || status === 403
+        ? "The scanning key was rejected. Please check GEMINI_API_KEY."
+        : "The scanning service couldn't read this photo. Please try again.";
+  return res.status(status === 429 ? 429 : 502).json({ error: message });
 });

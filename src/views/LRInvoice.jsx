@@ -234,7 +234,12 @@ function WayBill({ lr, copyLabel, fit, last }) {
             <tr key={item.id} className="border-b border-[#d1d5db] align-top">
               <td className={`${td} font-semibold`}>
                 {item.said_to_contain}
-                {item.no_of_pkgs && <span className="font-normal text-[#4b5563]"> ({item.no_of_pkgs} pkgs)</span>}
+                {item.no_of_pkgs && <span className="font-normal text-[#4b5563]"> (Qty {item.no_of_pkgs})</span>}
+                {(item.invoice_no || item.invoice_value) && (
+                  <span className="block font-normal text-[9.5px] text-[#4b5563]">
+                    {[item.invoice_no && `Inv ${item.invoice_no}`, item.invoice_value && `Value ₹${Number(item.invoice_value).toLocaleString("en-IN")}`].filter(Boolean).join(" · ")}
+                  </span>
+                )}
               </td>
               <td className={`${td} text-right`}>{item.weight_kg}</td>
               <td className={`${td} text-right`}>{item.rate_per_kg}</td>
