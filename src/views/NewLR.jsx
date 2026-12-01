@@ -569,6 +569,14 @@ export default function NewLR() {
                 onChange={(e) => updateField("invoiceTotal", e.target.value)}
               />
             </Field>
+            <Field label="Invoice No.">
+              <input
+                className="input"
+                value={form.invoiceNo}
+                onChange={(e) => updateField("invoiceNo", e.target.value)}
+                placeholder="Tax invoice number"
+              />
+            </Field>
             <Field label="E-way Bill No." ai={aiFilled.has("ewayBillNo")}>
               <input
                 className="input"

@@ -347,7 +347,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
   const lines = Array.isArray(items) ? items : [];
   const lineInvoices = [...new Set(lines.map((i) => String(i.invoiceNo || "").trim()).filter(Boolean))];
   const lineValues = lines.map((i) => money(i.invoiceValue)).filter((v) => v != null);
-  const lrInvoiceNo = lineInvoices.length ? lineInvoices.join(", ") : invoiceNo;
+  // The LR's Invoice No. box plus any per-line invoice nos., each once.
+  const lrInvoiceNo = [...new Set([String(invoiceNo || "").trim(), ...lineInvoices].filter(Boolean))].join(", ");
   const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
 
   const lrId = await withTransaction(async () => {
