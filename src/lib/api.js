@@ -77,7 +77,7 @@ export const api = {
     request("/auth/login", { method: "POST", body: { employeeId, password }, auth: false }),
 
   vehicles: {
-    list: () => request("/vehicles"),
+    list: (all) => request(all ? "/vehicles?all=1" : "/vehicles"),
     create: (payload) => request("/vehicles", { method: "POST", body: payload }),
     update: (id, payload) => request(`/vehicles/${id}`, { method: "PATCH", body: payload }),
     remove: (id) => request(`/vehicles/${id}`, { method: "DELETE" }),

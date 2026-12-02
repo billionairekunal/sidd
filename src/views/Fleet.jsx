@@ -11,7 +11,7 @@ import {
 } from "../lib/papers";
 import { askConfirm } from "../components/confirm";
 
-const STATUSES = ["Available", "Loading", "In Transit", "Maintenance", "Idle"];
+const STATUSES = ["Available", "Loading", "In Transit", "Maintenance", "Idle", "Sold"];
 const CAT_LABEL = { line: "Line", local: "Local" };
 
 // Colours per alert bucket — shared look for pills, cards and date cells.
@@ -63,7 +63,7 @@ export default function Fleet() {
   const [adding, setAdding] = useState(false);
   const today = todayIST();
 
-  const reload = () => api.vehicles.list().then(setVehicles).catch((err) => setError(err.message));
+  const reload = () => api.vehicles.list(true).then(setVehicles).catch((err) => setError(err.message));
   useEffect(() => {
     reload();
   }, []);
@@ -79,7 +79,7 @@ export default function Fleet() {
   );
 
   const rowsAll = useMemo(
-    () => paperRows(shown, today).filter((r) => paper === "all" || r.paper.key === paper),
+    () => paperRows(shown.filter((v) => v.status !== "Sold"), today).filter((r) => paper === "all" || r.paper.key === paper),
     [shown, today, paper]
   );
   const counts = Object.fromEntries(BUCKETS.map((b) => [b.key, rowsAll.filter((r) => r.bucket === b.key).length]));
@@ -88,14 +88,14 @@ export default function Fleet() {
   // Vehicles view: each truck with its most urgent paper; trucks with no dates go last.
   const fleetRows = useMemo(() => {
     const list = shown.map((v) => {
-      const ds = PAPERS.map((p) => daysLeft(v[p.key], today)).filter((d) => d != null);
+      const ds = v.status === "Sold" ? [] : PAPERS.map((p) => daysLeft(v[p.key], today)).filter((d) => d != null);
       return { v, worst: ds.length ? Math.min(...ds) : null, buckets: new Set(ds.map(bucketOf)) };
     });
     return list
       .filter((r) => bucket === "all" || r.buckets.has(bucket))
       .sort((a, b) => (a.worst ?? 1e9) - (b.worst ?? 1e9) || a.v.vehicle_no.localeCompare(b.v.vehicle_no));
   }, [shown, today, bucket]);
-  const noDates = shown.filter((v) => !PAPERS.some((p) => v[p.key])).length;
+  const noDates = shown.filter((v) => v.status !== "Sold" && !PAPERS.some((p) => v[p.key])).length;
 
   const open = all.find((v) => v.id === openId);
 
@@ -357,6 +357,7 @@ function VehiclesTable({ rows, today, onOpen }) {
                 <Plate no={v.vehicle_no} small />
                 <p className="text-[11.5px] text-ink-mute mt-1 whitespace-nowrap">
                   {[CAT_LABEL[v.category] || "Line", v.vehicle_type, v.fuel_type].filter(Boolean).join(" · ")}
+                  {v.status === "Sold" && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#eceff1] text-[#46525c] font-semibold">Sold</span>}
                 </p>
               </td>
               <td className="py-2.5 px-3">

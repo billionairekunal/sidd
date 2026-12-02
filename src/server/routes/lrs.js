@@ -324,8 +324,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     }
   }
   if (vehicleId) {
-    const v = await db.prepare("SELECT vehicle_no, category FROM vehicles WHERE id = ?").get(vehicleId);
+    const v = await db.prepare("SELECT vehicle_no, category, status FROM vehicles WHERE id = ?").get(vehicleId);
     if (!v) return res.status(400).json({ error: "Vehicle not found" });
+    if (v.status === "Sold") return res.status(400).json({ error: `${v.vehicle_no} is sold — pick another vehicle` });
     if (v.category !== category) {
       return res.status(400).json({ error: `${v.vehicle_no} is a ${v.category} vehicle — pick a ${category} vehicle for a ${category} LR` });
     }

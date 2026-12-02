@@ -2,7 +2,7 @@ import { db, withTransaction } from "../db.js";
 import { requireRole, route } from "../auth.js";
 import { PAPER_KEYS, isDate } from "../../lib/papers.js";
 
-const STATUSES = ["Available", "Loading", "In Transit", "Maintenance", "Idle"];
+const STATUSES = ["Available", "Loading", "In Transit", "Maintenance", "Idle", "Sold"];
 const CATEGORIES = ["line", "local"];
 const canManage = requireRole(["owner", "dispatcher"]);
 
@@ -36,7 +36,9 @@ const byId = (id) => db.prepare("SELECT * FROM vehicles WHERE id = ?").get(id);
 const duplicate = (err) => err?.code === "23505";
 
 export const list = route(async (req, res) => {
-  res.json(await db.prepare("SELECT * FROM vehicles ORDER BY vehicle_no").all());
+  // Sold trucks stay in the DB (old LRs / expenses point at them) but only the Fleet page asks for them (?all=1).
+  const sql = req.query?.all ? "SELECT * FROM vehicles ORDER BY vehicle_no" : "SELECT * FROM vehicles WHERE status <> 'Sold' ORDER BY vehicle_no";
+  res.json(await db.prepare(sql).all());
 });
 
 export const create = route(canManage, async (req, res) => {

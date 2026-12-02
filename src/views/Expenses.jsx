@@ -160,7 +160,7 @@ export default function Expenses() {
     load();
   }, [period.from, period.to]);
   useEffect(() => {
-    api.vehicles.list().then(setVehicles).catch(() => {});
+    api.vehicles.list(true).then(setVehicles).catch(() => {});
   }, []);
   // "N" opens a new entry from anywhere on the page.
   useEffect(() => {
@@ -561,7 +561,7 @@ export default function Expenses() {
             key={dialog.row?.id || "new"}
             edit={dialog.mode === "edit"}
             initial={dialog.row}
-            vehicles={vehicles}
+            vehicles={vehicles.filter((v) => v.status !== "Sold")}
             payers={data?.payers || []}
             payees={data?.payees || []}
             defaultDate={today >= period.from && today <= period.to ? today : period.to < today ? period.to : period.from}
