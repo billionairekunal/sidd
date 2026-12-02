@@ -3,7 +3,7 @@ import { db, withTransaction } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
 import { KINDS } from "../../lib/payroll.js";
-import { cleanPhoto } from "./expenses.js";
+import { cleanPhoto } from "../photo.js";
 
 // Employees = the people in `payees` (office staff, local and line drivers) with their personal
 // details, driving licence, document photos and (office staff only) a login in `users`.
@@ -14,7 +14,7 @@ const DATE_COLS = new Set(["dob", "dl_valid_nt", "dl_valid_tr"]);
 
 // One query for the whole list; photos are left out (big), only which kinds exist.
 const LIST_SQL = `
-  SELECT p.id, p.kind, p.active, p.vehicle_id, v.vehicle_no, u.employee_id AS login_id,
+  SELECT p.id, p.kind, p.active, p.vehicle_id, v.vehicle_no, u.employee_id AS login_id, p.avatar,
          ${DETAIL_COLS.map((c) => `p.${c}`).join(", ")},
          COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind) ORDER BY d.id)
                      FROM payee_docs d WHERE d.payee_id = p.id), '[]') AS docs
@@ -64,6 +64,32 @@ export const update = route(office, async (req, res) => {
   if (!r.changes) return res.status(404).json({ error: "Employee not found" });
   // Keep the login's display name in step with the employee's name.
   await db.prepare("UPDATE users SET name = ? WHERE id = (SELECT user_id FROM payees WHERE id = ?)").run(v.name, req.params.id);
+  res.json(await one(req.params.id));
+});
+
+// ---------- Photo ----------
+// body: { photo, avatar } (both data URLs) to set, or { photo: null } to remove.
+
+const MAX_AVATAR = 40_000; // chars; the browser makes it ~160 px (≈5 KB)
+
+export const getPhoto = route(office, async (req, res) => {
+  const p = await db.prepare("SELECT photo FROM payees WHERE id = ?").get(req.params.id);
+  if (!p) return res.status(404).json({ error: "Employee not found" });
+  res.json({ photo: p.photo });
+});
+
+export const setPhoto = route(office, async (req, res) => {
+  const [photo, error] = cleanPhoto(req.body?.photo);
+  if (error) return res.status(400).json({ error });
+  let avatar = null;
+  if (photo) {
+    const [a, aError] = cleanPhoto(req.body?.avatar);
+    if (aError || !a) return res.status(400).json({ error: aError || "Thumbnail missing" });
+    if (a.length > MAX_AVATAR) return res.status(400).json({ error: "Thumbnail is too big" });
+    avatar = a;
+  }
+  const r = await db.prepare("UPDATE payees SET photo = ?, avatar = ? WHERE id = ?").run(photo ?? null, avatar, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: "Employee not found" });
   res.json(await one(req.params.id));
 });
 

@@ -24,6 +24,20 @@ const licenceUpto = (e) => e.dl_valid_tr || e.dl_valid_nt || null;
 const hasDoc = (e, kind) => e.docs.some((d) => d.kind === kind);
 const fmtAadhaar = (a) => (a ? a.replace(/(\d{4})(?=\d)/g, "$1 ") : "");
 const norm = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+const AVATAR_BG = ["bg-[#e0f2f1] text-[#0f766e]", "bg-[#e8eaf6] text-[#3949ab]", "bg-[#fff3e0] text-[#c2410c]", "bg-[#fce4ec] text-[#ad1457]", "bg-[#e8f5e9] text-[#2e7d32]", "bg-[#ede7f6] text-[#5e35b1]"];
+
+// Round photo, or coloured initials when there is none.
+export function Avatar({ e, size = 36 }) {
+  const style = { width: size, height: size, fontSize: Math.round(size * 0.38) };
+  return e.avatar ? (
+    <img src={e.avatar} alt="" style={style} className="rounded-[999px] object-cover shrink-0 border border-hairline bg-surface-container" />
+  ) : (
+    <span style={style} className={`rounded-[999px] shrink-0 inline-flex items-center justify-center font-bold ${AVATAR_BG[e.id % AVATAR_BG.length]}`}>
+      {initials(e.name)}
+    </span>
+  );
+}
 
 export default function Employees() {
   const [list, setList] = useState(null);
@@ -204,7 +218,8 @@ function EmployeeList({ rows, onOpen }) {
               className={`w-full text-left rounded-lg border border-hairline p-3 ${e.days != null && e.days < 0 ? "bg-[#fdeeee] shadow-[inset_3px_0_0_#dc2626]" : "bg-white"}`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                <Avatar e={e} size={40} />
+                <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold text-ink-secondary truncate">{e.name}</p>
                   <p className="text-[12px] text-ink-mute">
                     {kindLabel(e.kind)}
@@ -245,11 +260,16 @@ function EmployeeList({ rows, onOpen }) {
                 }`}
               >
                 <td className="py-2.5 px-4">
-                  <p className="font-semibold text-ink-secondary whitespace-nowrap">{e.name}</p>
-                  <p className="text-[11.5px] text-ink-mute whitespace-nowrap">
-                    {kindLabel(e.kind)}
-                    {e.father_name && ` · S/o ${e.father_name}`}
-                  </p>
+                  <div className="flex items-center gap-3">
+                    <Avatar e={e} />
+                    <div>
+                      <p className="font-semibold text-ink-secondary whitespace-nowrap">{e.name}</p>
+                      <p className="text-[11.5px] text-ink-mute whitespace-nowrap">
+                        {kindLabel(e.kind)}
+                        {e.father_name && ` · S/o ${e.father_name}`}
+                      </p>
+                    </div>
+                  </div>
                 </td>
                 <td className="py-2.5 px-4">{e.vehicle_no ? <Plate no={e.vehicle_no} small /> : <span className="text-ink-mute">—</span>}</td>
                 <td className="py-2.5 px-4 text-[#46525c] whitespace-nowrap hidden xl:table-cell">{e.phone || "—"}</td>
@@ -334,7 +354,8 @@ function EmployeeDrawer({ emp: e, today, onClose, onChanged }) {
       <aside className="absolute right-0 top-0 h-full w-full max-w-[600px] bg-canvas-soft shadow-2xl flex flex-col">
         <div className="bg-white border-b border-hairline px-5 pt-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
+            <ProfilePhoto e={e} onChanged={onChanged} />
+            <div className="min-w-0 flex-1">
               <h2 className="text-[19px] font-bold text-ink-secondary">{e.name}</h2>
               <p className="text-[13px] text-ink-mute mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-semibold text-ink-secondary">{kindLabel(e.kind)}</span>
@@ -372,6 +393,86 @@ function EmployeeDrawer({ emp: e, today, onClose, onChanged }) {
           {tab === "login" && <LoginForm e={e} onChanged={onChanged} />}
         </div>
       </aside>
+    </div>
+  );
+}
+
+// Photo in the panel header: tap to add / see it; small buttons to change or remove.
+function ProfilePhoto({ e, onChanged }) {
+  const fileRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [big, setBig] = useState(null); // full photo being viewed
+
+  async function upload(ev) {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const [photo, avatar] = await Promise.all([
+        compressPhoto(file, { maxSide: 640, maxBytes: 90_000 }),
+        compressPhoto(file, { maxSide: 160, maxBytes: 12_000 }),
+      ]);
+      await api.employees.setPhoto(e.id, { photo, avatar });
+      await onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  }
+
+  async function remove() {
+    if (!(await askConfirm(`Remove ${e.name}'s photo?`, { okLabel: "Remove" }))) return;
+    setBig(null);
+    try {
+      await api.employees.setPhoto(e.id, { photo: null });
+      await onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function view() {
+    if (!e.avatar) return fileRef.current?.click();
+    setBig({ photo: e.avatar }); // show the thumbnail at once, then the sharp one
+    api.employees.photo(e.id).then((d) => d.photo && setBig(d)).catch(() => {});
+  }
+
+  return (
+    <div className="shrink-0 flex flex-col items-center gap-1">
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={upload} />
+      <div className="relative">
+        <button onClick={view} disabled={busy} title={e.avatar ? "See photo" : "Add photo"} className={`rounded-[999px] ${busy ? "opacity-50" : ""}`}>
+          <Avatar e={e} size={64} />
+        </button>
+        <button
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          aria-label={e.avatar ? "Change photo" : "Add photo"}
+          title={e.avatar ? "Change photo" : "Add photo"}
+          className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-[999px] bg-primary text-white border-2 border-white flex items-center justify-center hover:bg-primary-press"
+        >
+          <Camera className="w-3 h-3" />
+        </button>
+      </div>
+      {busy && <span className="text-[10.5px] text-primary font-semibold">Saving…</span>}
+      {error && <span className="text-[10.5px] text-error max-w-[90px] text-center">{error}</span>}
+
+      {big && (
+        <Modal title={e.name} onClose={() => setBig(null)}>
+          <img src={big.photo} alt={e.name} className="w-full rounded-md border border-hairline" />
+          <div className="flex justify-between items-center mt-4">
+            <button onClick={() => { setBig(null); fileRef.current?.click(); }} className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-primary/60 text-primary hover:bg-primary-container text-[13px] font-semibold">
+              <Camera className="w-4 h-4" /> Change photo
+            </button>
+            <button onClick={remove} className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md text-error hover:bg-error-container text-[13px] font-semibold">
+              <Trash2 className="w-4 h-4" /> Remove
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -2,22 +2,13 @@ import { db } from "../db.js";
 import { route } from "../auth.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { CATEGORY_KEYS } from "../../lib/expenses.js";
+import { cleanPhoto } from "../photo.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
 // Every column except the two photos (big); has_photo / has_payment_photo tell the list to show the buttons.
 const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amount, e.category, e.vehicle_id, e.created_by, e.created_at,
   (e.photo IS NOT NULL) AS has_photo, (e.payment_photo IS NOT NULL) AS has_payment_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
-const MAX_PHOTO = 700_000; // chars of base64 ≈ 500 KB; the browser shrinks photos to ~180 KB (src/lib/image.js)
-
-// body.photo: undefined = leave as is, null/"" = remove, "data:image/jpeg;base64,..." = set.
-export function cleanPhoto(p) {
-  if (p === undefined) return [undefined, null];
-  if (!p) return [null, null];
-  if (typeof p !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) return [undefined, "Photo must be a JPG or PNG image"];
-  if (p.length > MAX_PHOTO) return [undefined, "Photo is too big"];
-  return [p, null];
-}
 
 // Validates the body. Returns [values, error].
 function clean(b = {}) {
