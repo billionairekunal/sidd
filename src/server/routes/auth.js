@@ -11,7 +11,7 @@ export const login = route({ auth: false }, async (req, res) => {
   }
 
   const user = await db
-    .prepare("SELECT * FROM users WHERE employee_id = ?")
+    .prepare("SELECT * FROM users WHERE lower(employee_id) = lower(?)")
     .get(employeeId.trim());
 
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {

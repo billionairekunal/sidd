@@ -101,6 +101,15 @@ export const api = {
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
   },
 
+  employees: {
+    list: () => request("/employees"),
+    create: (payload) => request("/employees", { method: "POST", body: payload }),
+    update: (id, payload) => request(`/employees/${id}`, { method: "PATCH", body: payload }),
+    docs: (id) => request(`/employees/${id}/docs`),
+    addDoc: (id, payload) => request(`/employees/${id}/docs`, { method: "POST", body: payload }),
+    removeDoc: (id, docId) => request(`/employees/${id}/docs/${docId}`, { method: "DELETE" }),
+    setLogin: (id, payload) => request(`/employees/${id}/login`, { method: "POST", body: payload }),
+  },
   payroll: {
     month: (month) => request(`/payroll/month?${new URLSearchParams({ month })}`),
     saveInputs: (payload) => request("/payroll/month", { method: "PATCH", body: payload }),

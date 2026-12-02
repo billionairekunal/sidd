@@ -20,6 +20,7 @@ import {
   Receipt,
   FileStack,
   HandCoins,
+  Users,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -54,7 +55,13 @@ const NAV_BY_ROLE = {
         { to: "/expenses", label: "Expenses", icon: Receipt },
       ],
     },
-    { section: "Masters", items: [{ to: "/settings", label: "Clients", icon: Settings }] },
+    {
+      section: "Masters",
+      items: [
+        { to: "/employees", label: "Employees", icon: Users },
+        { to: "/settings", label: "Clients", icon: Settings },
+      ],
+    },
   ],
   // LR Creator: create LRs and look up past ones — nothing else.
   creator: [

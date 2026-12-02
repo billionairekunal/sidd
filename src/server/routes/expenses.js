@@ -11,7 +11,7 @@ const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amou
 const MAX_PHOTO = 700_000; // chars of base64 ≈ 500 KB; the browser shrinks photos to ~180 KB (src/lib/image.js)
 
 // body.photo: undefined = leave as is, null/"" = remove, "data:image/jpeg;base64,..." = set.
-function cleanPhoto(p) {
+export function cleanPhoto(p) {
   if (p === undefined) return [undefined, null];
   if (!p) return [null, null];
   if (typeof p !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) return [undefined, "Photo must be a JPG or PNG image"];
