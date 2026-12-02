@@ -83,6 +83,7 @@ export default function Fleet() {
     [shown, today, paper]
   );
   const counts = Object.fromEntries(BUCKETS.map((b) => [b.key, rowsAll.filter((r) => r.bucket === b.key).length]));
+  const truckCounts = Object.fromEntries(BUCKETS.map((b) => [b.key, new Set(rowsAll.filter((r) => r.bucket === b.key).map((r) => r.vehicle.id)).size]));
   const rows = bucket === "all" ? rowsAll : rowsAll.filter((r) => r.bucket === bucket);
 
   // Vehicles view: each truck with its most urgent paper; trucks with no dates go last.
@@ -130,7 +131,8 @@ export default function Fleet() {
                 cat === c.key ? "border-primary text-ink-secondary font-semibold" : "border-transparent text-ink-mute hover:text-ink-secondary"
               }`}
             >
-              {c.label}
+              <span className="hidden sm:inline">{c.label}</span>
+              <span className="sm:hidden">{c.label.replace(/ \(.*\)$/, "").replace("All Vehicles", "All")}</span>
               <span className={`text-[11.5px] rounded-[999px] px-1.5 py-px font-semibold ${cat === c.key ? "bg-primary-container text-primary-deep" : "bg-surface-container text-ink-mute"}`}>
                 {vehicles ? catCount(c.key) : "…"}
               </span>
@@ -153,8 +155,14 @@ export default function Fleet() {
                   <p className={`text-[11px] font-bold uppercase tracking-[0.08em] ${s.text}`}>{b.label}</p>
                   <span className={`w-2 h-2 rounded-[999px] ${s.dot}`} />
                 </div>
-                <p className={`text-[28px] leading-tight font-bold ${s.text}`}>{vehicles ? counts[b.key] : "—"}</p>
-                <p className="text-[12px] text-ink-mute">{b.hint} · papers</p>
+                <p className={`text-[28px] leading-tight font-bold ${s.text}`}>
+                  {vehicles ? counts[b.key] : "—"}
+                  <span className="text-[13px] font-semibold ml-1">paper{counts[b.key] === 1 ? "" : "s"}</span>
+                </p>
+                <p className="text-[12px] text-ink-mute">
+                  {vehicles && counts[b.key] > 0 && <b className="text-ink-secondary font-semibold">{truckCounts[b.key]} truck{truckCounts[b.key] === 1 ? "" : "s"} · </b>}
+                  {b.hint}
+                </p>
               </button>
             );
           })}
@@ -201,10 +209,19 @@ export default function Fleet() {
               {BUCKETS.find((b) => b.key === bucket)?.label} <X className="w-3.5 h-3.5" />
             </button>
           )}
-          <span className="ml-auto text-[12px] text-ink-mute flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-[#fdeeee] shadow-[inset_3px_0_0_#dc2626]" /> Red row = expired or due within {RED_DAYS} days
-          </span>
         </div>
+
+        {vehicles && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-ink-mute -mt-2">
+            <span>
+              Showing <b className="text-ink-secondary">{view === "renewals" ? `${rows.length} paper${rows.length === 1 ? "" : "s"}` : `${fleetRows.length} truck${fleetRows.length === 1 ? "" : "s"}`}</b>
+              {view === "renewals" && " · soonest first"}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-[#fdeeee] shadow-[inset_3px_0_0_#dc2626]" /> Red = expired or due within {RED_DAYS} days
+            </span>
+          </div>
+        )}
 
         {noDates > 0 && (
           <p className="text-[13px] rounded-md border border-hairline bg-white px-3 py-2 text-ink-mute">
@@ -333,11 +350,64 @@ function RenewalsTable({ rows, onOpen, onRenew }) {
 function VehiclesTable({ rows, today, onOpen }) {
   if (!rows.length) return <Empty text="No vehicles match." />;
   return (
-    <div className="bg-surface rounded-lg border border-hairline overflow-x-auto">
+    <>
+    {/* Phones: one card per truck, problem papers first */}
+    <ul className="md:hidden space-y-2">
+      {rows.map(({ v, worst }) => {
+        const sold = v.status === "Sold";
+        const papers = sold
+          ? []
+          : PAPERS.map((p) => ({ p, d: daysLeft(v[p.key], today) }))
+              .filter((x) => x.d != null)
+              .sort((a, b) => a.d - b.d);
+        const due = papers.filter((x) => x.d <= 30);
+        return (
+          <li key={v.id}>
+            <button
+              onClick={() => onOpen(v.id)}
+              className={`w-full text-left rounded-lg border border-hairline p-3 ${isRed(worst) ? RED_ROW : "bg-white"} ${sold ? "opacity-60" : ""}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <Plate no={v.vehicle_no} small />
+                  <p className="text-[12px] text-ink-mute mt-1 truncate">
+                    {[CAT_LABEL[v.category] || "Line", v.vehicle_type, v.driver_name].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                {sold ? (
+                  <span className="px-2 py-0.5 rounded-[999px] bg-[#eceff1] text-[#46525c] text-[12px] font-semibold">Sold</span>
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-ink-mute shrink-0" />
+                )}
+              </div>
+              {!sold && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {!papers.length ? (
+                    <span className="text-[12px] text-ink-mute">No paper dates yet — tap to add</span>
+                  ) : due.length ? (
+                    due.map(({ p, d }) => (
+                      <span key={p.key} className={`inline-flex items-center gap-1 rounded-[999px] border px-2 py-0.5 text-[11.5px] font-semibold ${BUCKET_STYLE[bucketOf(d)].pill}`}>
+                        {p.short} · {d < 0 ? `${-d}d overdue` : `${d}d left`}
+                      </span>
+                    ))
+                  ) : (
+                    <span className={`inline-flex rounded-[999px] border px-2 py-0.5 text-[11.5px] font-semibold ${BUCKET_STYLE.ok.pill}`}>
+                      All papers valid · next in {papers[0].d}d
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+
+    <div className="hidden md:block bg-surface rounded-lg border border-hairline overflow-x-auto">
       <table className="w-full text-left border-collapse text-[13px]">
         <thead>
           <tr className="text-[11px] text-ink-mute uppercase tracking-[0.08em] border-b border-hairline bg-canvas-soft">
-            <th className="py-2.5 px-3 font-semibold">Vehicle</th>
+            <th className="py-2.5 px-3 font-semibold sticky left-0 z-[1] bg-canvas-soft">Vehicle</th>
             <th className="py-2.5 px-3 font-semibold">Driver / Owner</th>
             {PAPERS.map((p) => (
               <th key={p.key} className="py-2.5 px-3 font-semibold whitespace-nowrap">{p.short}</th>
@@ -351,9 +421,9 @@ function VehiclesTable({ rows, today, onOpen }) {
             <tr
               key={v.id}
               onClick={() => onOpen(v.id)}
-              className={`border-b border-hairline last:border-b-0 cursor-pointer ${isRed(worst) ? RED_ROW : "hover:bg-surface-container-low"}`}
+              className={`group border-b border-hairline last:border-b-0 cursor-pointer ${isRed(worst) ? RED_ROW : "hover:bg-surface-container-low"} ${v.status === "Sold" ? "opacity-60" : ""}`}
             >
-              <td className="py-2.5 px-3">
+              <td className={`py-2.5 px-3 sticky left-0 z-[1] ${isRed(worst) ? "bg-[#fdeeee] group-hover:bg-[#fbe4e4] shadow-[inset_3px_0_0_#dc2626]" : "bg-white group-hover:bg-surface-container-low"}`}>
                 <Plate no={v.vehicle_no} small />
                 <p className="text-[11.5px] text-ink-mute mt-1 whitespace-nowrap">
                   {[CAT_LABEL[v.category] || "Line", v.vehicle_type, v.fuel_type].filter(Boolean).join(" · ")}
@@ -389,6 +459,7 @@ function VehiclesTable({ rows, today, onOpen }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -748,7 +819,9 @@ function VehicleDrawer({ vehicle: v, today, onClose, onRenew, onChanged }) {
                 }}
               />
               <div className="border-t border-hairline pt-4 flex justify-between items-center">
-                <p className="text-[12px] text-ink-mute">Sold or scrapped? Remove it from the fleet.</p>
+                <p className="text-[12px] text-ink-mute max-w-[60%]">
+                  Sold? Set <b>Status</b> to <b>Sold</b> above — it keeps its old LRs and expenses. Remove deletes it for good.
+                </p>
                 <button onClick={remove} className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md text-error hover:bg-error-container text-[13px] font-semibold">
                   <Trash2 className="w-4 h-4" /> Remove vehicle
                 </button>
