@@ -776,6 +776,17 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
   const amountRef = useRef(null);
   const known = useMemo(() => new Map(payees.map((p) => [norm(p.name), p])), [payees]);
 
+  // A photo dropped just outside a photo box must not make the browser open it and lose the form.
+  useEffect(() => {
+    const stop = (e) => e.dataTransfer?.types?.includes("Files") && e.preventDefault();
+    window.addEventListener("dragover", stop);
+    window.addEventListener("drop", stop);
+    return () => {
+      window.removeEventListener("dragover", stop);
+      window.removeEventListener("drop", stop);
+    };
+  }, []);
+
   useEffect(() => {
     (initial ? amountRef : firstRef).current?.focus();
     if (edit && (initial?.has_photo || initial?.has_payment_photo)) {
@@ -976,6 +987,8 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
   );
 }
 
+const IMG_EXT = /\.(jpe?g|jfif|png|webp|gif|bmp)$/i;
+
 // One photo box in the expense form: take with camera or upload, then preview / retake / remove.
 function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onChange, onError }) {
   const cameraRef = useRef(null);
@@ -987,13 +1000,30 @@ function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onC
     e.target.value = "";
     use(file);
   };
-  const drop = (e) => {
+  const drop = async (e) => {
     e.preventDefault();
+    e.stopPropagation();
     setOver(false);
-    use([...e.dataTransfer.files].find((f) => f.type.startsWith("image/")));
+    const dt = e.dataTransfer;
+    let file = [...dt.files].find((f) => f.type.startsWith("image/") || IMG_EXT.test(f.name)) || dt.files[0];
+    if (!file) {
+      // A picture dragged from a web page (WhatsApp Web, Gmail…) arrives as a link, not a file.
+      const src = dt.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#")) ||
+        dt.getData("text/html").match(/<img[^>]+src="([^"]+)"/i)?.[1];
+      if (!src) return onError("Drop a photo file (JPG, PNG or screenshot).");
+      try {
+        const blob = await (await fetch(src)).blob();
+        file = new File([blob], "photo", { type: blob.type });
+      } catch {
+        return onError("Couldn't take that picture from the page. Save it to the computer first, then drop the file.");
+      }
+    }
+    use(file);
   };
   async function use(file) {
     if (!file || busy || working) return;
+    // Windows sometimes gives no type (e.g. .jfif); go by the name.
+    if (!file.type && IMG_EXT.test(file.name)) file = new File([file], file.name, { type: "image/jpeg" });
     setWorking(true);
     try {
       // Shrunk in the browser to ~180 KB WebP/JPEG, still clear enough to read.
@@ -1007,7 +1037,8 @@ function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onC
   const btn = "h-9 inline-flex items-center justify-center gap-1.5 rounded-md text-[12.5px] font-semibold";
   return (
     <div
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragEnter={(e) => { e.preventDefault(); setOver(true); }}
+      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setOver(true); }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setOver(false)}
       onDrop={drop}
       className={`rounded-lg border p-3 ${over ? "border-primary bg-primary-container/40 ring-2 ring-primary/30" : "border-hairline"}`}
