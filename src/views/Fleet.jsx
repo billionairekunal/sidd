@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import {
-  PAPERS, CATEGORIES, BUCKETS, RED_DAYS, paperByKey, paperRows, daysLeft, bucketOf, todayIST, addMonths, fmtDate, daysText,
+  PAPERS, CATEGORIES, BUCKETS, RED_DAYS, paperByKey, paperRows, papersFor, needsNP, daysLeft, bucketOf, todayIST, addMonths, fmtDate, daysText,
 } from "../lib/papers";
 import { askConfirm } from "../components/confirm";
 
@@ -89,14 +89,14 @@ export default function Fleet() {
   // Vehicles view: each truck with its most urgent paper; trucks with no dates go last.
   const fleetRows = useMemo(() => {
     const list = shown.map((v) => {
-      const ds = v.status === "Sold" ? [] : PAPERS.map((p) => daysLeft(v[p.key], today)).filter((d) => d != null);
+      const ds = v.status === "Sold" ? [] : papersFor(v).map((p) => daysLeft(v[p.key], today)).filter((d) => d != null);
       return { v, worst: ds.length ? Math.min(...ds) : null, buckets: new Set(ds.map(bucketOf)) };
     });
     return list
       .filter((r) => bucket === "all" || r.buckets.has(bucket))
       .sort((a, b) => (a.worst ?? 1e9) - (b.worst ?? 1e9) || a.v.vehicle_no.localeCompare(b.v.vehicle_no));
   }, [shown, today, bucket]);
-  const noDates = shown.filter((v) => v.status !== "Sold" && !PAPERS.some((p) => v[p.key])).length;
+  const noDates = shown.filter((v) => v.status !== "Sold" && !papersFor(v).some((p) => v[p.key])).length;
 
   const open = all.find((v) => v.id === openId);
 
@@ -357,7 +357,7 @@ function VehiclesTable({ rows, today, onOpen }) {
         const sold = v.status === "Sold";
         const papers = sold
           ? []
-          : PAPERS.map((p) => ({ p, d: daysLeft(v[p.key], today) }))
+          : papersFor(v).map((p) => ({ p, d: daysLeft(v[p.key], today) }))
               .filter((x) => x.d != null)
               .sort((a, b) => a.d - b.d);
         const due = papers.filter((x) => x.d <= 30);
@@ -439,7 +439,9 @@ function VehiclesTable({ rows, today, onOpen }) {
                 const s = BUCKET_STYLE[bucketOf(d)];
                 return (
                   <td key={p.key} className="py-2.5 px-3 whitespace-nowrap">
-                    {d == null ? (
+                    {!papersFor(v).includes(p) ? (
+                      <span className="text-[11.5px] text-ink-mute" title="Not needed for this truck">Not needed</span>
+                    ) : d == null ? (
                       <span className="text-ink-mute">—</span>
                     ) : (
                       <span className={`inline-block rounded-md border px-1.5 py-0.5 ${s.pill}`} title={daysText(d)}>
@@ -604,7 +606,7 @@ const FORM_FIELDS = ["vehicle_no", "category", "vehicle_type", "fuel_type", "sta
   "registration_date", "engine_no", "chassis_no", ...PAPERS.map((p) => p.key)];
 
 function VehicleForm({ initial, submitLabel, onSubmit }) {
-  const [f, setF] = useState(() => Object.fromEntries(FORM_FIELDS.map((k) => [k, initial[k] ?? ""])));
+  const [f, setF] = useState(() => ({ ...Object.fromEntries(FORM_FIELDS.map((k) => [k, initial[k] ?? ""])), np_needed: String(needsNP(initial)) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -631,7 +633,7 @@ function VehicleForm({ initial, submitLabel, onSubmit }) {
       <Group title="Vehicle">
         {text("vehicle_no", "Vehicle number *", { required: true, placeholder: "MH-14-AB-1234" })}
         <Field label="Fleet">
-          <Select value={f.category} onChange={(v) => setF((x) => ({ ...x, category: v }))} options={CATEGORIES.map((c) => ({ value: c.key, label: c.label }))} />
+          <Select value={f.category} onChange={(v) => setF((x) => ({ ...x, category: v, np_needed: String(v === "line") }))} options={CATEGORIES.map((c) => ({ value: c.key, label: c.label }))} />
         </Field>
         {text("vehicle_type", "Type", { placeholder: "SXL / MXL / Tempo" })}
         <Field label="Fuel">
@@ -651,7 +653,14 @@ function VehicleForm({ initial, submitLabel, onSubmit }) {
         {text("driver_phone", "Driver phone", { inputMode: "tel" })}
       </Group>
       <Group title="Paper expiry dates">
-        {PAPERS.map((p) => (
+        <Field label="National Permit">
+          <Select
+            value={f.np_needed}
+            onChange={(v) => setF((x) => ({ ...x, np_needed: v }))}
+            options={[{ value: "true", label: "Needed (line trips)" }, { value: "false", label: "Not needed (local only)" }]}
+          />
+        </Field>
+        {PAPERS.filter((p) => f.np_needed === "true" || p.key !== "national_permit_upto").map((p) => (
           <Field key={p.key} label={`${p.label} valid till`}>
             <input type="date" className="input" value={f[p.key]} onChange={set(p.key)} />
           </Field>
@@ -697,6 +706,15 @@ function VehicleDrawer({ vehicle: v, today, onClose, onRenew, onChanged }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  async function setNP(on) {
+    try {
+      await api.vehicles.update(v.id, { np_needed: on });
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   async function remove() {
     if (!await askConfirm(`Remove ${v.vehicle_no} and its renewal history? This cannot be undone.`)) return;
@@ -755,7 +773,7 @@ function VehicleDrawer({ vehicle: v, today, onClose, onRenew, onChanged }) {
           {error && <p className="text-error text-sm">{error}</p>}
 
           {tab === "papers" &&
-            [...PAPERS]
+            [...papersFor(v)]
               .sort((a, b) => (daysLeft(v[a.key], today) ?? 1e9) - (daysLeft(v[b.key], today) ?? 1e9))
               .map((p) => {
                 const d = daysLeft(v[p.key], today);
@@ -774,6 +792,25 @@ function VehicleDrawer({ vehicle: v, today, onClose, onRenew, onChanged }) {
                   </div>
                 );
               })}
+
+          {tab === "papers" && (
+            <div className="rounded-lg border border-dashed border-hairline bg-surface-container-low p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-ink-secondary">National Permit {needsNP(v) ? "needed" : "not needed"}</p>
+                <p className="text-[12px] text-ink-mute">
+                  {needsNP(v)
+                    ? "Its expiry is tracked and alerts show on the dashboard."
+                    : `No alerts for it${v.national_permit_upto ? ` (saved date ${fmtDate(v.national_permit_upto)} is kept)` : ""}. Turn on when this truck goes on line trips.`}
+                </p>
+              </div>
+              <button
+                onClick={() => setNP(!needsNP(v))}
+                className="h-8 px-3 shrink-0 rounded-md border border-hairline bg-white text-[12.5px] font-semibold text-ink-secondary hover:border-primary hover:text-primary"
+              >
+                {needsNP(v) ? "Not needed" : "Turn on"}
+              </button>
+            </div>
+          )}
 
           {tab === "history" &&
             (!history ? (

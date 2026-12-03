@@ -166,6 +166,8 @@ ALTER TABLE vehicles
   ADD COLUMN IF NOT EXISTS chassis_no text;
 -- 'line' = long-route trucks, 'local' = local vehicles.
 ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'line';
+-- National Permit needed? null = by fleet (line yes, local no), see needsNP in src/lib/papers.js.
+ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS np_needed boolean;
 -- LR type, chosen first on New LR: same two values as vehicles.category.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'line' CHECK (category IN ('line', 'local'));
 -- One row per paper renewal (insurance, PUCC, ...): what the expiry was, what it became.

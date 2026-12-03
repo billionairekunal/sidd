@@ -11,6 +11,11 @@ export const PAPERS = [
 export const PAPER_KEYS = PAPERS.map((p) => p.key);
 export const paperByKey = Object.fromEntries(PAPERS.map((p) => [p.key, p]));
 
+// National Permit is tracked only for trucks that need it: the truck's own setting (np_needed),
+// else by fleet — Line trucks need it, Local trucks don't.
+export const needsNP = (v) => v.np_needed ?? (v.category || "line") === "line";
+export const papersFor = (v) => PAPERS.filter((p) => p.key !== "national_permit_upto" || needsNP(v));
+
 export const CATEGORIES = [
   { key: "line", label: "Line (Long Route)" },
   { key: "local", label: "Local" },
@@ -46,7 +51,7 @@ export function addMonths(date, months) {
 export function paperRows(vehicles, today = todayIST()) {
   return vehicles
     .flatMap((v) =>
-      PAPERS.filter((p) => isDate(v[p.key])).map((p) => {
+      papersFor(v).filter((p) => isDate(v[p.key])).map((p) => {
         const days = daysLeft(v[p.key], today);
         return { id: `${v.id}-${p.key}`, vehicle: v, paper: p, date: v[p.key], days, bucket: bucketOf(days) };
       })
@@ -68,5 +73,7 @@ if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("papers.js")) 
   assert(bucketOf(-1) === "expired" && bucketOf(0) === "urgent" && bucketOf(5) === "urgent", "bucket 0-5");
   assert(bucketOf(6) === "d15" && bucketOf(15) === "d15" && bucketOf(16) === "d30" && bucketOf(31) === "ok", "buckets");
   assert(addMonths("2026-01-31", 1) === "2026-02-28" && addMonths("2026-08-30", 12) === "2027-08-30", "addMonths");
+  assert(!needsNP({ category: "local" }) && needsNP({ category: "line" }) && needsNP({ category: "local", np_needed: true }), "needsNP");
+  assert(paperRows([{ id: 1, vehicle_no: "X", category: "local", national_permit_upto: "2027-01-01" }]).length === 0, "local hides NP");
   console.log("papers.js ok");
 }

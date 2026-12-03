@@ -23,6 +23,7 @@ function clean(body = {}) {
     if (col === "capacity_kg" && v != null) v = Number(v) || null;
     fields[col] = v;
   }
+  if ("np_needed" in body) fields.np_needed = body.np_needed == null || body.np_needed === "" ? null : String(body.np_needed) === "true";
   for (const col of DATE_COLS) {
     if (fields[col] && !isDate(fields[col])) return [null, `${col} must be a date (YYYY-MM-DD)`];
   }

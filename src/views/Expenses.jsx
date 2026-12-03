@@ -981,10 +981,19 @@ function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onC
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
   const [working, setWorking] = useState(false);
-  async function pick(e) {
+  const [over, setOver] = useState(false);
+  const pick = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    use(file);
+  };
+  const drop = (e) => {
+    e.preventDefault();
+    setOver(false);
+    use([...e.dataTransfer.files].find((f) => f.type.startsWith("image/")));
+  };
+  async function use(file) {
+    if (!file || busy || working) return;
     setWorking(true);
     try {
       // Shrunk in the browser to ~180 KB WebP/JPEG, still clear enough to read.
@@ -997,7 +1006,12 @@ function PhotoSlot({ title, hint, icon: Icon, busy, preview, maxSide = 1280, onC
   }
   const btn = "h-9 inline-flex items-center justify-center gap-1.5 rounded-md text-[12.5px] font-semibold";
   return (
-    <div className="rounded-lg border border-hairline p-3">
+    <div
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setOver(false)}
+      onDrop={drop}
+      className={`rounded-lg border p-3 ${over ? "border-primary bg-primary-container/40 ring-2 ring-primary/30" : "border-hairline"}`}
+    >
       <p className="flex items-center gap-1.5 text-[12.5px] font-bold text-ink-secondary whitespace-nowrap">
         <Icon className="w-4 h-4 text-primary" /> {title}
       </p>
