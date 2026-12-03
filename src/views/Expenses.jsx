@@ -564,6 +564,7 @@ export default function Expenses() {
             vehicles={vehicles.filter((v) => v.status !== "Sold")}
             payers={data?.payers || []}
             payees={data?.payees || []}
+            onClose={() => setDialog(null)}
             defaultDate={today >= period.from && today <= period.to ? today : period.to < today ? period.to : period.from}
             onSave={async (v) => {
               if (dialog.mode === "edit") {
@@ -747,8 +748,8 @@ function Breakdowns({ rows, payers, onCat, onPayer }) {
 const LAST_PAYER = "expenses_last_paid_by";
 const QUICK = [500, 1000, 2000, 5000, 10000];
 
-// Add / edit / copy one expense. When adding, the dialog stays open for the next row.
-function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onSave }) {
+// Add / edit / copy one expense. After adding: a "Submitted" screen with Add another / Close.
+function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onSave, onClose }) {
   const blank = () => ({
     exp_date: defaultDate,
     paid_by: (typeof window !== "undefined" && localStorage.getItem(LAST_PAYER)) || payers[0] || "",
@@ -768,6 +769,7 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState([]);
+  const [done, setDone] = useState(null); // the entry just added → "Submitted" screen
   // changes: { photo?, payment_photo? } — a key left out = unchanged, null = removed, data URL = new.
   const [changes, setChanges] = useState({});
   const [previews, setPreviews] = useState({ photo: null, payment_photo: null });
@@ -838,12 +840,19 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
       localStorage.setItem(LAST_PAYER, f.paid_by);
       if (!edit) {
         setSaved((s) => [{ to: f.paid_to, amount: Number(f.amount) }, ...s].slice(0, 5));
+        setDone({
+          to: f.paid_to,
+          amount: Number(f.amount),
+          date: f.exp_date,
+          category: f.category,
+          truck: vehicles.find((v) => String(v.id) === String(f.vehicle_id))?.vehicle_no,
+          photos: ["photo", "payment_photo"].filter((k) => changes[k]).length,
+        });
         // Keep date and payer for the next row, like the Excel sheet.
         setF((x) => ({ ...blank(), exp_date: x.exp_date, paid_by: x.paid_by }));
         setPicked({ category: false, vehicle_id: false });
         setChanges({});
         setPreviews({ photo: null, payment_photo: null });
-        firstRef.current?.focus();
       }
     } catch (err) {
       setError(err.message);
@@ -853,6 +862,50 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
 
   const label = "block text-[11.5px] font-semibold text-ink-mute mb-1";
   const chip = "h-7 px-2.5 rounded-[999px] border text-[12px] font-semibold whitespace-nowrap";
+  if (done) {
+    const total = sum(saved);
+    return (
+      <div className="py-6 flex flex-col items-center text-center">
+        <span className="w-16 h-16 rounded-full bg-[#ecfdf3] border-4 border-[#d1f5df] flex items-center justify-center">
+          <Check className="w-8 h-8 text-[#15803d]" strokeWidth={3} />
+        </span>
+        <h3 className="mt-4 text-[20px] font-bold text-ink-secondary">Submitted</h3>
+        <p className="mt-1 text-[15px] text-ink-secondary">
+          <span className="font-bold">{rupees(done.amount)}</span> paid to <span className="font-semibold">{done.to}</span>
+        </p>
+        <p className="mt-1 text-[12.5px] text-ink-mute">
+          {[
+            new Date(`${done.date}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+            done.category,
+            done.truck,
+            done.photos ? `${done.photos} photo${done.photos > 1 ? "s" : ""}` : null,
+          ].filter(Boolean).join(" · ")}
+        </p>
+        {saved.length > 1 && (
+          <p className="mt-3 rounded-[999px] bg-surface-container-low border border-hairline px-3 py-1 text-[12px] font-semibold text-ink-secondary">
+            {saved.length} added now · {rupees(total)}
+          </p>
+        )}
+        <div className="mt-6 flex flex-col-reverse sm:flex-row gap-2 w-full sm:w-auto">
+          <button type="button" onClick={onClose} className="h-11 px-5 rounded-md border border-hairline text-[14px] font-semibold text-ink-secondary hover:border-primary">
+            Close
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              setDone(null);
+              setTimeout(() => firstRef.current?.focus());
+            }}
+            className="h-11 px-6 inline-flex items-center justify-center gap-1.5 rounded-md bg-primary hover:bg-primary-press text-white text-[14px] font-semibold shadow-sm"
+          >
+            <Plus className="w-4 h-4" /> Add another
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={submit} className="space-y-4">
       {saved.length > 0 && (
@@ -968,7 +1021,7 @@ function ExpenseForm({ edit, initial, vehicles, payers, payees, defaultDate, onS
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
         {error && <p className="text-error text-sm">{error}</p>}
-        <span className="flex-1 text-[11.5px] text-ink-mute">{edit ? "" : "Press Enter to save — the form stays open for the next one."}</span>
+        <span className="flex-1 text-[11.5px] text-ink-mute">{edit ? "" : "Press Enter to save."}</span>
         <button disabled={busy} className="h-11 px-6 rounded-md bg-primary hover:bg-primary-press text-white text-[14px] font-semibold shadow-sm disabled:opacity-60">
           {busy ? "Saving…" : edit ? "Save changes" : `Save${f.amount ? ` ${rupees(f.amount)}` : ""}`}
         </button>
