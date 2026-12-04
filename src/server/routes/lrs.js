@@ -42,6 +42,21 @@ const LR_FULL = `
             FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute"
     FROM lrs l`;
 
+// Consignment Note boxes: body key (camelCase) → column. Blank = null; GSTINs uppercased.
+const NOTE_COLS = ["ref_no", "invoice_date", "seal_no", "packing", "consignor_gstin", "consignee_gstin"];
+const camel = (c) => c.replace(/_(\w)/g, (_, x) => x.toUpperCase());
+function noteFields(body = {}) {
+  const out = {};
+  for (const c of NOTE_COLS) {
+    const v = body[camel(c)];
+    if (v === undefined) continue;
+    const s = String(v ?? "").trim().slice(0, 120);
+    out[c] = s ? (c.endsWith("gstin") ? s.toUpperCase() : s) : null;
+  }
+  if (out.invoice_date && !/^\d{4}-\d{2}-\d{2}$/.test(out.invoice_date)) out.invoice_date = null;
+  return out;
+}
+
 const getFull = (id) => db.prepare(`${LR_FULL} WHERE l.id = ?`).get(id);
 
 // Full LRs for some rows, in the same order.
@@ -309,6 +324,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     items,
     routeId,
   } = req.body || {};
+  const note = noteFields(req.body);
 
   if (category !== "line" && category !== "local") {
     return res.status(400).json({ error: "Choose Local or Line for this LR" });
@@ -359,8 +375,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         `INSERT INTO lrs
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
-           freight_terms, amount, status, remarks, created_by, route_id, driver_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")}, driver_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
            -- driver = the truck's current driver (Payments), kept even if the truck changes hands
            (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1))`
       )
@@ -388,6 +404,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         remarks || null,
         req.user?.id || null,
         routeId || null,
+        ...NOTE_COLS.map((c) => note[c] ?? null),
         vehicleId || null
       );
 
@@ -497,6 +514,7 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
     amount,
     remarks,
   } = req.body || {};
+  const note = noteFields(req.body);
 
   await db
     .prepare(
@@ -516,6 +534,7 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
         freight_terms = COALESCE(?, freight_terms),
         amount = COALESCE(?::double precision, amount),
         remarks = COALESCE(?, remarks),
+        ${NOTE_COLS.map((c) => `${c} = COALESCE(?, ${c})`).join(", ")},
         updated_at = ${NOW}
        WHERE id = ?`
     )
@@ -535,6 +554,7 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
       freightTerms ?? null,
       amount ?? null,
       remarks ?? null,
+      ...NOTE_COLS.map((c) => note[c] ?? null),
       id
     );
 

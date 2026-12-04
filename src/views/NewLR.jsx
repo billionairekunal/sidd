@@ -21,6 +21,12 @@ const SCANNABLE = {
   fromLocation: "From",
   toLocation: "To",
   ewayBillNo: "E-way bill no.",
+  refNo: "Ref no.",
+  invoiceDate: "Invoice date",
+  sealNo: "Seal no.",
+  packing: "Packing",
+  consignorGstin: "Consignor GST",
+  consigneeGstin: "Consignee GST",
   freightTerms: "Freight terms",
   remarks: "Remarks",
 };
@@ -80,6 +86,12 @@ export default function NewLR() {
     invoiceTax: "",
     invoiceTotal: "", // "" = automatic (value + taxes)
     ewayBillNo: "",
+    refNo: "",
+    invoiceDate: "",
+    sealNo: "",
+    packing: "",
+    consignorGstin: "",
+    consigneeGstin: "",
     freightTerms: "To Pay",
     remarks: "",
     status: "Draft",
@@ -199,6 +211,7 @@ export default function NewLR() {
       : null;
     if (client) {
       patch.consignorName = client.name;
+      if (!fields.consignorGstin && client.gstin) patch.consignorGstin = client.gstin;
       if (!fields.consignorAddress && client.address) {
         patch.consignorAddress = client.address;
         filled.add("consignorAddress");
@@ -248,7 +261,7 @@ export default function NewLR() {
   }
 
   function applyClient(client) {
-    setForm((f) => ({ ...f, consignorName: client.name, consignorAddress: client.address || "" }));
+    setForm((f) => ({ ...f, consignorName: client.name, consignorAddress: client.address || "", consignorGstin: client.gstin || f.consignorGstin }));
     clearAi("consignorName");
     clearAi("consignorAddress");
   }
@@ -367,6 +380,15 @@ export default function NewLR() {
                   onChange={(e) => updateField("consignorAddress", e.target.value)}
                 />
               </Field>
+              <Field label="Consignor GST No." ai={aiFilled.has("consignorGstin")}>
+                <input
+                  className="input uppercase"
+                  value={form.consignorGstin}
+                  onChange={(e) => updateField("consignorGstin", e.target.value)}
+                  maxLength={15}
+                  placeholder="15-digit GSTIN"
+                />
+              </Field>
             </div>
             <div className="space-y-md">
               <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
@@ -382,6 +404,15 @@ export default function NewLR() {
                   className="input"
                   value={form.consigneeAddress}
                   onChange={(e) => updateField("consigneeAddress", e.target.value)}
+                />
+              </Field>
+              <Field label="Consignee GST No." ai={aiFilled.has("consigneeGstin")}>
+                <input
+                  className="input uppercase"
+                  value={form.consigneeGstin}
+                  onChange={(e) => updateField("consigneeGstin", e.target.value)}
+                  maxLength={15}
+                  placeholder="15-digit GSTIN"
                 />
               </Field>
             </div>
@@ -583,6 +614,18 @@ export default function NewLR() {
                 value={form.ewayBillNo}
                 onChange={(e) => updateField("ewayBillNo", e.target.value)}
               />
+            </Field>
+            <Field label="Invoice Date" ai={aiFilled.has("invoiceDate")}>
+              <input type="date" className="input" value={form.invoiceDate} onChange={(e) => updateField("invoiceDate", e.target.value)} />
+            </Field>
+            <Field label="Ref No." ai={aiFilled.has("refNo")}>
+              <input className="input" value={form.refNo} onChange={(e) => updateField("refNo", e.target.value)} placeholder="PO / order no." />
+            </Field>
+            <Field label="Vehicle Seal No." ai={aiFilled.has("sealNo")}>
+              <input className="input" value={form.sealNo} onChange={(e) => updateField("sealNo", e.target.value)} />
+            </Field>
+            <Field label="Method of Packing" ai={aiFilled.has("packing")}>
+              <input className="input" value={form.packing} onChange={(e) => updateField("packing", e.target.value)} placeholder="Loose / pallets / crates" />
             </Field>
             {showFreightTerms && (
             <Field label="Freight Terms" ai={aiFilled.has("freightTerms")}>

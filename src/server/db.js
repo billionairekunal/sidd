@@ -313,6 +313,14 @@ ALTER TABLE lrs ADD COLUMN IF NOT EXISTS driver_id integer REFERENCES payees(id)
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS invoice_value double precision;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS invoice_tax double precision;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS invoice_total double precision;
+-- Extra boxes of the printed Consignment Note (Kalyani style).
+ALTER TABLE lrs
+  ADD COLUMN IF NOT EXISTS ref_no text,
+  ADD COLUMN IF NOT EXISTS invoice_date text,
+  ADD COLUMN IF NOT EXISTS seal_no text,
+  ADD COLUMN IF NOT EXISTS packing text,
+  ADD COLUMN IF NOT EXISTS consignor_gstin text,
+  ADD COLUMN IF NOT EXISTS consignee_gstin text;
 -- One goods line per material; each material has its own tax invoice (no. + transactional value).
 ALTER TABLE lr_items ADD COLUMN IF NOT EXISTS invoice_no text;
 ALTER TABLE lr_items ADD COLUMN IF NOT EXISTS invoice_value text;

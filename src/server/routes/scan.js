@@ -34,6 +34,10 @@ Rules:
   invoiceValue = the transactional / taxable value of that line in rupees, BEFORE GST.
 - taxAmount: on a tax invoice, the total GST of the whole document (CGST + SGST, or IGST), digits only.
 - totalValue: on a tax invoice, the grand total / invoice value after tax, digits only.
+- refNo: the customer's reference / PO / order no. ("Ref No."), if written.
+- invoiceDate: the tax invoice date as YYYY-MM-DD.
+- sealNo: the vehicle seal number. packing: the method of packing (e.g. loose, pallets, crates).
+- consignorGstin / consigneeGstin: the 15-character GST numbers of the two parties.
 - legible: false only if the photo is too blurry/dark/cropped to read the main fields.
 - unclearFields: names of fields you saw but could not read with confidence.`;
 
@@ -52,6 +56,12 @@ const RESPONSE_SCHEMA = {
     vehicleNo: S,
     invoiceNo: S,
     ewayBillNo: S,
+    refNo: S,
+    invoiceDate: S,
+    sealNo: S,
+    packing: S,
+    consignorGstin: S,
+    consigneeGstin: S,
     freightTerms: S,
     remarks: S,
     taxAmount: S,
@@ -110,6 +120,12 @@ function clean(raw) {
       vehicleNo: str(raw.vehicleNo).toUpperCase(),
       invoiceNo: str(raw.invoiceNo),
       ewayBillNo: str(raw.ewayBillNo).replace(/\s/g, ""),
+      refNo: str(raw.refNo),
+      invoiceDate: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.invoiceDate)) ? str(raw.invoiceDate) : "",
+      sealNo: str(raw.sealNo),
+      packing: str(raw.packing),
+      consignorGstin: str(raw.consignorGstin).replace(/\s/g, "").toUpperCase(),
+      consigneeGstin: str(raw.consigneeGstin).replace(/\s/g, "").toUpperCase(),
       freightTerms: terms,
       remarks: str(raw.remarks),
       taxAmount: num(raw.taxAmount),

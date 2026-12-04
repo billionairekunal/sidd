@@ -38,30 +38,33 @@ const page = (fixed, last) =>
 
 // ---------- Print design choice (remembered on this device) ----------
 
-export function useDesign() {
+const DESIGNS = [
+  ["creative", "Creative"],
+  ["classic", "Classic"],
+];
+
+// key / options: the LR print has its own extra design (Consignment Note).
+export function useDesign(key = "print-design", options = DESIGNS) {
   const [design, setDesign] = useState("creative");
   useEffect(() => {
     try {
-      const v = localStorage.getItem("print-design");
-      if (v === "creative" || v === "classic") setDesign(v);
+      const v = localStorage.getItem(key);
+      if (options.some(([o]) => o === v)) setDesign(v);
     } catch {}
   }, []);
   const choose = (v) => {
     setDesign(v);
     try {
-      localStorage.setItem("print-design", v);
+      localStorage.setItem(key, v);
     } catch {}
   };
   return [design, choose];
 }
 
-export function DesignSwitch({ value, onChange }) {
+export function DesignSwitch({ value, onChange, options = DESIGNS }) {
   return (
     <div className="inline-flex rounded-[6px] border border-[#cbd5e1] bg-white p-0.5" role="group" aria-label="Print design">
-      {[
-        ["creative", "Creative"],
-        ["classic", "Classic"],
-      ].map(([v, label]) => (
+      {options.map(([v, label]) => (
         <button
           key={v}
           onClick={() => onChange(v)}
