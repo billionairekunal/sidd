@@ -598,26 +598,28 @@ function TruckPicker({ vehicles, value, onPick }) {
 
       {open && (
         <div className="mt-2 rounded-2xl bg-white border border-hairline shadow-xl overflow-hidden anim-in">
-          <div className="grid grid-cols-4 gap-1 p-1.5 bg-surface-container-low border-b border-hairline">
-            {TRUCK_GROUPS.map((g) => {
-              const on = g.key === group;
-              const n = count(g.key);
-              return (
-                <button
-                  key={g.key}
-                  onClick={() => setGroup(g.key)}
-                  className={`relative rounded-xl px-1 py-1.5 text-center border transition active:scale-95 ${on ? "shadow-sm" : "border-transparent"} ${!n ? "opacity-45" : ""}`}
-                  style={on ? { background: g.bg, borderColor: g.tint } : undefined}
-                >
-                  <span className="block text-[9px] font-bold uppercase tracking-[0.06em] leading-tight" style={{ color: on ? g.tint : "#8a99a6" }}>
-                    {g.top}
-                  </span>
-                  <span className="block text-[13px] font-bold leading-tight" style={{ color: on ? g.tint : "#1f2b37" }}>
-                    {g.label} <span className="text-[10.5px] font-semibold opacity-70">{n}</span>
-                  </span>
-                </button>
-              );
-            })}
+          {/* Two small groups: [Local | Line] "Our" and [Local | Line] "Transporter". */}
+          <div className="grid grid-cols-2 gap-2 px-2 pt-2 pb-1.5 bg-surface-container-low border-b border-hairline">
+            {[TRUCK_GROUPS.slice(0, 2), TRUCK_GROUPS.slice(2)].map((pair) => (
+              <div key={pair[0].key}>
+                <div className="flex gap-1 p-1 rounded-xl bg-white border border-hairline">
+                  {pair.map((g) => {
+                    const on = g.key === group;
+                    return (
+                      <button
+                        key={g.key}
+                        onClick={() => setGroup(g.key)}
+                        className={`flex-1 h-8 rounded-lg text-[13px] font-bold transition active:scale-95 ${on ? "text-white shadow-sm" : "text-ink-secondary"} ${!count(g.key) ? "opacity-40" : ""}`}
+                        style={on ? { background: g.tint } : undefined}
+                      >
+                        {g.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-center text-[10px] font-semibold text-ink-mute mt-1">{pair[0].top === "Ours" ? "Our" : "Transporter"}</p>
+              </div>
+            ))}
           </div>
           <label className="flex items-center gap-2 h-11 px-3.5 border-b border-hairline">
             <Search className="w-4 h-4" style={{ color: G.tint }} />
