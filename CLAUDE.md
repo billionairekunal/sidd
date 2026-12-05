@@ -48,7 +48,8 @@ LR status machine lives in `TRANSITIONS` in `src/server/routes/lrs.js`. An LR cr
 vehicle** starts **In Transit**; without one it is **Draft** until Office marks it In Transit.
 
 ## Database notes
-- `DATABASE_URL` must be the Supabase **session pooler, port 5432**. The transaction pooler (6543)
+- `DATABASE_URL` must be the Supabase **session pooler, port 5432** (only 15 clients in all: Vercel keeps 3 per
+  instance and drops idle ones after 20 s; a full pool is retried for ~6 s in db.js). The transaction pooler (6543)
   stalled concurrent queries — don't switch back.
 - **Speed** (DB is in Seoul, ~0.15 s per round trip from India): Vercel runs in `icn1` (Seoul,
   `vercel.json`) next to the DB. Keep round trips few: one query per screen where possible (`LR_FULL`

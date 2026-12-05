@@ -20,8 +20,10 @@ export function getSql() {
     prepare: false, // also safe if DATABASE_URL ever points at the transaction pooler
     onnotice: () => {}, // silence "already exists, skipping" from CREATE IF NOT EXISTS
     // Serverless (Vercel) runs many small instances: keep each one's share of the pool small.
-    max: process.env.VERCEL ? 4 : 5, // a page's queries run side by side instead of queueing
-    idle_timeout: 300, // keep connections open: opening one to the far-away database takes ~0.8 s
+    // Supabase's session pooler allows only 15 clients in all. Vercel runs several instances at once,
+    // so each keeps few connections and lets idle ones go quickly; a full pool = "Something went wrong".
+    max: process.env.VERCEL ? 3 : 5, // a page's queries run side by side instead of queueing
+    idle_timeout: process.env.VERCEL ? 20 : 300, // locally keep them: opening one takes ~0.8 s
     // COUNT(*) etc. come back as bigint; the app expects plain numbers.
     types: { bigint: { to: 20, from: [20], parse: (v) => Number(v), serialize: (v) => String(v) } },
   }));
@@ -44,22 +46,38 @@ const ensureReady = () =>
     throw err;
   }));
 
+// Pool full (other instances still hold their connections): the query never ran, so wait and try again.
+const isPoolFull = (e) => /max clients reached|EMAXCONN/i.test(`${e?.message} ${e?.code}`);
+async function retryBusy(fn) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!isPoolFull(e) || i >= 6) throw e;
+      await new Promise((r) => setTimeout(r, 400 * i)); // up to ~6 s in all
+    }
+  }
+}
+
 function prepare(text) {
   const query = toPg(text);
-  const exec = async (params) => {
-    await ensureReady();
-    return conn().unsafe(query, params);
-  };
+  const exec = (params) =>
+    retryBusy(async () => {
+      await ensureReady();
+      return conn().unsafe(query, params);
+    });
   return {
     get: async (...params) => (await exec(params))[0],
     all: async (...params) => [...(await exec(params))],
     run: async (...params) => {
       // Mirror SQLite's { changes, lastInsertRowid } for INSERTs.
       const isInsert = /^\s*insert/i.test(query) && !/returning/i.test(query);
-      const rows = isInsert ? await (async () => {
-        await ensureReady();
-        return conn().unsafe(`${query} RETURNING id`, params);
-      })() : await exec(params);
+      const rows = isInsert
+        ? await retryBusy(async () => {
+            await ensureReady();
+            return conn().unsafe(`${query} RETURNING id`, params);
+          })
+        : await exec(params);
       return { changes: rows.count, lastInsertRowid: rows[0]?.id };
     },
   };
@@ -68,8 +86,8 @@ function prepare(text) {
 export const db = { prepare };
 
 export async function withTransaction(fn) {
-  await ensureReady();
-  return getSql().begin((tx) => txStore.run(tx, fn));
+  await retryBusy(ensureReady);
+  return retryBusy(() => getSql().begin((tx) => txStore.run(tx, fn)));
 }
 
 // Timestamps stay TEXT 'YYYY-MM-DD HH:MM:SS' in UTC — the format the screens already expect.
