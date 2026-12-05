@@ -3,7 +3,7 @@ import LRInvoice from "@/views/LRInvoice";
 
 export default function Page() {
   return (
-    <Guard roles={["owner", "dispatcher", "creator"]} bare>
+    <Guard roles={["owner", "dispatcher", "creator", "transporter"]} bare>
       <LRInvoice />
     </Guard>
   );

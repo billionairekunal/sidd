@@ -1,0 +1,259 @@
+import bcrypt from "bcryptjs";
+import { db, withTransaction } from "../db.js";
+import { route } from "../auth.js";
+import { tripMoney, sumWeightKg } from "../../lib/transporters.js";
+
+// Transporters = other companies whose trucks we hire (see src/lib/transporters.js for the money).
+// Office manages them; LR Creator and the transporter's own login only read what New LR needs.
+const office = { roles: ["owner", "dispatcher"] };
+export const isOffice = (user) => user?.role === "owner" || user?.role === "dispatcher";
+
+const LIST_SQL = `
+  SELECT t.*,
+         (SELECT u.employee_id FROM users u WHERE u.transporter_id = t.id ORDER BY u.id LIMIT 1) AS login_id,
+         COALESCE((SELECT json_agg(json_build_object('id', v.id, 'vehicle_no', v.vehicle_no, 'vehicle_type', v.vehicle_type)
+                     ORDER BY v.vehicle_no) FROM vehicles v WHERE v.transporter_id = t.id AND v.status <> 'Sold'), '[]') AS vehicles,
+         COALESCE((SELECT json_agg(r ORDER BY r.id) FROM transporter_rates r WHERE r.transporter_id = t.id), '[]') AS rates
+    FROM transporters t`;
+
+const one = (id) => db.prepare(`${LIST_SQL} WHERE t.id = ?`).get(id);
+
+// What each role may see of the rates: Office all, a transporter its own pay rate, LR Creator no money.
+function forRole(t, user) {
+  if (isOffice(user)) return t;
+  const { login_id, ...rest } = t;
+  return {
+    ...rest,
+    rates: t.rates.map(({ client_rate, pay_rate, ...r }) => (user?.role === "transporter" ? { ...r, pay_rate } : r)),
+  };
+}
+
+export const list = route({ roles: ["owner", "dispatcher", "creator", "transporter"] }, async (req, res) => {
+  const mine = req.user.role === "transporter";
+  const rows = mine
+    ? await db.prepare(`${LIST_SQL} WHERE t.id = ?`).all(req.user.transporterId ?? -1)
+    : await db.prepare(`${LIST_SQL} ${isOffice(req.user) ? "" : "WHERE t.active"} ORDER BY t.active DESC, t.name`).all();
+  res.json(rows.map((t) => forRole(t, req.user)));
+});
+
+const text = (v, max = 80) => String(v ?? "").trim().slice(0, max) || null;
+
+function cleanTransporter(b = {}) {
+  const out = { name: text(b.name), owner_name: text(b.owner_name), phone: text(b.phone, 20) };
+  if (!out.name) return [null, "Company name is required"];
+  const gst = Number(b.gst_pct ?? 0);
+  if (!Number.isFinite(gst) || gst < 0 || gst > 28) return [null, "GST % must be between 0 and 28"];
+  out.gst_pct = gst;
+  if (b.code != null && b.code !== "") {
+    out.code = String(b.code).trim().toUpperCase();
+    if (!/^[A-Z0-9]{2,6}$/.test(out.code)) return [null, "LR prefix: 2–6 letters or numbers"];
+  }
+  if ("active" in b) out.active = !!b.active;
+  return [out, null];
+}
+
+// LR number prefix from the name: "Ganesh Transport" → GAN (GAN2, GAN3 … if taken).
+async function freeCode(name) {
+  const base = (name.replace(/[^A-Za-z]/g, "").slice(0, 3) || "TR").toUpperCase();
+  const taken = new Set((await db.prepare("SELECT code FROM transporters WHERE code LIKE ?").all(`${base}%`)).map((r) => r.code));
+  for (let i = 1; ; i++) if (!taken.has(i === 1 ? base : `${base}${i}`)) return i === 1 ? base : `${base}${i}`;
+}
+
+const duplicate = (err) => err?.code === "23505";
+
+export const create = route(office, async (req, res) => {
+  const [v, error] = cleanTransporter(req.body);
+  if (error) return res.status(400).json({ error });
+  v.code ??= await freeCode(v.name);
+  try {
+    const r = await db
+      .prepare("INSERT INTO transporters (name, owner_name, phone, gst_pct, code) VALUES (?, ?, ?, ?, ?)")
+      .run(v.name, v.owner_name, v.phone, v.gst_pct, v.code);
+    res.status(201).json(await one(r.lastInsertRowid));
+  } catch (err) {
+    if (duplicate(err)) return res.status(409).json({ error: "That company name or LR prefix is already used" });
+    throw err;
+  }
+});
+
+export const update = route(office, async (req, res) => {
+  const [v, error] = cleanTransporter(req.body);
+  if (error) return res.status(400).json({ error });
+  const cols = Object.keys(v);
+  try {
+    const r = await db
+      .prepare(`UPDATE transporters SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)
+      .run(...cols.map((c) => v[c]), req.params.id);
+    if (!r.changes) return res.status(404).json({ error: "Transporter not found" });
+    res.json(await one(req.params.id));
+  } catch (err) {
+    if (duplicate(err)) return res.status(409).json({ error: "That company name or LR prefix is already used" });
+    throw err;
+  }
+});
+
+// ---------- Trucks ----------
+
+// "mh 14 ab 1234" → "MH-14-AB-1234" (the fleet's style); anything else is kept as typed.
+export const plateNo = (s) => {
+  const v = String(s ?? "").trim().toUpperCase();
+  const m = v.match(/^([A-Z]{2})[\s-]*(\d{1,2})[\s-]*([A-Z]{0,3})[\s-]*(\d{1,4})$/);
+  return m ? [m[1], m[2].padStart(2, "0"), m[3], m[4].padStart(4, "0")].filter(Boolean).join("-") : v.replace(/\s+/g, " ");
+};
+
+export const addVehicle = route(office, async (req, res) => {
+  const no = plateNo(req.body?.vehicle_no);
+  if (!no) return res.status(400).json({ error: "Vehicle number is required" });
+  const t = await db.prepare("SELECT id, owner_name FROM transporters WHERE id = ?").get(req.params.id);
+  if (!t) return res.status(404).json({ error: "Transporter not found" });
+  // One of our own trucks that we sold (and now hire back): the same row moves to the transporter,
+  // so its old expenses stay with it.
+  const sold = await db
+    .prepare("SELECT id FROM vehicles WHERE regexp_replace(vehicle_no, '[^A-Z0-9]', '', 'g') = ? AND status = 'Sold' AND transporter_id IS NULL")
+    .get(no.replace(/[^A-Z0-9]/g, ""));
+  if (sold) {
+    await db
+      .prepare("UPDATE vehicles SET category = 'transporter', status = 'Available', transporter_id = ?, owner_name = ?, vehicle_type = COALESCE(?, vehicle_type) WHERE id = ?")
+      .run(t.id, t.owner_name, text(req.body?.vehicle_type, 40), sold.id);
+    return res.status(201).json(await one(t.id));
+  }
+  try {
+    await db
+      .prepare(
+        "INSERT INTO vehicles (vehicle_no, vehicle_type, owner_name, category, status, transporter_id) VALUES (?, ?, ?, 'transporter', 'Available', ?)"
+      )
+      .run(no, text(req.body?.vehicle_type, 40), t.owner_name, t.id);
+  } catch (err) {
+    if (duplicate(err)) return res.status(409).json({ error: `${no} is already in the system (our fleet or another transporter)` });
+    throw err;
+  }
+  res.status(201).json(await one(t.id));
+});
+
+export const removeVehicle = route(office, async (req, res) => {
+  const { id, vid } = req.params;
+  const v = await db.prepare("SELECT id FROM vehicles WHERE id = ? AND transporter_id = ?").get(vid, id);
+  if (!v) return res.status(404).json({ error: "Truck not found" });
+  const used = await db.prepare("SELECT 1 AS x FROM lrs WHERE vehicle_id = ? LIMIT 1").get(vid);
+  // Trucks with LRs stay in the database (old LRs show their number) but leave the lists.
+  if (used) await db.prepare("UPDATE vehicles SET status = 'Sold' WHERE id = ?").run(vid);
+  else await db.prepare("DELETE FROM vehicles WHERE id = ?").run(vid);
+  res.json(await one(id));
+});
+
+// ---------- Trips and rates ----------
+
+function cleanRate(b = {}) {
+  const out = { place: text(b.place), from_location: text(b.from_location), to_location: text(b.to_location) };
+  if (!out.place || !out.from_location || !out.to_location) return [null, "Trip name, From and To are required"];
+  out.unit = b.unit === "ton" ? "ton" : "trip";
+  for (const k of ["client_rate", "pay_rate"]) {
+    const n = Number(String(b[k] ?? "").replace(/,/g, ""));
+    if (!Number.isFinite(n) || n < 0) return [null, "Rates must be numbers"];
+    out[k] = n;
+  }
+  return [out, null];
+}
+
+export const addRate = route(office, async (req, res) => {
+  const [v, error] = cleanRate(req.body);
+  if (error) return res.status(400).json({ error });
+  const t = await db.prepare("SELECT id FROM transporters WHERE id = ?").get(req.params.id);
+  if (!t) return res.status(404).json({ error: "Transporter not found" });
+  const cols = Object.keys(v);
+  await db
+    .prepare(`INSERT INTO transporter_rates (transporter_id, ${cols.join(", ")}) VALUES (?, ${cols.map(() => "?").join(", ")})`)
+    .run(t.id, ...cols.map((c) => v[c]));
+  res.status(201).json(await one(t.id));
+});
+
+export const updateRate = route(office, async (req, res) => {
+  const [v, error] = cleanRate(req.body);
+  if (error) return res.status(400).json({ error });
+  const cols = Object.keys(v);
+  const r = await db
+    .prepare(`UPDATE transporter_rates SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ? AND transporter_id = ?`)
+    .run(...cols.map((c) => v[c]), req.params.rid, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: "Trip not found" });
+  res.json(await one(req.params.id));
+});
+
+// LRs keep their own copy of the rates, so deleting a trip never changes past money.
+export const removeRate = route(office, async (req, res) => {
+  await db.prepare("DELETE FROM transporter_rates WHERE id = ? AND transporter_id = ?").run(req.params.rid, req.params.id);
+  res.json(await one(req.params.id));
+});
+
+// ---------- Login ----------
+// Creates the transporter's login, or changes its ID / password. It can only make their LRs.
+
+export const setLogin = route(office, async (req, res) => {
+  const loginId = String(req.body?.loginId ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  if (!/^[a-z0-9._-]{3,30}$/.test(loginId)) return res.status(400).json({ error: "Login ID: 3–30 letters or numbers, no spaces" });
+  const t = await db.prepare("SELECT id, name FROM transporters WHERE id = ?").get(req.params.id);
+  if (!t) return res.status(404).json({ error: "Transporter not found" });
+  const u = await db.prepare("SELECT id FROM users WHERE transporter_id = ? ORDER BY id LIMIT 1").get(t.id);
+  if ((!u || password) && password.length < 6) return res.status(400).json({ error: "Password: at least 6 characters" });
+  const taken = await db
+    .prepare("SELECT id FROM users WHERE lower(employee_id) = ? AND id IS DISTINCT FROM ?")
+    .get(loginId, u?.id ?? null);
+  if (taken) return res.status(409).json({ error: `Login ID "${loginId}" is already used` });
+
+  await withTransaction(async () => {
+    if (u) {
+      await db.prepare("UPDATE users SET employee_id = ?, name = ? WHERE id = ?").run(loginId, t.name, u.id);
+      if (password) await db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(bcrypt.hashSync(password, 10), u.id);
+    } else {
+      await db
+        .prepare("INSERT INTO users (employee_id, name, role, password_hash, transporter_id) VALUES (?, ?, 'transporter', ?, ?)")
+        .run(loginId, t.name, bcrypt.hashSync(password, 10), t.id);
+    }
+  });
+  res.json(await one(t.id));
+});
+
+// ---------- Month summary (Office): trips, tons, what we get, what we pay, profit ----------
+
+export const summary = route(office, async (req, res) => {
+  const month = /^\d{4}-\d{2}$/.test(req.query.month || "") ? req.query.month : new Date().toISOString().slice(0, 7);
+  const [rows, transporters] = await Promise.all([
+    db
+      .prepare(
+        `SELECT l.id, l.lr_no, l.lr_date, l.status, l.transporter_id, l.from_location, l.to_location, l.consignor_name,
+                l.t_place, l.t_unit, l.t_client_rate, l.t_pay_rate, l.t_gst_pct, v.vehicle_no,
+                COALESCE((SELECT json_agg(json_build_object('weight_kg', i.weight_kg)) FROM lr_items i WHERE i.lr_id = l.id), '[]') AS items
+           FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
+          WHERE l.category = 'transporter' AND l.status <> 'Cancelled' AND l.lr_date LIKE ?
+          ORDER BY l.lr_date, l.id`
+      )
+      .all(`${month}-%`),
+    db.prepare("SELECT id, name, owner_name, gst_pct FROM transporters ORDER BY name").all(),
+  ]);
+
+  const zero = () => ({ trips: 0, tons: 0, get: 0, pay: 0, gst: 0, payTotal: 0, profit: 0 });
+  const add = (a, m, tons) => {
+    a.trips += 1;
+    a.tons += tons;
+    for (const k of ["get", "pay", "gst", "payTotal", "profit"]) a[k] += m[k];
+  };
+  const by = new Map(transporters.map((t) => [t.id, { ...t, ...zero(), lrs: [] }]));
+  const total = zero();
+  for (const l of rows) {
+    const weightKg = sumWeightKg(l.items);
+    const m = tripMoney({ unit: l.t_unit, clientRate: l.t_client_rate, payRate: l.t_pay_rate, gstPct: l.t_gst_pct, weightKg });
+    const tons = weightKg / 1000;
+    const t = by.get(l.transporter_id);
+    const { items, ...lr } = l;
+    if (t) {
+      add(t, m, tons);
+      t.lrs.push({ ...lr, tons, ...m });
+    }
+    add(total, m, tons);
+  }
+  const round = (o) => {
+    for (const k of ["tons", "get", "pay", "gst", "payTotal", "profit"]) o[k] = Math.round(o[k] * 1000) / 1000;
+    return o;
+  };
+  res.json({ month, total: round(total), transporters: [...by.values()].map(round) });
+});

@@ -3,7 +3,7 @@ import LRDetail from "@/views/LRDetail";
 
 export default function Page() {
   return (
-    <Guard roles={["owner", "dispatcher", "creator"]}>
+    <Guard roles={["owner", "dispatcher", "creator", "transporter"]}>
       <LRDetail />
     </Guard>
   );

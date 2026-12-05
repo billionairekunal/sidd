@@ -1,6 +1,8 @@
 import { db, withTransaction, NOW, TODAY_IST, istDate } from "../db.js";
 import { requireRole, route } from "../auth.js";
 import { clientForConsignor } from "./billing.js";
+import { isOffice } from "./transporters.js";
+import { sumWeightKg } from "../../lib/transporters.js";
 
 const STATUSES = ["Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 
@@ -39,8 +41,20 @@ const LR_FULL = `
          COALESCE((SELECT json_agg(s ORDER BY s.changed_at, s.id) FROM lr_status_log s WHERE s.lr_id = l.id), '[]') AS "statusLog",
          (SELECT row_to_json(v) FROM vehicles v WHERE v.id = l.vehicle_id) AS vehicle,
          (SELECT json_build_object('id', r.id, 'from_location', r.from_location, 'to_location', r.to_location, 'axle', r.axle)
-            FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute"
+            FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute",
+         (SELECT json_build_object('id', t.id, 'name', t.name, 'owner_name', t.owner_name)
+            FROM transporters t WHERE t.id = l.transporter_id) AS transporter
     FROM lrs l`;
+
+// Transporter LRs carry their trip rates. Only Office sees what the client pays us; a transporter
+// sees its own pay rate; LR Creator and Receiver see no rates.
+function forUser(lr, user) {
+  if (!lr || isOffice(user)) return lr;
+  const { t_client_rate, t_pay_rate, ...rest } = lr;
+  return user?.role === "transporter" ? { ...rest, t_pay_rate } : rest;
+}
+// A transporter login works only with its own LRs.
+const mineOnly = (user) => (user?.role === "transporter" ? user.transporterId ?? -1 : null);
 
 // Consignment Note boxes: body key (camelCase) → column. Blank = null; GSTINs uppercased.
 const NOTE_COLS = ["ref_no", "invoice_date", "seal_no", "packing", "consignor_gstin", "consignee_gstin"];
@@ -84,16 +98,33 @@ async function nextLrNumber() {
   return String(r?.n ? Number(r.n) + 1 : FIRST_LR_NO);
 }
 
+// Transporter LRs: their own series (NEH-1, NEH-2, …) so our printed LR books stay in order.
+async function nextTransporterLrNumber(code) {
+  await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
+  const r = await db
+    .prepare(
+      `SELECT MAX(CASE WHEN lr_no ~ '^[A-Z0-9]+-[0-9]+$' THEN split_part(lr_no, '-', 2)::int END) AS n
+         FROM lrs WHERE split_part(lr_no, '-', 1) = ?`
+    )
+    .get(code);
+  return `${code}-${(r?.n || 0) + 1}`;
+}
+
 export const list = route(async (req, res) => {
-  const { status, category, dateFrom, dateTo, search, page = "1", pageSize = "10" } = req.query;
+  const { status, category, dateFrom, dateTo, search, transporterId, page = "1", pageSize = "10" } = req.query;
 
   const clauses = [];
   const params = [];
+  const mine = mineOnly(req.user);
+  if (mine != null || transporterId) {
+    clauses.push("transporter_id = ?");
+    params.push(mine ?? Number(transporterId));
+  }
   if (status && status !== "All") {
     clauses.push("status = ?");
     params.push(status);
   }
-  if (category === "line" || category === "local") {
+  if (category === "line" || category === "local" || category === "transporter") {
     clauses.push("category = ?");
     params.push(category);
   }
@@ -121,7 +152,7 @@ export const list = route(async (req, res) => {
   ]);
 
   res.json({
-    data: rows,
+    data: rows.map((r) => forUser(r, req.user)),
     total,
     page: Number(page),
     pageSize: limit,
@@ -286,13 +317,14 @@ export const updateItems = route(requireRole(["receiver"]), async (req, res) => 
     }
   });
 
-  res.json(await getFull(id));
+  res.json(forUser(await getFull(id), req.user));
 });
 
 export const get = route(async (req, res) => {
   const row = await getFull(req.params.id);
-  if (!row) return res.status(404).json({ error: "LR not found" });
-  res.json(row);
+  const mine = mineOnly(req.user);
+  if (!row || (mine != null && row.transporter_id !== mine)) return res.status(404).json({ error: "LR not found" });
+  res.json(forUser(row, req.user));
 });
 
 // Rupee field from the form: blank → null, otherwise a number (commas allowed).
@@ -302,9 +334,10 @@ const money = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
-export const create = route(requireRole(["owner", "dispatcher", "creator"]), async (req, res) => {
+export const create = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
+  const isTransporter = req.user?.role === "transporter";
   const {
-    category,
+    transporterRateId,
     lrDate,
     consignorName,
     consignorAddress,
@@ -322,12 +355,38 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     amount,
     remarks,
     items,
-    routeId,
   } = req.body || {};
+  // A transporter login only makes transporter LRs, and doesn't use our client rate card.
+  const category = isTransporter ? "transporter" : req.body?.category;
+  const routeId = isTransporter ? null : req.body?.routeId;
   const note = noteFields(req.body);
 
-  if (category !== "line" && category !== "local") {
-    return res.status(400).json({ error: "Choose Local or Line for this LR" });
+  if (!["line", "local", "transporter"].includes(category)) {
+    return res.status(400).json({ error: "Choose Local, Line or Transporter for this LR" });
+  }
+  // Transporter LR: their truck + one of their trips; the trip's rates are copied onto the LR.
+  let trip = null;
+  if (category === "transporter") {
+    if (!vehicleId) return res.status(400).json({ error: "Pick the transporter's truck" });
+    const v = await db
+      .prepare(
+        `SELECT v.vehicle_no, v.status, t.id AS transporter_id, t.code, t.gst_pct, t.active
+           FROM vehicles v JOIN transporters t ON t.id = v.transporter_id WHERE v.id = ?`
+      )
+      .get(vehicleId);
+    if (!v || (isTransporter && v.transporter_id !== req.user.transporterId)) {
+      return res.status(400).json({ error: "That truck isn't one of this transporter's trucks" });
+    }
+    if (!v.active) return res.status(400).json({ error: "This transporter is switched off in Transporters" });
+    const r = await db
+      .prepare("SELECT * FROM transporter_rates WHERE id = ? AND transporter_id = ?")
+      .get(Number(transporterRateId) || -1, v.transporter_id);
+    if (!r) return res.status(400).json({ error: "Pick the trip for this truck" });
+    const lines = Array.isArray(items) ? items : [];
+    if (r.unit === "ton" && !(sumWeightKg(lines) > 0)) {
+      return res.status(400).json({ error: `${r.place} is paid per ton — fill the Weight (Kg) in the goods lines` });
+    }
+    trip = { transporterId: v.transporter_id, code: v.code, rate: r, gstPct: v.gst_pct };
   }
   if (routeId) {
     // The rate-card route must belong to this consignor's client (Billing bills it at that route).
@@ -369,14 +428,16 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
   const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
 
   const lrId = await withTransaction(async () => {
-    const lrNo = await nextLrNumber();
+    const lrNo = trip ? await nextTransporterLrNumber(trip.code) : await nextLrNumber();
     const result = await db
       .prepare(
         `INSERT INTO lrs
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
-           freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")}, driver_id)
+           freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, driver_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
+           ?, ?, ?, ?, ?, ?, ?,
            -- driver = the truck's current driver (Payments), kept even if the truck changes hands
            (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1))`
       )
@@ -398,13 +459,20 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
         money(invoiceTotal) ?? (lrInvoiceValue != null || money(invoiceTax) != null ? (lrInvoiceValue || 0) + (money(invoiceTax) || 0) : null),
         ewayBillNo || null,
         // LR Creator doesn't set freight terms — always the default.
-        (req.user?.role !== "creator" && freightTerms) || "To Pay",
+        (isOffice(req.user) && freightTerms) || "To Pay",
         amount || 0,
         lrStatus,
         remarks || null,
         req.user?.id || null,
         routeId || null,
         ...NOTE_COLS.map((c) => note[c] ?? null),
+        trip?.transporterId ?? null,
+        trip?.rate.id ?? null,
+        trip?.rate.place ?? null,
+        trip?.rate.unit ?? null,
+        trip?.rate.client_rate ?? null,
+        trip?.rate.pay_rate ?? null,
+        trip?.gstPct ?? null,
         vehicleId || null
       );
 
@@ -438,7 +506,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator"]), asy
     return lrId;
   });
 
-  res.status(201).json(await getFull(lrId));
+  res.status(201).json(forUser(await getFull(lrId), req.user));
 });
 
 export const setStatus = route(async (req, res) => {
@@ -489,7 +557,7 @@ export const setStatus = route(async (req, res) => {
     }
   });
 
-  res.json(await getFull(id));
+  res.json(forUser(await getFull(id), req.user));
 });
 
 export const update = route(requireRole(["owner", "dispatcher"]), async (req, res) => {
@@ -558,5 +626,5 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
       id
     );
 
-  res.json(await getFull(id));
+  res.json(forUser(await getFull(id), req.user));
 });

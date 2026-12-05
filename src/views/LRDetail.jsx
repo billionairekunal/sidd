@@ -10,6 +10,7 @@ import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
 import { routeLabel } from "../lib/billing";
 import OfficeHeader from "../components/OfficeHeader";
+import { lrTripMoney, sumWeightKg, rupees, UNIT_LABEL } from "../lib/transporters";
 
 const NEXT_STATUS = {
   Draft: ["In Transit", "Cancelled"],
@@ -25,7 +26,7 @@ export default function LRDetail() {
   const router = useRouter();
   const { user } = useAuth();
   // LR Creator can view LRs but not change their status (the API enforces this too).
-  const canChangeStatus = user?.role !== "creator";
+  const canChangeStatus = user?.role !== "creator" && user?.role !== "transporter";
   const [lr, setLr] = useState(null);
   const [error, setError] = useState("");
   const [updating, setUpdating] = useState(false);
@@ -114,16 +115,22 @@ export default function LRDetail() {
           <p className="font-medium">
             {lr.from_location} → {lr.to_location}
           </p>
+          {lr.category === "transporter" ? (
+            <p className="text-sm text-on-surface-variant">Trip: {lr.t_place || "—"} ({UNIT_LABEL[lr.t_unit] || "—"})</p>
+          ) : (
           <p className="text-sm text-on-surface-variant">
             Rate card: {lr.rateRoute ? routeLabel(lr.rateRoute) : "not set (picked at billing)"}
           </p>
+          )}
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">
             Vehicle
           </h3>
           <p className="font-medium">{lr.vehicle?.vehicle_no || "Not assigned"}</p>
-          <p className="text-sm text-on-surface-variant">{lr.vehicle?.driver_name}</p>
+          <p className="text-sm text-on-surface-variant">
+            {lr.transporter ? [lr.transporter.name, lr.transporter.owner_name].filter(Boolean).join(" · ") : lr.vehicle?.driver_name}
+          </p>
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">
@@ -145,6 +152,8 @@ export default function LRDetail() {
           </p>
         </div>
       </section>
+
+      {lr.category === "transporter" && lr.t_client_rate != null && <TransporterMoney lr={lr} />}
 
       <section className="bg-surface rounded-xl border border-hairline overflow-hidden">
         <div className="p-lg border-b border-hairline">
@@ -246,5 +255,30 @@ export default function LRDetail() {
       </section>
       </div>
     </div>
+  );
+}
+
+// Office only (the API sends the client rate only to Office): this hired trip's money.
+function TransporterMoney({ lr }) {
+  const m = lrTripMoney(lr, sumWeightKg(lr.items));
+  const unit = lr.t_unit === "ton" ? "/ton" : "/trip";
+  const cell = (label, value, sub) => (
+    <div>
+      <p className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold">{label}</p>
+      <p className="font-semibold text-ink-secondary mt-0.5">{value}</p>
+      {sub && <p className="text-xs text-on-surface-variant">{sub}</p>}
+    </div>
+  );
+  return (
+    <section className="bg-[#faf5ff] rounded-xl border border-[#e9d5ff] p-lg grid grid-cols-2 md:grid-cols-4 gap-lg">
+      {cell("Quantity", lr.t_unit === "ton" ? `${m.qty} ton` : "1 trip")}
+      {cell("Client pays us", rupees(m.get), `₹${lr.t_client_rate}${unit}`)}
+      {cell(
+        "We pay transporter",
+        rupees(m.payTotal),
+        `₹${lr.t_pay_rate}${unit}${m.gst ? ` + ${lr.t_gst_pct}% GST ${rupees(m.gst)}` : ""}`
+      )}
+      {cell("Our profit", rupees(m.profit), m.gst ? "before GST" : null)}
+    </section>
   );
 }

@@ -136,7 +136,7 @@ function clean(raw) {
   };
 }
 
-export const scan = route(requireRole(["owner", "dispatcher", "creator"]), async (req, res) => {
+export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return res.status(503).json({ error: "Photo scanning isn't set up yet (GEMINI_API_KEY is missing)." });

@@ -38,7 +38,11 @@ const duplicate = (err) => err?.code === "23505";
 
 export const list = route(async (req, res) => {
   // Sold trucks stay in the DB (old LRs / expenses point at them) but only the Fleet page asks for them (?all=1).
-  const sql = req.query?.all ? "SELECT * FROM vehicles ORDER BY vehicle_no" : "SELECT * FROM vehicles WHERE status <> 'Sold' ORDER BY vehicle_no";
+  // Transporters' hired trucks are listed under Transporters, not in our fleet.
+  if (req.user.role === "transporter") return res.json([]);
+  const sql = req.query?.all
+    ? "SELECT * FROM vehicles WHERE transporter_id IS NULL ORDER BY vehicle_no"
+    : "SELECT * FROM vehicles WHERE status <> 'Sold' AND transporter_id IS NULL ORDER BY vehicle_no";
   res.json(await db.prepare(sql).all());
 });
 
@@ -85,7 +89,7 @@ export const remove = route(canManage, async (req, res) => {
 });
 
 // Renewal history of one vehicle, newest first.
-export const renewals = route(async (req, res) => {
+export const renewals = route(canManage, async (req, res) => {
   const rows = await db
     .prepare(
       `SELECT r.*, u.name AS renewed_by_name FROM vehicle_renewals r

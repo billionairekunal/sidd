@@ -21,6 +21,7 @@ import {
   FileStack,
   HandCoins,
   Users,
+  Handshake,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -37,6 +38,7 @@ const NAV_BY_ROLE = {
     {
       section: "Dispatch",
       items: [
+        { to: "/lrs/new", label: "New Lorry Receipt", icon: FilePlus2 },
         {
           to: "/lrs",
           label: "LR History",
@@ -59,6 +61,7 @@ const NAV_BY_ROLE = {
       section: "Masters",
       items: [
         { to: "/employees", label: "Employees", icon: Users },
+        { to: "/transporters", label: "Transporters", icon: Handshake },
         { to: "/settings", label: "Clients", icon: Settings },
       ],
     },
@@ -91,7 +94,10 @@ const NAV_BY_ROLE = {
   ],
 };
 
+NAV_BY_ROLE.transporter = NAV_BY_ROLE.creator; // a transporter's login: its own LRs only
+
 const ROLE_LABEL = {
+  transporter: "Transporter",
   creator: "LR Creator",
   owner: "Office Admin",
   dispatcher: "Office Staff",
@@ -104,10 +110,15 @@ const Logo = () => <BrandLogo size={34} />;
 const BOTTOM_TABS = {
   office: [
     { to: "/", label: "Home", icon: LayoutDashboard },
+    { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
     { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
     { to: "/payments", label: "Payments", icon: Wallet },
   ],
   creator: [
+    { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
+    { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
+  ],
+  transporter: [
     { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
     { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
   ],
@@ -129,7 +140,7 @@ export default function Layout({ children }) {
 
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
   const roleKey = isOffice ? "office" : user?.role;
-  const canSearch = isOffice || user?.role === "creator";
+  const canSearch = isOffice || user?.role === "creator" || user?.role === "transporter";
   const groups = NAV_BY_ROLE[roleKey] || NAV_BY_ROLE.office;
   const bottomTabs = BOTTOM_TABS[roleKey] || BOTTOM_TABS.office;
   const isActive = (item) => (item.match ? item.match(pathname) : pathname === item.to);

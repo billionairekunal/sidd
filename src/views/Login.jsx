@@ -8,6 +8,7 @@ import {
   PackageCheck,
   MapPin,
   Building2,
+  Handshake,
   FilePlus2,
   IdCard,
   Lock,
@@ -35,6 +36,14 @@ const MODES = {
     demo: "CRT-3001 / create123",
     home: "/lrs/new",
   },
+  transporter: {
+    label: "Transporter",
+    icon: Handshake,
+    placeholder: "Your login ID",
+    cta: "Sign In to Create LRs",
+    demo: "",
+    home: "/lrs/new",
+  },
   receiver: {
     label: "Receiver",
     icon: PackageCheck,
@@ -47,6 +56,7 @@ const MODES = {
 
 const HOME_BY_ROLE = {
   creator: "/lrs/new",
+  transporter: "/lrs/new",
   receiver: "/delivery",
 };
 
@@ -134,7 +144,7 @@ export default function Login() {
           <h2 className="text-[26px] font-bold text-ink-secondary tracking-tight">Sign in</h2>
           <p className="text-[14px] text-ink-mute mt-1 mb-6">Choose your role and enter your employee ID.</p>
 
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#e9eef2] mb-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-[#e9eef2] mb-6">
             {Object.entries(MODES).map(([key, m]) => {
               const Icon = m.icon;
               return (
@@ -212,7 +222,11 @@ export default function Login() {
           </form>
 
           <p className="mt-6 text-[12px] text-ink-mute text-center">
-            Demo login: <span className="font-mono text-[#46525c]">{active.demo}</span>
+            {active.demo ? (
+              <>Demo login: <span className="font-mono text-[#46525c]">{active.demo}</span></>
+            ) : (
+              "Your login ID and password are given by the Siddheshwer office."
+            )}
           </p>
         </div>
       </main>

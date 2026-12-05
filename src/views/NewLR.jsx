@@ -10,6 +10,7 @@ import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
 import { LR_CATEGORIES } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
+import { tripMoney, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
 const SCANNABLE = {
@@ -65,15 +66,20 @@ function todayLocalDate() {
 export default function NewLR() {
   const router = useRouter();
   const { user } = useAuth();
-  // LR Creator doesn't choose freight terms; the LR gets the default ("To Pay").
-  const showFreightTerms = user?.role !== "creator";
+  const isOfficeUser = user?.role === "owner" || user?.role === "dispatcher";
+  // A transporter's own login: only transporter LRs, only its own trucks.
+  const isTransporterUser = user?.role === "transporter";
+  // LR Creator and transporters don't choose freight terms; the LR gets the default ("To Pay").
+  const showFreightTerms = isOfficeUser;
   const [vehicles, setVehicles] = useState([]);
   const [clients, setClients] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
-    category: "", // "local" | "line" — chosen first, before the rest of the form shows
+    category: isTransporterUser ? "transporter" : "", // "local" | "line" | "transporter" — chosen first
+    transporterId: "", // transporter LRs: the company, then its truck (vehicleId) and trip
+    transporterRateId: "",
     lrDate: todayLocalDate(),
     consignorName: "",
     consignorAddress: "",
@@ -112,14 +118,30 @@ export default function NewLR() {
   const [rateRoutes, setRateRoutes] = useState([]);
   const [route, setRoute] = useState({ id: "", how: "auto" });
 
+  // Transporters (company, owner, trucks, trips) — loaded when a transporter LR is being made.
+  const [transporters, setTransporters] = useState(null);
+  useEffect(() => {
+    if (form.category !== "transporter" || transporters) return;
+    api.transporters
+      .list()
+      .then((list) => {
+        setTransporters(list);
+        // A transporter's login: its own company is already picked.
+        if (isTransporterUser && list[0]) setForm((f) => ({ ...f, ...transporterPatch(list[0]) }));
+      })
+      .catch((err) => setError(err.message));
+  }, [form.category, transporters, isTransporterUser]);
+  const transporter = transporters?.find((t) => String(t.id) === form.transporterId);
+  const trip = transporter?.rates.find((r) => String(r.id) === form.transporterRateId);
+
   useEffect(() => {
     const name = form.consignorName.trim();
-    if (!name) return setRateRoutes([]);
+    if (!name || isTransporterUser) return setRateRoutes([]);
     const t = setTimeout(() => {
       api.lrs.routes(name).then((d) => setRateRoutes(d.routes)).catch(() => setRateRoutes([]));
     }, 350);
     return () => clearTimeout(t);
-  }, [form.consignorName]);
+  }, [form.consignorName, isTransporterUser]);
 
   const vehicleType = vehicles.find((v) => String(v.id) === form.vehicleId)?.vehicle_type;
 
@@ -178,13 +200,42 @@ export default function NewLR() {
     });
   }
 
-  // Switching Local/Line drops a vehicle from the other category.
+  // Switching the LR type drops a vehicle from another type.
   function setCategory(category) {
     setForm((f) => {
       const v = vehicles.find((x) => String(x.id) === f.vehicleId);
-      return { ...f, category, vehicleId: v && v.category !== category ? "" : f.vehicleId };
+      const keep = category !== "transporter" && f.category !== "transporter" && !(v && v.category !== category);
+      return { ...f, category, vehicleId: keep ? f.vehicleId : "" };
     });
   }
+
+  // Picking a trip fills From / To.
+  const tripPatch = (r) => (r ? { transporterRateId: String(r.id), fromLocation: r.from_location, toLocation: r.to_location } : { transporterRateId: "" });
+  // Picking a transporter: its only truck / only trip is picked too.
+  function transporterPatch(t) {
+    return {
+      transporterId: String(t.id),
+      vehicleId: t.vehicles.length === 1 ? String(t.vehicles[0].id) : "",
+      ...(t.rates.length === 1 ? tripPatch(t.rates[0]) : { transporterRateId: "" }),
+    };
+  }
+  function pickTransporter(id) {
+    const t = transporters.find((x) => String(x.id) === id);
+    setForm((f) => ({ ...f, ...transporterPatch(t) }));
+    ["vehicleId", "fromLocation", "toLocation"].forEach(clearAi);
+  }
+  function pickTrip(id) {
+    setForm((f) => ({ ...f, ...tripPatch(transporter.rates.find((r) => String(r.id) === id)) }));
+    clearAi("fromLocation");
+    clearAi("toLocation");
+  }
+  // What the trip pays, shown by role: Office everything, a transporter its own rate, LR Creator none.
+  const rateHint = (r) =>
+    isOfficeUser
+      ? `Client ₹${r.client_rate} · Transporter ₹${r.pay_rate} ${UNIT_LABEL[r.unit]}`
+      : r.pay_rate != null
+        ? `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}`
+        : `Paid ${UNIT_LABEL[r.unit]}`;
 
   function updateField(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -220,7 +271,17 @@ export default function NewLR() {
 
     // Pick the vehicle when the scanned number matches one in the list.
     let vehicleNote = "";
-    if (fields.vehicleNo) {
+    if (fields.vehicleNo && form.category === "transporter") {
+      const t = transporters?.find((x) => x.vehicles.some((v) => plate(v.vehicle_no) === plate(fields.vehicleNo)));
+      if (t) {
+        const v = t.vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
+        Object.assign(patch, { transporterId: String(t.id), vehicleId: String(v.id) });
+        if (form.transporterId !== String(t.id)) Object.assign(patch, t.rates.length === 1 ? tripPatch(t.rates[0]) : { transporterRateId: "" });
+        filled.add("vehicleId");
+      } else {
+        vehicleNote = `Vehicle "${fields.vehicleNo}" isn't one of ${isTransporterUser ? "your" : "the transporters'"} trucks — pick it by hand.`;
+      }
+    } else if (fields.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
       if (v && v.status === "Available" && v.category === form.category) {
         patch.vehicleId = String(v.id);
@@ -273,6 +334,12 @@ export default function NewLR() {
       setError("Consignor, consignee, from, and to are required.");
       return;
     }
+    if (form.category === "transporter") {
+      if (!form.vehicleId || !trip) return setError("Pick the transporter, its truck and the trip.");
+      if (trip.unit === "ton" && !(sumWeightKg(items) > 0)) {
+        return setError(`${trip.place} is paid per ton — fill the Weight (Kg) in the goods lines.`);
+      }
+    }
     setSaving(true);
     try {
       const { freightTerms, ...rest } = form;
@@ -316,6 +383,7 @@ export default function NewLR() {
 
       <form onSubmit={handleSubmit} className="space-y-xl">
         <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
+          {!isTransporterUser && (
           <div className="flex flex-wrap items-center gap-md pb-md border-b border-hairline">
             <span className="text-sm font-medium text-on-surface-variant">LR type</span>
             <div className="inline-flex rounded-lg border border-hairline p-0.5 bg-surface-container-low">
@@ -335,6 +403,7 @@ export default function NewLR() {
               ))}
             </div>
           </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             <Field label="Date" ai={aiFilled.has("lrDate")}>
               <input
@@ -345,6 +414,50 @@ export default function NewLR() {
                 required
               />
             </Field>
+            {form.category === "transporter" ? (
+              <>
+                <Field label="Transporter (company · owner)">
+                  {isTransporterUser ? (
+                    <div className="input bg-surface-container">{transporter ? `${transporter.name} · ${transporter.owner_name || ""}` : "Loading…"}</div>
+                  ) : (
+                    <Select
+                      value={form.transporterId}
+                      onChange={pickTransporter}
+                      placeholder={transporters ? "Select transporter" : "Loading…"}
+                      options={(transporters || []).map((t) => ({
+                        value: String(t.id),
+                        label: t.name,
+                        hint: [t.owner_name, `${t.vehicles.length} truck${t.vehicles.length === 1 ? "" : "s"}`].filter(Boolean).join(" · "),
+                      }))}
+                    />
+                  )}
+                </Field>
+                <Field label="Truck" ai={aiFilled.has("vehicleId")}>
+                  <Select
+                    value={form.vehicleId}
+                    onChange={(v) => updateField("vehicleId", v)}
+                    placeholder={transporter ? "Select truck" : "Pick the transporter first"}
+                    options={(transporter?.vehicles || []).map((v) => ({
+                      value: String(v.id),
+                      label: v.vehicle_no,
+                      hint: [transporter.name, transporter.owner_name, v.vehicle_type].filter(Boolean).join(" · "),
+                    }))}
+                  />
+                </Field>
+                <Field label="Trip">
+                  <Select
+                    value={form.transporterRateId}
+                    onChange={pickTrip}
+                    placeholder={transporter ? "Select trip" : "Pick the transporter first"}
+                    options={(transporter?.rates || []).map((r) => ({
+                      value: String(r.id),
+                      label: tripLabel(r),
+                      hint: rateHint(r),
+                    }))}
+                  />
+                </Field>
+              </>
+            ) : (
             <Field label={`${form.category === "local" ? "Local" : "Line"} vehicle (available only)`} ai={aiFilled.has("vehicleId")}>
               <Select
                 value={form.vehicleId}
@@ -360,7 +473,11 @@ export default function NewLR() {
                 ]}
               />
             </Field>
+            )}
           </div>
+          {form.category === "transporter" && trip && (
+            <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg pt-md border-t border-hairline">
             <div className="space-y-md">
@@ -679,12 +796,35 @@ export default function NewLR() {
   );
 }
 
-// First step of a new LR: only the two LR types.
+// Transporter LR: per-ton trips need the weight; Office also sees the trip's money.
+function TripMoney({ trip, gstPct, weightKg, showMoney }) {
+  const m = tripMoney({ unit: trip.unit, clientRate: trip.client_rate, payRate: trip.pay_rate, gstPct, weightKg });
+  const perTon = trip.unit === "ton";
+  return (
+    <div className="rounded-lg bg-[#faf5ff] border border-[#e9d5ff] px-md py-sm text-[13px] text-[#581c87] flex flex-wrap gap-x-lg gap-y-1">
+      <span className="font-semibold">
+        {perTon ? (weightKg > 0 ? `${m.qty} ton` : "Paid per ton — fill Weight (Kg) in the goods lines") : "Paid per trip"}
+      </span>
+      {showMoney && (!perTon || weightKg > 0) && (
+        <>
+          <span>Client pays {rupees(m.get)}</span>
+          <span>
+            Transporter gets {rupees(m.pay)}
+            {m.gst ? ` + ${gstPct}% GST ${rupees(m.gst)} = ${rupees(m.payTotal)}` : ""}
+          </span>
+          <span className="font-semibold">Our profit {rupees(m.profit)}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+// First step of a new LR: the LR types.
 function CategoryChooser({ onPick }) {
   return (
     <section className="space-y-md">
       <h2 className="text-lg font-semibold text-ink-secondary">What kind of LR is this?</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-lg max-w-2xl">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-lg max-w-4xl">
         {LR_CATEGORIES.map((c) => (
           <button
             key={c.value}
@@ -695,7 +835,7 @@ function CategoryChooser({ onPick }) {
             <span className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 ${c.cls}`}>
               <c.Icon className="w-7 h-7" strokeWidth={2} />
             </span>
-            <span>
+            <span className="min-w-0">
               <span className="block text-2xl font-bold text-ink-secondary group-hover:text-primary">{c.label}</span>
               <span className="block text-sm text-on-surface-variant mt-0.5">{c.hint}</span>
             </span>

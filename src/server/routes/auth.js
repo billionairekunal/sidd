@@ -20,12 +20,15 @@ export const login = route({ auth: false }, async (req, res) => {
 
   // The gate-out step (and its Security role) was removed; old Security
   // accounts stay in the DB only because past status history references them.
+  if (user.role === "transporter" && !(await db.prepare("SELECT active FROM transporters WHERE id = ?").get(user.transporter_id))?.active) {
+    return res.status(403).json({ error: "This transporter login is switched off. Please call the office." });
+  }
   if (user.role === "security") {
     return res.status(403).json({ error: "Security logins are no longer used — gate-out has been removed." });
   }
 
   const token = jwt.sign(
-    { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role },
+    { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role, transporterId: user.transporter_id ?? undefined },
     JWT_SECRET,
     { expiresIn: "12h" }
   );

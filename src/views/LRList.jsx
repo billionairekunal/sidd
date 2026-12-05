@@ -4,6 +4,7 @@ import { Truck, IndianRupee, FileText, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import OfficeHeader from "../components/OfficeHeader";
 import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
@@ -22,6 +23,8 @@ export default function LRList() {
   const [result, setResult] = useState({ data: [], total: 0, pageSize: 10 });
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState("");
+  const { user } = useAuth();
+  const isOffice = user?.role === "owner" || user?.role === "dispatcher";
 
   useEffect(() => {
     const s = searchParams.get("search") || "";
@@ -36,9 +39,10 @@ export default function LRList() {
       .catch((err) => setError(err.message));
   }, [status, category, dateFrom, dateTo, search, page]);
 
+  // Office totals: only Office may read them.
   useEffect(() => {
-    api.lrs.summary().then(setSummary).catch(() => {});
-  }, [result]);
+    if (isOffice) api.lrs.summary().then(setSummary).catch(() => {});
+  }, [result, isOffice]);
 
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));
 

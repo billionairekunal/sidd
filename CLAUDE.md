@@ -40,6 +40,7 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 |---|---|---|
 | `owner` / `dispatcher` (Office) | `EMP-4920` / `dispatch123` | everything office: dashboard, LRs, payments (read-only), vehicles & clients, mark Draft → In Transit, cancel |
 | `creator` (LR Creator) | `CRT-3001` / `create123` | only New LR, LR History, LR view + invoice. No status changes, no edits, no money totals, **no Freight Terms** (always "To Pay") |
+| `transporter` | set by Office on /transporters | only New LR (Transporter type, own trucks) + own LR History. Never sees client rates; sees its own pay rate |
 | `receiver` | `REC-2001` / `receive123` | incoming deliveries, inspect items, Delivered/Disputed, mark Paid, reconciliation |
 | `security` | — | **removed** (gate-out step deleted); old accounts are refused at login |
 
@@ -95,6 +96,14 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   maintenance) pre-fill `trip_sheets` per line LR. "Pay" / "Give" write the money into `expenses`
   (Salary / Driver Payment / Diesel & Fuel) and Undo deletes it. Real people & rates live only in the DB.
   Rules check: `node src/lib/payroll.check.mjs`.
+- **Transporters** (`/transporters`, Office; `src/lib/transporters.js` = the money, self-check
+  `node src/lib/transporters.js`): other companies' hired trucks. `transporters` (owner, `gst_pct` added
+  on top of what we pay, `code` = LR prefix) → trucks are `vehicles` rows with `transporter_id` /
+  category `transporter` (kept OUT of the fleet list) → `transporter_rates` (trip, from/to, per `ton` or
+  `trip`, `client_rate` they pay us, `pay_rate` we pay). A Transporter LR copies the trip's rates onto the
+  LR (`t_*` columns) and is numbered `CODE-n` (not the book series). Per-ton trips need goods weight (kg).
+  Profit = client − pay (before GST). Users with role `transporter` have `users.transporter_id` (in the JWT).
+  LR list/get are scoped to it; `forUser()` in lrs.js strips rates by role. Dashboard shows the month card.
 - Mobile: phone top bar + drawer + bottom tabs; Gate/Delivery/History/goods lines become cards.
 
 ## Conventions

@@ -143,6 +143,18 @@ export const api = {
     removeRate: (id) => request(`/billing/rates/${id}`, { method: "DELETE" }),
     updateClient: (payload) => request("/billing/client", { method: "PATCH", body: payload }),
   },
+  transporters: {
+    list: () => request("/transporters"),
+    create: (payload) => request("/transporters", { method: "POST", body: payload }),
+    update: (id, payload) => request(`/transporters/${id}`, { method: "PATCH", body: payload }),
+    addVehicle: (id, payload) => request(`/transporters/${id}/vehicles`, { method: "POST", body: payload }),
+    removeVehicle: (id, vid) => request(`/transporters/${id}/vehicles/${vid}`, { method: "DELETE" }),
+    addRate: (id, payload) => request(`/transporters/${id}/rates`, { method: "POST", body: payload }),
+    updateRate: (id, rid, payload) => request(`/transporters/${id}/rates/${rid}`, { method: "PATCH", body: payload }),
+    removeRate: (id, rid) => request(`/transporters/${id}/rates/${rid}`, { method: "DELETE" }),
+    setLogin: (id, payload) => request(`/transporters/${id}/login`, { method: "POST", body: payload }),
+    summary: (month) => request(`/transporters/summary?${new URLSearchParams({ month })}`),
+  },
   lrs: {
     list: (params = {}) => {
       const qs = new URLSearchParams(

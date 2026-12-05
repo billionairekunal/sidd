@@ -1,9 +1,10 @@
-import { MapPin, Route } from "lucide-react";
+import { Handshake, MapPin, Route } from "lucide-react";
 
-// LR type. Same values as vehicles.category.
+// LR type. Same values as vehicles.category ("transporter" = hired trucks, see src/lib/transporters.js).
 export const LR_CATEGORIES = [
   { value: "local", label: "Local", hint: "Local trips with local vehicles", Icon: MapPin, cls: "bg-[#fff4e5] text-[#b45309]" },
   { value: "line", label: "Line", hint: "Long-route trips with line trucks", Icon: Route, cls: "bg-primary-container text-primary" },
+  { value: "transporter", label: "Transporter", hint: "Hired trucks of other transporters", Icon: Handshake, cls: "bg-[#f3e8ff] text-[#7e22ce]" },
 ];
 
 export function CategoryBadge({ value }) {

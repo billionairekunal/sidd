@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Truck, CheckCircle2, AlertTriangle, FileText, History, Wallet } from "lucide-react";
+import { Truck, CheckCircle2, AlertTriangle, FileText, History, Wallet, Handshake, FilePlus2 } from "lucide-react";
+import { rupees } from "../lib/transporters";
 import { useAuth } from "../lib/AuthContext";
 import { api } from "../lib/api";
 import StatusBadge from "../components/StatusBadge";
@@ -20,6 +21,7 @@ export default function Dashboard() {
   const router = useRouter();
   const [summary, setSummary] = useState(null);
   const [payments, setPayments] = useState(null);
+  const [hired, setHired] = useState(null); // transporters' trips this month
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -30,6 +32,10 @@ export default function Dashboard() {
     api.lrs
       .reconciliationSummary()
       .then(setPayments)
+      .catch(() => {});
+    api.transporters
+      .summary(new Date().toISOString().slice(0, 7))
+      .then(setHired)
       .catch(() => {});
   }, []);
 
@@ -75,9 +81,12 @@ export default function Dashboard() {
         </section>
 
         <section className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5">
+          <OutlineButton icon={FilePlus2} onClick={() => router.push("/lrs/new")}>New LR</OutlineButton>
           <OutlineButton icon={History} onClick={() => router.push("/lrs")}>View History</OutlineButton>
           <OutlineButton icon={Wallet} onClick={() => router.push("/payments")}>Payments</OutlineButton>
         </section>
+
+        {hired && <TransportersCard data={hired} onOpen={() => router.push("/transporters")} />}
 
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
           <section className="xl:col-span-2 bg-surface rounded-lg border border-hairline shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
@@ -298,5 +307,43 @@ function OutlineButton({ icon: Icon, onClick, children }) {
     >
       <Icon className="w-4 h-4" /> {children}
     </button>
+  );
+}
+
+// Hired trucks of other transporters, this month: what clients pay us, what we pay, what we keep.
+function TransportersCard({ data, onOpen }) {
+  const t = data.total;
+  const busy = data.transporters.filter((x) => x.trips).sort((a, b) => b.trips - a.trips);
+  const box = (label, value, cls = "") => (
+    <div>
+      <p className="text-[12px] text-ink-mute">{label}</p>
+      <p className={`text-[20px] leading-tight font-bold ${cls || "text-ink-secondary"}`}>{value}</p>
+    </div>
+  );
+  return (
+    <section className="bg-surface rounded-lg border border-hairline shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-4 md:p-5 space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[17px] font-bold text-ink-secondary flex items-center gap-2">
+          <span className="w-8 h-8 rounded-lg bg-[#f3e8ff] text-[#7e22ce] flex items-center justify-center">
+            <Handshake className="w-4.5 h-4.5" strokeWidth={1.9} />
+          </span>
+          Transporters · this month
+        </h2>
+        <button onClick={onOpen} className="text-[13.5px] font-semibold text-primary hover:text-primary-press">
+          Open
+        </button>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        {box("Trips", t.trips)}
+        {box("Clients pay us", rupees(t.get))}
+        {box("We pay transporters", rupees(t.payTotal))}
+        {box("Our profit", rupees(t.profit), "text-[#15803d]")}
+      </div>
+      {busy.length > 0 && (
+        <p className="text-[12.5px] text-ink-mute">
+          {busy.map((x) => `${x.name}: ${x.trips} trip${x.trips === 1 ? "" : "s"}`).join(" · ")}
+        </p>
+      )}
+    </section>
   );
 }

@@ -4,7 +4,8 @@ import { requireRole, route } from "../auth.js";
 const canManage = requireRole(["owner", "dispatcher"]);
 
 export const list = route(async (req, res) => {
-  res.json(await db.prepare("SELECT * FROM clients ORDER BY name").all());
+  const cols = req.user.role === "transporter" ? "id, name, address, gstin" : "*";
+  res.json(await db.prepare(`SELECT ${cols} FROM clients ORDER BY name`).all());
 });
 
 export const create = route(canManage, async (req, res) => {
