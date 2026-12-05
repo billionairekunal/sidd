@@ -113,7 +113,7 @@ function MonthSummary() {
                       </span>
                       <span className="block pl-5 text-[12px] text-ink-mute">
                         {t.kind === "line" ? "Line" : "Local"} · {t.owner_name}
-                        {t.missing ? <span className="text-[#b45309]"> · {t.missing} trip{t.missing === 1 ? "" : "s"} without client rate</span> : null}
+                        {t.missing ? <span className="text-[#b45309]"> · {t.missing} trip{t.missing === 1 ? "" : "s"} with a rate missing</span> : null}
                       </span>
                     </td>
                     <td className={td}>{t.trips}</td>
@@ -134,9 +134,9 @@ function MonthSummary() {
                         <td className={td}>1</td>
                         <td className={td}>{l.t_unit === "ton" ? tons(l.tons) : "per trip"}</td>
                         <td className={td}>{l.get == null ? <span className="text-[#b45309]">rate missing</span> : rupees(l.get)}</td>
-                        <td className={td}>{rupees(l.pay)}</td>
+                        <td className={td}>{l.pay == null ? <span className="text-[#b45309]">rate missing</span> : rupees(l.pay)}</td>
                         <td className={td}>{l.gst ? rupees(l.gst) : "—"}</td>
-                        <td className={td}>{rupees(l.payTotal)}</td>
+                        <td className={td}>{l.payTotal == null ? "—" : rupees(l.payTotal)}</td>
                         <td className={td}>{l.profit == null ? "—" : rupees(l.profit)}</td>
                       </tr>
                     ))}
@@ -167,8 +167,8 @@ function MonthSummary() {
             </tbody>
           </table>
           <p className="px-lg py-sm text-[12px] text-ink-mute border-t border-hairline">
-            Profit = client pays us − we pay them (before GST). Trips without a client rate are left out of
-            "Client pays us" and profit until the rate is filled. Cancelled LRs are not counted. Click a row to see its LRs.
+            Profit = client pays us − we pay them (before GST). A trip with a rate missing (client's or ours) is left
+            out of that column and of profit until the rate is filled. Cancelled LRs are not counted. Click a row to see its LRs.
           </p>
         </div>
       )}
@@ -467,7 +467,9 @@ function LineRateRow({ rate, routes, onSave, onDelete }) {
   const money = (above) => {
     if (!rate) return null;
     const m = tripRates(rate, above ? Number(rate.slab_kg) + 1 : 0);
-    return m.clientRate == null ? "client rate missing" : `client ${rupees(m.clientRate)} − we pay ${rupees(m.payRate)} = profit ${rupees(m.clientRate - m.payRate)}`;
+    const client = m.clientRate == null ? "client rate missing" : `client ${rupees(m.clientRate)}`;
+    const pay = m.payRate == null ? "our pay missing" : `we pay ${rupees(m.payRate)}`;
+    return m.clientRate == null || m.payRate == null ? `${client} · ${pay}` : `${client} − ${pay} = profit ${rupees(m.clientRate - m.payRate)}`;
   };
   return (
     <form

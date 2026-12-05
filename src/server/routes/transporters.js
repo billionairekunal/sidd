@@ -278,11 +278,14 @@ export const summary = route(office, async (req, res) => {
     db
       .prepare(
         `SELECT l.id, l.lr_no, l.lr_date, l.status, l.transporter_id, l.from_location, l.to_location, l.consignor_name,
-                l.t_place, l.t_unit, l.t_pay_rate, l.t_gst_pct, v.vehicle_no,
+                l.t_place, l.t_unit, l.t_gst_pct, v.vehicle_no,
+                -- our pay not set when the LR was made: the trip's rate today (0 = still not set)
+                COALESCE(l.t_pay_rate, NULLIF(tr.pay_rate, 0)) AS t_pay_rate,
                 -- client rate not known when the LR was made: today's rate of its rate-card route
                 COALESCE(l.t_client_rate, rr.rate) AS t_client_rate,
                 COALESCE((SELECT json_agg(json_build_object('weight_kg', i.weight_kg)) FROM lr_items i WHERE i.lr_id = l.id), '[]') AS items
            FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id LEFT JOIN rate_routes rr ON rr.id = l.route_id
+                LEFT JOIN transporter_rates tr ON tr.id = l.t_rate_id
           WHERE l.category = 'transporter' AND l.status <> 'Cancelled' AND l.lr_date LIKE ?
           ORDER BY l.lr_date, l.id`
       )
@@ -290,12 +293,12 @@ export const summary = route(office, async (req, res) => {
     db.prepare("SELECT id, name, owner_name, gst_pct, kind FROM transporters ORDER BY name").all(),
   ]);
 
-  // missing = trips whose client rate isn't known yet (not in get / profit).
+  // missing = trips with a rate not known yet (client or our pay); left out of that side and of profit.
   const zero = () => ({ trips: 0, tons: 0, get: 0, pay: 0, gst: 0, payTotal: 0, profit: 0, missing: 0 });
   const add = (a, m, tons) => {
     a.trips += 1;
     a.tons += tons;
-    if (m.get == null) a.missing += 1;
+    if (m.get == null || m.pay == null) a.missing += 1;
     for (const k of ["get", "pay", "gst", "payTotal", "profit"]) a[k] += m[k] ?? 0;
   };
   const by = new Map(transporters.map((t) => [t.id, { ...t, ...zero(), lrs: [] }]));

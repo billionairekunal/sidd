@@ -342,7 +342,7 @@ function TransportersCard({ data, onOpen }) {
       {data.kinds && t.trips > 0 && (
         <p className="text-[12.5px] text-ink-secondary">
           {["local", "line"].map((k) => `${k === "line" ? "Line" : "Local"}: ${data.kinds[k].trips} trips · profit ${rupees(data.kinds[k].profit)}`).join("   ·   ")}
-          {t.missing ? <span className="text-[#b45309]"> · {t.missing} trip{t.missing === 1 ? "" : "s"} without client rate</span> : null}
+          {t.missing ? <span className="text-[#b45309]"> · {t.missing} trip{t.missing === 1 ? "" : "s"} with a rate missing</span> : null}
         </p>
       )}
       {busy.length > 0 && (

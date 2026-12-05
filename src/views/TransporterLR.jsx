@@ -24,6 +24,8 @@ const fits = (r, truck) => !r.axle || (truck && axleOf(truck.vehicle_type) === r
 const payHint = (r) =>
   r.pay_rate == null
     ? `Paid ${UNIT_LABEL[r.unit]}`
+    : !(r.pay_rate > 0)
+      ? "Rate: the office will fill it"
     : r.slab_kg != null
       ? `₹${r.pay_rate} up to ${r.slab_kg / 1000} t · ₹${r.pay_rate_above} above`
       : `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}`;

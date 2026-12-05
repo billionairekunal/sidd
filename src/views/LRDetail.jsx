@@ -273,12 +273,10 @@ function TransporterMoney({ lr }) {
     <section className="bg-[#faf5ff] rounded-xl border border-[#e9d5ff] p-lg grid grid-cols-2 md:grid-cols-4 gap-lg">
       {cell("Quantity", lr.t_unit === "ton" ? `${m.qty} ton` : "1 trip")}
       {cell("Client pays us", rupees(m.get), `₹${lr.t_client_rate}${unit}`)}
-      {cell(
-        "We pay transporter",
-        rupees(m.payTotal),
-        `₹${lr.t_pay_rate}${unit}${m.gst ? ` + ${lr.t_gst_pct}% GST ${rupees(m.gst)}` : ""}`
-      )}
-      {cell("Our profit", rupees(m.profit), m.gst ? "before GST" : null)}
+      {m.pay == null
+        ? cell("We pay transporter", "Rate missing", "Set it on the Transporters page")
+        : cell("We pay transporter", rupees(m.payTotal), `₹${lr.t_pay_rate}${unit}${m.gst ? ` + ${lr.t_gst_pct}% GST ${rupees(m.gst)}` : ""}`)}
+      {cell("Our profit", m.profit == null ? "—" : rupees(m.profit), m.gst ? "before GST" : null)}
     </section>
   );
 }

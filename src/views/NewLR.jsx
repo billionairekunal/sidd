@@ -261,9 +261,9 @@ export default function NewLR() {
     const slab = r.slab_kg != null ? ` (up to ${r.slab_kg / 1000} t; above: ₹${r.pay_rate_above})` : "";
     if (isOfficeUser) {
       const c = tripRates(r, 0).clientRate;
-      return `Client ${c == null ? "rate missing" : `₹${c}`} · Transporter ₹${r.pay_rate} ${UNIT_LABEL[r.unit]}${slab}`;
+      return `Client ${c == null ? "rate missing" : `₹${c}`} · Transporter ${r.pay_rate > 0 ? `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}` : "rate missing"}${slab}`;
     }
-    return r.pay_rate != null
+    return r.pay_rate > 0
         ? `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}${slab}`
         : `Paid ${UNIT_LABEL[r.unit]}`;
   };
@@ -852,7 +852,7 @@ function TripMoney({ trip, gstPct, weightKg, showMoney }) {
         <>
           <span>{m.get == null ? "Client rate missing (set it in Billing)" : `Client pays ${rupees(m.get)}`}</span>
           <span>
-            Transporter gets {rupees(m.pay)}
+            {m.pay == null ? "Transporter rate missing (set it in Transporters)" : `Transporter gets ${rupees(m.pay)}`}
             {m.gst ? ` + ${gstPct}% GST ${rupees(m.gst)} = ${rupees(m.payTotal)}` : ""}
           </span>
           {m.profit != null && <span className="font-semibold">Our profit {rupees(m.profit)}</span>}
