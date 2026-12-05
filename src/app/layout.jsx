@@ -22,10 +22,11 @@ export const viewport = {
 };
 
 // Chrome fires "can be installed" very early, often before React is ready: keep it for InstallPrompt.
-// iPhone Safari ignores userScalable=false, so pinch gestures are stopped here too.
+// iPhone Safari ignores userScalable=false, so pinch gestures are stopped here too (not on the invoice).
 const CATCH_INSTALL = `window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__installEvt=e;window.dispatchEvent(new Event("pwa-installable"))});
-document.addEventListener("gesturestart",function(e){e.preventDefault()});
-document.addEventListener("touchmove",function(e){if(e.touches.length>1)e.preventDefault()},{passive:false});`;
+function zoomOk(){return location.pathname.endsWith("/invoice")}
+document.addEventListener("gesturestart",function(e){if(!zoomOk())e.preventDefault()});
+document.addEventListener("touchmove",function(e){if(e.touches.length>1&&!zoomOk())e.preventDefault()},{passive:false});`;
 
 export default function RootLayout({ children }) {
   return (
