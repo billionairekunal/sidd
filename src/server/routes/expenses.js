@@ -39,6 +39,11 @@ function clean(b = {}) {
   return [out, null];
 }
 
+// Each payee with what they were last paid for, so a known name fills category + vehicle.
+const PAYEES_SQL = `SELECT p.name, p.n, l.category, l.vehicle_id FROM
+    (SELECT paid_to AS name, COUNT(*) AS n, MAX(id) AS last_id FROM expenses GROUP BY paid_to ORDER BY n DESC LIMIT 400) p
+  JOIN expenses l ON l.id = p.last_id ORDER BY p.n DESC`;
+
 const monthRange = (m) => {
   const [y, mo] = m.split("-").map(Number);
   return [`${m}-01`, new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10)];
@@ -59,12 +64,7 @@ export const list = route(office, async (req, res) => {
       : null,
     db.prepare("SELECT substr(exp_date, 1, 7) AS month, SUM(amount) AS total, COUNT(*) AS count FROM expenses GROUP BY 1 ORDER BY 1").all(),
     db.prepare("SELECT paid_by AS name FROM expenses GROUP BY paid_by ORDER BY COUNT(*) DESC").all(),
-    // Each payee with what they were last paid for, so a known name fills category + vehicle.
-    db.prepare(
-      `SELECT p.name, p.n, l.category, l.vehicle_id FROM
-         (SELECT paid_to AS name, COUNT(*) AS n, MAX(id) AS last_id FROM expenses GROUP BY paid_to ORDER BY n DESC LIMIT 400) p
-       JOIN expenses l ON l.id = p.last_id ORDER BY p.n DESC`
-    ).all(),
+    db.prepare(PAYEES_SQL).all(),
   ]);
   res.json({ from, to, rows, prev, months, payers: payers.map((p) => p.name), payees });
 });
@@ -173,4 +173,26 @@ export const scanPayment = route(office, async (req, res) => {
   if (error) return res.status(status).json({ error });
   const dup = await sameTxn(result.txnId);
   res.json({ ...result, duplicate: dup ? dupError(dup) : null });
+});
+
+// GET /api/expenses/suggest → what Add Expense offers as you type: past names, the most used reasons
+// (with their usual category) and each name's own top 4 reasons.
+export const suggest = route(office, async (req, res) => {
+  const HAS_REASON = "btrim(coalesce(reason, '')) <> ''";
+  const [payees, reasons, payeeReasons] = await Promise.all([
+    db.prepare(PAYEES_SQL).all(),
+    db.prepare(
+      `SELECT mode() WITHIN GROUP (ORDER BY btrim(reason)) AS reason, mode() WITHIN GROUP (ORDER BY category) AS category, COUNT(*) AS n
+       FROM expenses WHERE ${HAS_REASON} GROUP BY lower(btrim(reason)) ORDER BY n DESC LIMIT 80`
+    ).all(),
+    db.prepare(
+      `SELECT name, reason, category FROM (
+         SELECT lower(btrim(paid_to)) AS name, mode() WITHIN GROUP (ORDER BY btrim(reason)) AS reason,
+                mode() WITHIN GROUP (ORDER BY category) AS category,
+                ROW_NUMBER() OVER (PARTITION BY lower(btrim(paid_to)) ORDER BY COUNT(*) DESC, MAX(id) DESC) AS rk
+         FROM expenses WHERE ${HAS_REASON} GROUP BY lower(btrim(paid_to)), lower(btrim(reason))
+       ) t WHERE rk <= 4 ORDER BY name, rk`
+    ).all(),
+  ]);
+  res.json({ payees, reasons, payeeReasons });
 });

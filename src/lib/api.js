@@ -93,6 +93,7 @@ export const api = {
     remove: (id) => request(`/expenses/${id}`, { method: "DELETE" }),
     photo: (id) => request(`/expenses/${id}/photo`),
     scan: (image, mimeType) => request("/expenses/scan", { method: "POST", body: { image, mimeType } }),
+    suggest: () => request("/expenses/suggest"),
   },
 
   clients: {

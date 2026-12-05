@@ -30,20 +30,8 @@ const CAT_LOOK = {
   Other: { icon: Ellipsis, tint: "#6b7a87", bg: "#f1f4f7" },
 };
 
-const REASONS = {
-  "Diesel & Fuel": ["Diesel", "AdBlue"],
-  "Driver Payment": ["Advance", "Bhatta"],
-  "Trip Payment": ["Trip payment", "Bhada"],
-  "FASTag & Toll": ["FASTag recharge", "Toll"],
-  "Maintenance & Repairs": ["Tyre", "Service", "Repair", "Puncture"],
-  "Mathadi & Loading": ["Mathadi", "Unloading"],
-  "RTO & Papers": ["Insurance", "Permit", "PUC"],
-  Salary: ["Salary"],
-  "GPS & Office": ["GPS recharge", "Office"],
-};
-
 const norm = (s = "") => s.toLowerCase().replace(/[^a-z0-9ऀ-ॿ]+/g, " ").trim();
-const STEPS = ["Proof", "Paid to", "What for"];
+const STEPS = ["Proof", "Paid to & why", "Truck & bill"];
 
 // Old shares can leave a photo in the cache; the page takes it once.
 async function takeShared() {
@@ -80,6 +68,8 @@ export default function AddExpense() {
   const [saved, setSaved] = useState(null);
   const [payees, setPayees] = useState([]);
   const [vehicles, setVehicles] = useState([]);
+  const [reasons, setReasons] = useState([]); // most used reasons [{ reason, category, n }]
+  const [payeeReasons, setPayeeReasons] = useState(new Map()); // name → its top reasons
   const blank = () => ({ amount: "", exp_date: todayIST(), txn_time: "", txn_id: "", pay_app: "", paid_to: "", category: "Other", vehicle_id: "", reason: "" });
   const [f, setF] = useState(blank);
   const [picked, setPicked] = useState({ category: false, vehicle_id: false });
@@ -91,7 +81,16 @@ export default function AddExpense() {
       takeShared().catch(() => {}); // not theirs to add: drop it
       return;
     }
-    api.expenses.list({}).then((d) => setPayees(d.payees || [])).catch(() => {});
+    api.expenses
+      .suggest()
+      .then((d) => {
+        setPayees(d.payees || []);
+        setReasons(d.reasons || []);
+        const m = new Map();
+        for (const x of d.payeeReasons || []) m.set(norm(x.name), [...(m.get(norm(x.name)) || []), x]);
+        setPayeeReasons(m);
+      })
+      .catch(() => {});
     api.vehicles.list(true).then((v) => setVehicles(v.filter((x) => x.status !== "Sold"))).catch(() => {});
     if (new URLSearchParams(location.search).get("shared") === "1") {
       takeShared()
@@ -112,7 +111,7 @@ export default function AddExpense() {
     setF((x) => {
       const n = { ...x, ...patch };
       const past = known.get(norm(n.paid_to));
-      if (!picked.category && ("paid_to" in patch || "reason" in patch)) {
+      if (!picked.category && !("category" in patch) && ("paid_to" in patch || "reason" in patch)) {
         const g = guessCategory(n.paid_to, n.reason);
         n.category = g === "Other" && past?.category ? past.category : g;
       }
@@ -327,56 +326,29 @@ export default function AddExpense() {
           onAmount={(v) => set({ amount: v })}
           onNext={() => setStep(2)}
         >
-          <Section label="Reason (optional)">
-            <input value={f.reason} onChange={(e) => set({ reason: e.target.value })} placeholder="e.g. Diesel for Pune trip" className="w-full h-12 px-4 rounded-2xl border border-hairline bg-white text-[15px] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15" />
-            {(REASONS[f.category] || []).length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {REASONS[f.category].map((r) => (
-                  <button key={r} onClick={() => setF((x) => ({ ...x, reason: x.reason ? `${x.reason} ${r}` : r }))} className="h-8 px-3 rounded-[999px] bg-white border border-hairline text-[12.5px] font-semibold text-ink-secondary active:bg-primary-container">
-                    + {r}
-                  </button>
-                ))}
-              </div>
-            )}
+          <ReasonBox
+            f={f}
+            reasons={reasons}
+            mine={payeeReasons.get(norm(f.paid_to)) || []}
+            onType={(v) => set({ reason: v })}
+            onPick={(x) => set({ reason: x.reason, ...(!picked.category && x.category ? { category: x.category } : {}) })}
+          />
+          <Section label="What was it for?">
+            <CategoryTiles value={f.category} onPick={(c) => { setPicked((p) => ({ ...p, category: true })); setF((x) => ({ ...x, category: c })); }} />
           </Section>
         </PaidTo>
       )}
 
       {step === 2 && (
         <Pane
-          title="What was it for?"
-          sub={<>{rupees(f.amount)} to <b className="text-ink-secondary">{f.paid_to}</b></>}
+          title="Which truck? Any bill?"
+          sub={<>{rupees(f.amount)} to <b className="text-ink-secondary">{f.paid_to}</b> · {f.reason}</>}
           footer={
             <Next onClick={save} disabled={saving} tone="save">
               {saving ? "Saving…" : `Save ${rupees(f.amount)}`}
             </Next>
           }
         >
-          <div className="grid grid-cols-3 gap-2">
-            {CATEGORY_KEYS.map((c) => {
-              const L = CAT_LOOK[c] || CAT_LOOK.Other;
-              const on = f.category === c;
-              return (
-                <button
-                  key={c}
-                  onClick={() => { setPicked((p) => ({ ...p, category: true })); setF((x) => ({ ...x, category: c })); }}
-                  className={`relative rounded-2xl p-2.5 pt-3 flex flex-col items-center gap-1.5 text-center border-2 transition active:scale-95 ${on ? "shadow-md" : "border-transparent bg-white"}`}
-                  style={on ? { borderColor: L.tint, background: L.bg } : undefined}
-                >
-                  {on && (
-                    <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-[999px] flex items-center justify-center text-white" style={{ background: L.tint }}>
-                      <Check className="w-3 h-3" strokeWidth={3} />
-                    </span>
-                  )}
-                  <span className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: L.bg, color: L.tint }}>
-                    <L.icon className="w-5 h-5" />
-                  </span>
-                  <span className="text-[11.5px] font-semibold leading-tight text-ink-secondary">{c}</span>
-                </button>
-              );
-            })}
-          </div>
-
           <Section label="Truck">
             <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 pb-1">
               {[{ id: "", vehicle_no: "No truck" }, ...vehicles].map((v) => {
@@ -547,6 +519,96 @@ function BillBox({ bill, onChange, onError }) {
   );
 }
 
+// The category grid (on "Paid to & why"). Follows the name + reason until tapped.
+function CategoryTiles({ value, onPick }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {CATEGORY_KEYS.map((c) => {
+        const L = CAT_LOOK[c] || CAT_LOOK.Other;
+        const on = value === c;
+        return (
+          <button
+            key={c}
+            onClick={() => onPick(c)}
+            className={`relative rounded-2xl p-2.5 pt-3 flex flex-col items-center gap-1.5 text-center border-2 transition active:scale-95 ${on ? "shadow-md" : "border-transparent bg-white"}`}
+            style={on ? { borderColor: L.tint, background: L.bg } : undefined}
+          >
+            {on && (
+              <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-[999px] flex items-center justify-center text-white" style={{ background: L.tint }}>
+                <Check className="w-3 h-3" strokeWidth={3} />
+              </span>
+            )}
+            <span className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: L.bg, color: L.tint }}>
+              <L.icon className="w-5 h-5" />
+            </span>
+            <span className="text-[11.5px] font-semibold leading-tight text-ink-secondary">{c}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Reason (required) with suggestions from past expenses: this name's own reasons first, then the most used.
+// Typing narrows both lists. Tapping one also brings its usual category.
+function ReasonBox({ f, reasons, mine, onType, onPick }) {
+  const q = norm(f.reason);
+  const words = q.split(" ").filter(Boolean);
+  const fits = (x) => norm(x.reason) !== q && words.every((w) => norm(x.reason).includes(w));
+  const own = mine.filter(fits).slice(0, 4);
+  const taken = new Set(own.map((x) => norm(x.reason)));
+  const common = reasons.filter((x) => fits(x) && !taken.has(norm(x.reason))).slice(0, 8);
+  const chip = (x, mineToo) => {
+    const L = CAT_LOOK[x.category] || CAT_LOOK.Other;
+    return (
+      <button
+        key={x.reason}
+        onClick={() => onPick(x)}
+        className={`h-9 pl-1.5 pr-3 rounded-[999px] border text-[13px] font-semibold flex items-center gap-1.5 active:scale-95 transition ${
+          mineToo ? "bg-primary-container border-primary/40 text-primary" : "bg-white border-hairline text-ink-secondary"
+        }`}
+      >
+        <span className="w-6 h-6 rounded-[999px] flex items-center justify-center" style={{ background: L.bg, color: L.tint }}>
+          <L.icon className="w-3.5 h-3.5" />
+        </span>
+        {x.reason}
+      </button>
+    );
+  };
+
+  return (
+    <div>
+      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink-mute mb-2">
+        Reason <span className="text-error">*</span>
+      </p>
+      <input
+        value={f.reason}
+        onChange={(e) => onType(e.target.value)}
+        placeholder="What was this payment for?"
+        enterKeyHint="done"
+        className={`w-full h-12 px-4 rounded-2xl border-2 bg-white text-[15px] font-semibold text-ink-secondary focus:outline-none focus:ring-4 focus:ring-primary/10 ${
+          f.reason.trim() ? "border-emerald-400/70" : "border-hairline focus:border-primary"
+        }`}
+      />
+      {!f.reason.trim() && <p className="text-[12px] text-ink-mute mt-1.5">Needed — tap one below or type it.</p>}
+      {own.length > 0 && (
+        <>
+          <p className="flex items-center gap-1 text-[11px] font-semibold text-primary mt-3 mb-1.5">
+            <Sparkles className="w-3.5 h-3.5" /> Used with {f.paid_to.trim()}
+          </p>
+          <div className="flex flex-wrap gap-2">{own.map((x) => chip(x, true))}</div>
+        </>
+      )}
+      {common.length > 0 && (
+        <>
+          <p className="text-[11px] font-semibold text-ink-mute mt-3 mb-1.5">{words.length ? "Matching reasons" : "Most used"}</p>
+          <div className="flex flex-wrap gap-2">{common.map((x) => chip(x, false))}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 const fieldInput = "w-full bg-transparent text-[14px] font-semibold text-ink-secondary placeholder:text-[#a7b3bd] focus:outline-none";
 
 function Shell({ step, onBack, onClose, children }) {
@@ -696,10 +758,10 @@ function PaidTo({ f, scan, photo, payees, vehicles, onPick, onType, onAmount, on
 
   return (
     <Pane
-      title="Who did you pay?"
+      title="Who did you pay, and why?"
       sub={scan?.paidTo ? <>Screenshot says <b className="text-ink-secondary">{scan.paidTo}</b>{scan.paidToId ? ` · ${scan.paidToId}` : ""}</> : "Type a name — past ones show up."}
       footer={
-        <Next disabled={!f.paid_to.trim() || !(Number(f.amount) > 0)} onClick={onNext}>
+        <Next disabled={!f.paid_to.trim() || !(Number(f.amount) > 0) || !f.reason.trim()} onClick={onNext}>
           Next
         </Next>
       }
@@ -719,7 +781,7 @@ function PaidTo({ f, scan, photo, payees, vehicles, onPick, onType, onAmount, on
           ref={inputRef}
           value={f.paid_to}
           onChange={(e) => onType(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && f.paid_to.trim() && onNext()}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           placeholder="Person, shop or pump"
           enterKeyHint="next"
           className="flex-1 min-w-0 bg-transparent text-[17px] font-semibold text-ink-secondary focus:outline-none"
