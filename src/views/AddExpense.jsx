@@ -91,7 +91,17 @@ export default function AddExpense() {
         setPayeeReasons(m);
       })
       .catch(() => {});
-    api.vehicles.list(true).then((v) => setVehicles(v.filter((x) => x.status !== "Sold"))).catch(() => {});
+    // Our trucks (local / line) + the transporters' trucks, each tagged with its group for the truck dropdown.
+    Promise.all([api.vehicles.list(true), api.transporters.list().catch(() => [])])
+      .then(([own, transporters]) =>
+        setVehicles([
+          ...own.filter((v) => v.status !== "Sold").map((v) => ({ ...v, group: v.category === "local" ? "local" : "line", sub: v.driver_name || "" })),
+          ...transporters.flatMap((t) =>
+            (t.vehicles || []).map((v) => ({ ...v, group: t.kind === "line" ? "t-line" : "t-local", sub: t.name }))
+          ),
+        ])
+      )
+      .catch(() => {});
     if (new URLSearchParams(location.search).get("shared") === "1") {
       takeShared()
         .then(({ file, bill, text }) => {
@@ -502,28 +512,51 @@ function BillBox({ bill, onChange, onError }) {
   );
 }
 
-// Truck dropdown: shows the chosen truck; opens a list with a search box (type "1816", "kq" or the driver).
+// The 4 truck groups (same as the LR types): ours local / line, transporters' local / line.
+const TRUCK_GROUPS = [
+  { key: "local", top: "Ours", label: "Local", tint: "#13829f", bg: "#e3f2f6" },
+  { key: "line", top: "Ours", label: "Line", tint: "#0e6a83", bg: "#dff0f5" },
+  { key: "t-local", top: "Transporter", label: "Local", tint: "#7c3aed", bg: "#f5f0ff" },
+  { key: "t-line", top: "Transporter", label: "Line", tint: "#4f46e5", bg: "#eef0ff" },
+];
+
+// Truck dropdown: shows the chosen truck; opens 4 group tabs + a search box (type "1816", "kq",
+// the driver or the transporter's name) and that group's trucks.
 function TruckPicker({ vehicles, value, onPick }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const chosen = vehicles.find((v) => String(v.id) === String(value));
+  const [group, setGroup] = useState(chosen?.group || "local");
   const rootRef = useRef(null);
   const searchRef = useRef(null);
-  const chosen = vehicles.find((v) => String(v.id) === String(value));
   const digits = (no) => no.replace(/\D/g, "").slice(-4);
   const words = norm(q).split(" ").filter(Boolean);
-  const list = vehicles.filter((v) => {
-    const hay = `${norm(v.vehicle_no)} ${v.vehicle_no.replace(/\W/g, "").toLowerCase()} ${norm(v.driver_name || "")}`;
+  const matches = vehicles.filter((v) => {
+    const hay = `${norm(v.vehicle_no)} ${v.vehicle_no.replace(/\W/g, "").toLowerCase()} ${norm(v.sub || "")}`;
     return words.every((w) => hay.includes(w));
   });
+  const count = (g) => matches.filter((v) => v.group === g).length;
+  const list = matches.filter((v) => v.group === group);
+  const G = TRUCK_GROUPS.find((g) => g.key === group);
 
   useEffect(() => {
     if (!open) return;
-    searchRef.current?.focus();
+    if (chosen) setGroup(chosen.group); // open on the chosen truck's group
     rootRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     const close = (e) => !rootRef.current?.contains(e.target) && setOpen(false);
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Searching: jump to a group that has matches when this one has none.
+  useEffect(() => {
+    if (words.length && !count(group)) {
+      const g = TRUCK_GROUPS.find((x) => count(x.key));
+      if (g) setGroup(g.key);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
   function pick(id) {
     onPick(id);
@@ -531,21 +564,7 @@ function TruckPicker({ vehicles, value, onPick }) {
     setQ("");
   }
 
-  const row = (v) => {
-    const on = String(v.id) === String(value);
-    return (
-      <button key={v.id} onClick={() => pick(v.id)} className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left active:bg-primary-container ${on ? "bg-primary-container" : ""}`}>
-        <span className={`w-14 text-[18px] font-extrabold tracking-tight ${on ? "text-primary" : "text-ink-secondary"}`}>{digits(v.vehicle_no)}</span>
-        <span className="flex-1 min-w-0">
-          <span className="block text-[13px] font-semibold text-ink-secondary truncate">{v.vehicle_no}</span>
-          {(v.vehicle_type || v.driver_name) && (
-            <span className="block text-[11.5px] text-ink-mute truncate">{[v.vehicle_type, v.driver_name].filter(Boolean).join(" · ")}</span>
-          )}
-        </span>
-        {on && <Check className="w-5 h-5 text-primary" strokeWidth={2.6} />}
-      </button>
-    );
-  };
+  const chosenG = chosen && TRUCK_GROUPS.find((g) => g.key === chosen.group);
 
   return (
     <div ref={rootRef} className="relative scroll-mt-32">
@@ -554,13 +573,22 @@ function TruckPicker({ vehicles, value, onPick }) {
         aria-expanded={open}
         className={`w-full h-14 px-4 rounded-2xl border-2 bg-white flex items-center gap-3 text-left transition ${open ? "border-primary ring-4 ring-primary/10" : chosen ? "border-primary/50" : "border-hairline"}`}
       >
-        <span className={`w-9 h-9 rounded-xl flex items-center justify-center ${chosen ? "bg-primary text-white" : "bg-surface-container text-ink-mute"}`}>
+        <span
+          className={`w-9 h-9 rounded-xl flex items-center justify-center ${chosen ? "text-white" : "bg-surface-container text-ink-mute"}`}
+          style={chosenG ? { background: chosenG.tint } : undefined}
+        >
           <Truck className="w-5 h-5" />
         </span>
         {chosen ? (
-          <span className="flex-1 min-w-0 flex items-baseline gap-2">
-            <span className="text-[20px] font-extrabold tracking-tight text-ink-secondary">{digits(chosen.vehicle_no)}</span>
-            <span className="text-[12.5px] text-ink-mute truncate">{chosen.vehicle_no}</span>
+          <span className="flex-1 min-w-0">
+            <span className="flex items-baseline gap-2">
+              <span className="text-[19px] font-extrabold tracking-tight text-ink-secondary leading-none">{digits(chosen.vehicle_no)}</span>
+              <span className="text-[12.5px] text-ink-mute truncate">{chosen.vehicle_no}</span>
+            </span>
+            <span className="block text-[10.5px] font-bold uppercase tracking-[0.08em] mt-0.5 truncate" style={{ color: chosenG?.tint }}>
+              {chosenG.top} · {chosenG.label}
+              {chosen.group.startsWith("t-") && chosen.sub ? ` · ${chosen.sub}` : ""}
+            </span>
           </span>
         ) : (
           <span className="flex-1 text-[15px] font-semibold text-ink-mute">No truck</span>
@@ -570,28 +598,77 @@ function TruckPicker({ vehicles, value, onPick }) {
 
       {open && (
         <div className="mt-2 rounded-2xl bg-white border border-hairline shadow-xl overflow-hidden anim-in">
-          <label className="flex items-center gap-2 h-12 px-3.5 border-b border-hairline">
-            <Search className="w-4 h-4 text-primary" />
+          <div className="grid grid-cols-4 gap-1 p-1.5 bg-surface-container-low border-b border-hairline">
+            {TRUCK_GROUPS.map((g) => {
+              const on = g.key === group;
+              const n = count(g.key);
+              return (
+                <button
+                  key={g.key}
+                  onClick={() => setGroup(g.key)}
+                  className={`relative rounded-xl px-1 py-1.5 text-center border transition active:scale-95 ${on ? "shadow-sm" : "border-transparent"} ${!n ? "opacity-45" : ""}`}
+                  style={on ? { background: g.bg, borderColor: g.tint } : undefined}
+                >
+                  <span className="block text-[9px] font-bold uppercase tracking-[0.06em] leading-tight" style={{ color: on ? g.tint : "#8a99a6" }}>
+                    {g.top}
+                  </span>
+                  <span className="block text-[13px] font-bold leading-tight" style={{ color: on ? g.tint : "#1f2b37" }}>
+                    {g.label} <span className="text-[10.5px] font-semibold opacity-70">{n}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <label className="flex items-center gap-2 h-11 px-3.5 border-b border-hairline">
+            <Search className="w-4 h-4" style={{ color: G.tint }} />
             <input
               ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && list.length === 1 && pick(list[0].id)}
-              placeholder="Type truck no. or driver"
+              placeholder="Type truck no., driver or transporter"
               enterKeyHint="search"
               className="flex-1 min-w-0 bg-transparent text-[15px] font-semibold focus:outline-none"
             />
+            {q && (
+              <button onClick={() => setQ("")} aria-label="Clear" className="w-6 h-6 rounded-[999px] bg-surface-container flex items-center justify-center text-ink-mute">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </label>
-          <div className="max-h-[300px] overflow-y-auto divide-y divide-hairline">
+          <div className="max-h-[280px] overflow-y-auto divide-y divide-hairline">
             {!q && (
-              <button onClick={() => pick("")} className={`w-full flex items-center gap-3 px-3.5 py-3 text-left text-[14px] font-semibold ${!chosen ? "bg-primary-container text-primary" : "text-ink-mute"}`}>
+              <button onClick={() => pick("")} className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold ${!chosen ? "bg-primary-container text-primary" : "text-ink-mute"}`}>
                 <span className="w-14 text-center">—</span>
                 <span className="flex-1">No truck</span>
                 {!chosen && <Check className="w-5 h-5" strokeWidth={2.6} />}
               </button>
             )}
-            {list.map(row)}
-            {!list.length && <p className="px-4 py-4 text-[13px] text-ink-mute">No truck matches “{q}”.</p>}
+            {list.map((v) => {
+              const on = String(v.id) === String(value);
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => pick(v.id)}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left active:bg-surface-container"
+                  style={on ? { background: G.bg } : undefined}
+                >
+                  <span className="w-14 text-[18px] font-extrabold tracking-tight" style={{ color: on ? G.tint : "#1f2b37" }}>
+                    {digits(v.vehicle_no)}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[13px] font-semibold text-ink-secondary truncate">{v.vehicle_no}</span>
+                    {(v.vehicle_type || v.sub) && (
+                      <span className="block text-[11.5px] text-ink-mute truncate">{[v.vehicle_type, v.sub].filter(Boolean).join(" · ")}</span>
+                    )}
+                  </span>
+                  {on && <Check className="w-5 h-5" strokeWidth={2.6} style={{ color: G.tint }} />}
+                </button>
+              );
+            })}
+            {!list.length && (
+              <p className="px-4 py-4 text-[13px] text-ink-mute">{q ? `No truck matches “${q}”.` : `No ${G.top.toLowerCase()} ${G.label.toLowerCase()} trucks.`}</p>
+            )}
           </div>
         </div>
       )}
