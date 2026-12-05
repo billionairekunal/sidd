@@ -30,7 +30,9 @@ export const login = route({ auth: false }, async (req, res) => {
   const token = jwt.sign(
     { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role, transporterId: user.transporter_id ?? undefined },
     JWT_SECRET,
-    { expiresIn: "12h" }
+    // LR Creator and transporter logins sit on drivers' phones: log in once, stay logged in.
+    // ponytail: a 1-year token can't be revoked early; switching a transporter off still blocks new LRs.
+    { expiresIn: ["creator", "transporter"].includes(user.role) ? "365d" : "12h" }
   );
 
   res.json({

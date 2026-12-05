@@ -104,6 +104,9 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   LR (`t_*` columns) and is numbered `CODE-n` (not the book series). Per-ton trips need goods weight (kg).
   Profit = client − pay (before GST). Users with role `transporter` have `users.transporter_id` (in the JWT).
   LR list/get are scoped to it; `forUser()` in lrs.js strips rates by role. Dashboard shows the month card.
+  A transporter login gets its own phone screen `src/views/TransporterLR.jsx` (company on top, trucks and
+  trips as buttons, only the needed fields). LR Creator and transporter tokens last 365 days (Office 12 h).
+  Their login list is in git-ignored `data/transporter-logins.txt`.
 - Mobile: phone top bar + drawer + bottom tabs; Gate/Delivery/History/goods lines become cards.
 
 ## Conventions
