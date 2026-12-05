@@ -9,11 +9,13 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     (async () => {
       const form = await e.request.formData();
-      const file = form.getAll("proof").find((f) => f instanceof File && f.size);
+      // 1st picture = payment screenshot, 2nd (if two were shared) = the bill.
+      const [file, bill] = form.getAll("proof").filter((f) => f instanceof File && f.size);
       const text = ["title", "text", "url"].map((k) => form.get(k)).filter(Boolean).join("\n");
       // The Add Expense page picks these up once, then deletes them.
       const cache = await caches.open("shared");
       if (file) await cache.put("/shared/proof", new Response(file, { headers: { "content-type": file.type } }));
+      if (bill) await cache.put("/shared/bill", new Response(bill, { headers: { "content-type": bill.type } }));
       if (text) await cache.put("/shared/text", new Response(text));
       return Response.redirect("/expenses/add?shared=1", 303);
     })()

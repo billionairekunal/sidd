@@ -119,7 +119,7 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   POST to `/share-target`, keeps the photo in Cache Storage "shared" and opens `/expenses/add?shared=1`
   (no SW yet → `src/app/share-target/route.js` just opens the page). Steps: Proof (Gemini reads amount, date,
   time, txn id/UTR, paid to, app, status — `POST /api/expenses/scan`) → Paid to (past names as you type) →
-  What for (category tiles, truck, reason). Paid by = the login's name. Saves `payment_photo` + `txn_id`,
+  What for (category tiles, truck, reason, bill photo; a 2nd shared picture = the bill). Paid by = the login's name. Saves `payment_photo`, bill `photo`, `txn_id`,
   `txn_time`, `pay_app`; the same `txn_id` twice is refused (409). iPhone has no share target. Guard sends
   logged-out users to `/login?next=…` and back.
 - Mobile: phone top bar + drawer + dark floating bottom bar (Office: Home, New LR, round ＋ Add Expense,

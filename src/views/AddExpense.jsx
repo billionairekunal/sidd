@@ -49,12 +49,11 @@ const STEPS = ["Proof", "Paid to", "What for"];
 async function takeShared() {
   if (!("caches" in window)) return {};
   const cache = await caches.open("shared");
-  const [p, t] = await Promise.all([cache.match("/shared/proof"), cache.match("/shared/text")]);
-  const out = {
-    file: p ? new File([await p.blob()], "shared", { type: p.headers.get("content-type") || "image/jpeg" }) : null,
-    text: t ? await t.text() : "",
-  };
-  await Promise.all([cache.delete("/shared/proof"), cache.delete("/shared/text")]);
+  const keys = ["/shared/proof", "/shared/bill", "/shared/text"];
+  const [p, b, t] = await Promise.all(keys.map((k) => cache.match(k)));
+  const asFile = async (res) => (res ? new File([await res.blob()], "shared", { type: res.headers.get("content-type") || "image/jpeg" }) : null);
+  const out = { file: await asFile(p), bill: await asFile(b), text: t ? await t.text() : "" };
+  await Promise.all(keys.map((k) => cache.delete(k)));
   return out;
 }
 
@@ -73,6 +72,7 @@ export default function AddExpense() {
 
   const [step, setStep] = useState(0);
   const [photo, setPhoto] = useState(null);
+  const [bill, setBill] = useState(null); // bill / receipt photo (optional), saved as the expense's "Bill"
   const [scanning, setScanning] = useState(false);
   const [scan, setScan] = useState(null); // what the screenshot said (status, UPI id, …)
   const [error, setError] = useState("");
@@ -95,7 +95,8 @@ export default function AddExpense() {
     api.vehicles.list(true).then((v) => setVehicles(v.filter((x) => x.status !== "Sold"))).catch(() => {});
     if (new URLSearchParams(location.search).get("shared") === "1") {
       takeShared()
-        .then(({ file, text }) => {
+        .then(({ file, bill, text }) => {
+          if (bill) compressPhoto(bill).then(setBill).catch(() => {});
           if (file) loadPhoto(file);
           else if (text) fill({ ...readText(text), note: text });
         })
@@ -165,6 +166,7 @@ export default function AddExpense() {
         paid_by: user.name,
         reason: f.reason || null,
         payment_photo: photo,
+        photo: bill,
       });
       setSaved(row);
       setStep(3);
@@ -179,6 +181,7 @@ export default function AddExpense() {
     setF(blank());
     setPicked({ category: false, vehicle_id: false });
     setPhoto(null);
+    setBill(null);
     setScan(null);
     setSaved(null);
     setError("");
@@ -399,6 +402,8 @@ export default function AddExpense() {
             )}
           </Section>
 
+          <BillBox bill={bill} onChange={setBill} onError={setError} />
+
           <div className="flex items-center gap-3 rounded-2xl bg-white border border-hairline px-4 py-3">
             <span className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center font-bold">{user.name?.[0]}</span>
             <span className="flex-1 min-w-0">
@@ -415,6 +420,7 @@ export default function AddExpense() {
             </span>
             <span className="flex-1">{f.category}{f.vehicle_id ? ` · ${vehicles.find((v) => String(v.id) === String(f.vehicle_id))?.vehicle_no || ""}` : ""} · {f.exp_date}</span>
             {photo && <span className="flex items-center gap-1 text-[#15803d] font-semibold"><Receipt className="w-3.5 h-3.5" /> proof</span>}
+            {bill && <span className="flex items-center gap-1 text-[#15803d] font-semibold"><FileText className="w-3.5 h-3.5" /> bill</span>}
           </div>
           {error && <Warn>{error}</Warn>}
         </Pane>
@@ -437,6 +443,12 @@ export default function AddExpense() {
           <p className="text-[12.5px] text-ink-mute mt-1">
             {saved.exp_date}{saved.txn_time ? ` ${saved.txn_time}` : ""}{saved.txn_id ? ` · ${saved.txn_id}` : ""} · paid by {saved.paid_by}
           </p>
+          {(saved.has_payment_photo || saved.has_photo) && (
+            <div className="flex gap-2 mt-3">
+              {saved.has_payment_photo && <Saved icon={Receipt}>Payment proof</Saved>}
+              {saved.has_photo && <Saved icon={FileText}>Bill</Saved>}
+            </div>
+          )}
           <div className="w-full max-w-sm grid grid-cols-2 gap-3 mt-8">
             <button onClick={again} className="h-12 rounded-2xl bg-primary text-white font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary/25">
               <Sparkles className="w-4 h-4" /> Add another
@@ -448,6 +460,90 @@ export default function AddExpense() {
         </div>
       )}
     </Shell>
+  );
+}
+
+const Saved = ({ icon: Icon, children }) => (
+  <span className="h-7 px-3 rounded-[999px] bg-emerald-50 text-emerald-700 text-[12px] font-semibold flex items-center gap-1.5">
+    <Icon className="w-3.5 h-3.5" /> {children} <Check className="w-3.5 h-3.5" strokeWidth={3} />
+  </span>
+);
+
+// Bill / receipt photo on the "What for" step: take or pick, preview, tap to see big, change or remove.
+function BillBox({ bill, onChange, onError }) {
+  const camRef = useRef(null);
+  const pickRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [big, setBig] = useState(false);
+
+  async function use(file) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      onChange(await compressPhoto(file));
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const inputs = (
+    <>
+      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { use(e.target.files[0]); e.target.value = ""; }} />
+      <input ref={pickRef} type="file" accept="image/*" hidden onChange={(e) => { use(e.target.files[0]); e.target.value = ""; }} />
+    </>
+  );
+
+  return (
+    <Section label="Bill / receipt (optional)">
+      {inputs}
+      {!bill ? (
+        <div className="rounded-2xl border-2 border-dashed border-[#c9d7de] bg-white p-3 flex items-center gap-3">
+          <span className="w-12 h-12 rounded-xl bg-[#eaf1ff] text-[#1d4ed8] flex items-center justify-center shrink-0">
+            {busy ? <ScanLine className="w-5 h-5 animate-pulse" /> : <FileText className="w-5 h-5" />}
+          </span>
+          <span className="flex-1 min-w-0 text-[12.5px] text-ink-mute leading-snug">
+            <b className="block text-[14px] text-ink-secondary">{busy ? "Adding bill…" : "Add the bill"}</b>
+            Pump slip, shop bill, receipt
+          </span>
+          <button onClick={() => camRef.current?.click()} disabled={busy} aria-label="Take bill photo" className="w-11 h-11 rounded-xl bg-primary text-white flex items-center justify-center shadow-md shadow-primary/25 active:scale-95">
+            <Camera className="w-5 h-5" />
+          </button>
+          <button onClick={() => pickRef.current?.click()} disabled={busy} aria-label="Pick bill from gallery" className="w-11 h-11 rounded-xl bg-white border border-hairline text-primary flex items-center justify-center active:scale-95">
+            <ImagePlus className="w-5 h-5" />
+          </button>
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-white border-2 border-emerald-400/70 p-2.5 flex items-center gap-3 anim-in">
+          <button onClick={() => setBig(true)} aria-label="See bill" className="relative w-16 h-16 rounded-xl overflow-hidden bg-[#0f2a35] shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={bill} alt="Bill" className="w-full h-full object-cover" />
+            <span className="absolute bottom-1 right-1 w-5 h-5 rounded-[999px] bg-emerald-500 text-white flex items-center justify-center">
+              <Check className="w-3 h-3" strokeWidth={3} />
+            </span>
+          </button>
+          <span className="flex-1 min-w-0">
+            <b className="block text-[14px] text-ink-secondary">Bill added</b>
+            <span className="text-[12px] text-ink-mute">Tap to see it</span>
+          </span>
+          <button onClick={() => pickRef.current?.click()} className="h-9 px-3 rounded-xl border border-hairline text-[12.5px] font-semibold text-ink-secondary">
+            Change
+          </button>
+          <button onClick={() => onChange(null)} aria-label="Remove bill" className="w-9 h-9 rounded-xl text-ink-mute hover:text-error flex items-center justify-center">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {big && bill && (
+        <div onClick={() => setBig(false)} className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 anim-in">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={bill} alt="Bill" className="max-w-full max-h-full object-contain rounded-xl" />
+          <button aria-label="Close" className="absolute top-[max(16px,env(safe-area-inset-top))] right-4 w-10 h-10 rounded-[999px] bg-white/15 text-white flex items-center justify-center">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+    </Section>
   );
 }
 
