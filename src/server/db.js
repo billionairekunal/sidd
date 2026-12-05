@@ -48,12 +48,19 @@ const ensureReady = () =>
 
 // Pool full (other instances still hold their connections): the query never ran, so wait and try again.
 const isPoolFull = (e) => /max clients reached|EMAXCONN/i.test(`${e?.message} ${e?.code}`);
+// Old connection already closed: the DB drops sessions idle > 60 s (idle_session_timeout on the
+// postgres role, because a frozen Vercel instance can't run its own idle_timeout and kept the 15
+// pool slots forever). A woken instance's first query can hit that dead socket; it never ran, so
+// retry on a fresh connection. ponytail: a network cut mid-write could in theory run twice.
+const isDeadConn = (e) =>
+  ["57P01", "57P05", "CONNECTION_CLOSED", "CONNECTION_ENDED", "CONNECTION_DESTROYED", "ECONNRESET", "EPIPE"].includes(e?.code);
 async function retryBusy(fn) {
   for (let i = 1; ; i++) {
     try {
       return await fn();
     } catch (e) {
-      if (!isPoolFull(e) || i >= 6) throw e;
+      const dead = isDeadConn(e) && !txStore.getStore() && i <= 2;
+      if ((!isPoolFull(e) && !dead) || i >= 6) throw e;
       await new Promise((r) => setTimeout(r, 400 * i)); // up to ~6 s in all
     }
   }

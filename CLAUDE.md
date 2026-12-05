@@ -50,7 +50,11 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 ## Database notes
 - `DATABASE_URL` must be the Supabase **session pooler, port 5432** (only 15 clients in all: Vercel keeps 3 per
   instance and drops idle ones after 20 s; a full pool is retried for ~6 s in db.js). The transaction pooler (6543)
-  stalled concurrent queries — don't switch back.
+  stalled concurrent queries — don't switch back (re-tested Dec 2026: postgres.js `begin` breaks there).
+  Frozen Vercel instances never run their idle timer, so their connections held all 15 slots for
+  minutes → "Something went wrong". Cure: `ALTER ROLE postgres SET idle_session_timeout = '60s'`
+  (the DB closes idle sessions itself; undo with `RESET idle_session_timeout`); db.js retries a
+  query that hits such a closed connection.
 - **Speed** (DB is in Seoul, ~0.15 s per round trip from India): Vercel runs in `icn1` (Seoul,
   `vercel.json`) next to the DB. Keep round trips few: one query per screen where possible (`LR_FULL`
   in lrs.js loads an LR with items / log / vehicle / route via json_agg; Promise.all the rest). Startup
