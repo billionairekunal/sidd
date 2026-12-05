@@ -12,6 +12,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setUser(getStoredUser());
     setReady(true);
+    // Lets the installed app receive shared payment screenshots (public/sw.js).
+    navigator.serviceWorker?.register("/sw.js").catch(() => {});
   }, []);
 
   // Logging in/out in one tab overwrites the shared localStorage session for

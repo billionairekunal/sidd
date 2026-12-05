@@ -114,7 +114,16 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   A transporter login gets its own phone screen `src/views/TransporterLR.jsx` (company on top, trucks and
   trips as buttons, only the needed fields). LR Creator and transporter tokens last 365 days (Office 12 h).
   Their login list is in git-ignored `data/transporter-logins.txt`.
-- Mobile: phone top bar + drawer + bottom tabs; Gate/Delivery/History/goods lines become cards.
+- **Add Expense from a payment screenshot** (`/expenses/add`, `src/views/AddExpense.jsx`, Office only):
+  installed app (manifest `share_target`) appears in Android's share list; `public/sw.js` catches the
+  POST to `/share-target`, keeps the photo in Cache Storage "shared" and opens `/expenses/add?shared=1`
+  (no SW yet → `src/app/share-target/route.js` just opens the page). Steps: Proof (Gemini reads amount, date,
+  time, txn id/UTR, paid to, app, status — `POST /api/expenses/scan`) → Paid to (past names as you type) →
+  What for (category tiles, truck, reason). Paid by = the login's name. Saves `payment_photo` + `txn_id`,
+  `txn_time`, `pay_app`; the same `txn_id` twice is refused (409). iPhone has no share target. Guard sends
+  logged-out users to `/login?next=…` and back.
+- Mobile: phone top bar + drawer + dark floating bottom bar (Office: Home, New LR, round ＋ Add Expense,
+  History, Expenses); Gate/Delivery/History/goods lines become cards.
 
 ## Conventions
 - Small, focused changes; keep the existing patterns above. Test API changes with curl/node

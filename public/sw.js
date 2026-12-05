@@ -1,0 +1,21 @@
+// Service worker: only catches photos shared to the app (Android share list → "Siddheshwer").
+// Everything else goes to the network as normal (no offline caching).
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "POST" || url.pathname !== "/share-target") return;
+  e.respondWith(
+    (async () => {
+      const form = await e.request.formData();
+      const file = form.getAll("proof").find((f) => f instanceof File && f.size);
+      const text = ["title", "text", "url"].map((k) => form.get(k)).filter(Boolean).join("\n");
+      // The Add Expense page picks these up once, then deletes them.
+      const cache = await caches.open("shared");
+      if (file) await cache.put("/shared/proof", new Response(file, { headers: { "content-type": file.type } }));
+      if (text) await cache.put("/shared/text", new Response(text));
+      return Response.redirect("/expenses/add?shared=1", 303);
+    })()
+  );
+});

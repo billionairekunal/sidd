@@ -202,6 +202,11 @@ CREATE INDEX IF NOT EXISTS expenses_exp_date ON expenses (exp_date);
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS photo text;
 -- Payment proof: screenshot from the payment app (GPay / PhonePe / bank). Same format as photo.
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS payment_photo text;
+-- Read off the payment screenshot (Add Expense): UPI / bank transaction id, time HH:MM, app name.
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS txn_id text;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS txn_time text;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS pay_app text;
+CREATE INDEX IF NOT EXISTS expenses_txn_id ON expenses (txn_id);
 -- Fortnightly client billing (1–15, 16–month end). Rates per route, per client; editable.
 ALTER TABLE clients
   ADD COLUMN IF NOT EXISTS gst_rate double precision NOT NULL DEFAULT 18,

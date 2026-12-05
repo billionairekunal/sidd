@@ -136,29 +136,28 @@ function clean(raw) {
   };
 }
 
-export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
+// Checks the photo in a scan request. Returns an error message or null.
+export function badImage({ image, mimeType } = {}) {
+  if (typeof image !== "string" || !image || !ALLOWED_TYPES.includes(mimeType)) return "Please upload a JPG, PNG or WebP photo.";
+  if (image.length * 0.75 > MAX_IMAGE_BYTES) return "Photo is too large. Please try a smaller photo.";
+  return null;
+}
+
+// Sends parts (photo + prompt) to Gemini with a JSON schema; tries the free models in turn.
+// clean(raw) tidies the answer; an answer that fails good() is kept only if no model does better.
+// Returns { result } or { status, error }.
+export async function askGemini(parts, schema, clean, good = () => true) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(503).json({ error: "Photo scanning isn't set up yet (GEMINI_API_KEY is missing)." });
-  }
-
-  const { image, mimeType } = req.body || {};
-  if (typeof image !== "string" || !image || !ALLOWED_TYPES.includes(mimeType)) {
-    return res.status(400).json({ error: "Please upload a JPG, PNG or WebP photo." });
-  }
-  if (image.length * 0.75 > MAX_IMAGE_BYTES) {
-    return res.status(413).json({ error: "Photo is too large. Please try a smaller photo." });
-  }
-
+  if (!apiKey) return { status: 503, error: "Photo scanning isn't set up yet (GEMINI_API_KEY is missing)." };
   const body = JSON.stringify({
-    contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: image } }, { text: PROMPT }] }],
-    generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: 0 },
+    contents: [{ parts }],
+    generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0 },
   });
 
   let response;
+  let fallback = null;
   // Free models are sometimes busy (503), have per-model daily limits (429), and the lite one
   // now and then answers with nothing found — in all those cases try the next model.
-  let empty = null; // an answer without goods lines, used if no model does better
   for (const model of MODELS) {
     try {
       response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -181,26 +180,32 @@ export const scan = route(requireRole(["owner", "dispatcher", "creator", "transp
     } catch {
       continue;
     }
-    if (result.items.length) return res.json(result); // every LR / invoice has goods lines
-    empty ??= result;
+    if (good(result)) return { result };
+    fallback ??= result;
   }
-  if (empty) return res.json(empty);
+  if (fallback) return { result: fallback };
 
-  if (!response) {
-    return res.status(504).json({ error: "Couldn't reach the scanning service. Check the internet and try again." });
-  }
-  if (response.ok) {
-    return res.status(502).json({ error: "Couldn't understand this photo. Please retake it with the whole LR visible." });
-  }
-
+  if (!response) return { status: 504, error: "Couldn't reach the scanning service. Check the internet and try again." };
+  if (response.ok) return { status: 502, error: "Couldn't understand this photo. Please retake it with everything visible." };
   const status = response.status;
-  const message =
+  const error =
     status === 429
-      ? "Today's free scanning limit is used up. Please fill the form by hand or try again later."
+      ? "Today's free scanning limit is used up. Please fill it by hand or try again later."
       : status === 503 || status === 500
         ? "The scanning service is busy right now. Please try again in a minute."
       : status === 401 || status === 403
         ? "The scanning key was rejected. Please check GEMINI_API_KEY."
         : "The scanning service couldn't read this photo. Please try again.";
-  return res.status(status === 429 ? 429 : 502).json({ error: message });
+  return { status: status === 429 ? 429 : 502, error };
+}
+
+export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
+  const bad = badImage(req.body);
+  if (bad) return res.status(bad.includes("large") ? 413 : 400).json({ error: bad });
+  const { image, mimeType } = req.body;
+  const parts = [{ inline_data: { mime_type: mimeType, data: image } }, { text: PROMPT }];
+  // Every LR / invoice has goods lines, so an answer without them is a last resort.
+  const { result, status, error } = await askGemini(parts, RESPONSE_SCHEMA, clean, (r) => r.items.length);
+  if (error) return res.status(status).json({ error });
+  res.json(result);
 });

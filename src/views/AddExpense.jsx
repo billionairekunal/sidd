@@ -1,0 +1,669 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft, ArrowRight, Building2, CalendarDays, Camera, Check, Clock, Ellipsis, FileText, Fuel, HandCoins,
+  Hash, ImagePlus, Landmark, Lock, Milestone, PackageOpen, Receipt, ScanLine, Search, Smartphone, Sparkles,
+  TriangleAlert, Truck, User, Wallet, Wrench, X,
+} from "lucide-react";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/AuthContext";
+import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expenses";
+import { compressPhoto } from "../lib/image";
+import { todayIST } from "../lib/papers";
+
+// Add Expense from a payment screenshot (shared from PhonePe / GPay, or picked): 1 Proof → 2 Paid to → 3 What for → Saved.
+
+const CAT_LOOK = {
+  "Diesel & Fuel": { icon: Fuel, tint: "#c2410c", bg: "#fff4ec" },
+  "Driver Payment": { icon: HandCoins, tint: "#7c3aed", bg: "#f5f0ff" },
+  "Trip Payment": { icon: Truck, tint: "#13829f", bg: "#e3f2f6" },
+  "FASTag & Toll": { icon: Milestone, tint: "#0f766e", bg: "#e8f7f4" },
+  "Maintenance & Repairs": { icon: Wrench, tint: "#b45309", bg: "#fdf6e3" },
+  "Mathadi & Loading": { icon: PackageOpen, tint: "#4d7c0f", bg: "#f1f8e6" },
+  "RTO & Papers": { icon: FileText, tint: "#1d4ed8", bg: "#eaf1ff" },
+  Salary: { icon: Wallet, tint: "#be185d", bg: "#fdeef5" },
+  "GPS & Office": { icon: Building2, tint: "#475569", bg: "#eef2f6" },
+  "Personal & Owner": { icon: User, tint: "#9333ea", bg: "#f7efff" },
+  Other: { icon: Ellipsis, tint: "#6b7a87", bg: "#f1f4f7" },
+};
+
+const REASONS = {
+  "Diesel & Fuel": ["Diesel", "AdBlue"],
+  "Driver Payment": ["Advance", "Bhatta"],
+  "Trip Payment": ["Trip payment", "Bhada"],
+  "FASTag & Toll": ["FASTag recharge", "Toll"],
+  "Maintenance & Repairs": ["Tyre", "Service", "Repair", "Puncture"],
+  "Mathadi & Loading": ["Mathadi", "Unloading"],
+  "RTO & Papers": ["Insurance", "Permit", "PUC"],
+  Salary: ["Salary"],
+  "GPS & Office": ["GPS recharge", "Office"],
+};
+
+const norm = (s = "") => s.toLowerCase().replace(/[^a-z0-9ऀ-ॿ]+/g, " ").trim();
+const STEPS = ["Proof", "Paid to", "What for"];
+
+// Old shares can leave a photo in the cache; the page takes it once.
+async function takeShared() {
+  if (!("caches" in window)) return {};
+  const cache = await caches.open("shared");
+  const [p, t] = await Promise.all([cache.match("/shared/proof"), cache.match("/shared/text")]);
+  const out = {
+    file: p ? new File([await p.blob()], "shared", { type: p.headers.get("content-type") || "image/jpeg" }) : null,
+    text: t ? await t.text() : "",
+  };
+  await Promise.all([cache.delete("/shared/proof"), cache.delete("/shared/text")]);
+  return out;
+}
+
+// Shared text without a photo (some apps share "Paid ₹500 to X … UPI Ref 1234…").
+function readText(text) {
+  const amount = text.match(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?)/i)?.[1]?.replace(/,/g, "") || "";
+  const txnId = text.match(/(?:utr|upi ref(?:erence)?|transaction id|txn id|ref(?:erence)? no)\.?[:\s#]*([a-z0-9]{8,})/i)?.[1] || "";
+  const paidTo = text.match(/to\s+([A-Za-z][A-Za-z .&]{2,40}?)(?:\s+(?:on|via|using|upi|ref)|[,.\n]|$)/i)?.[1]?.trim() || "";
+  return { amount, txnId, paidTo };
+}
+
+export default function AddExpense() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const isOffice = ["owner", "dispatcher"].includes(user?.role);
+
+  const [step, setStep] = useState(0);
+  const [photo, setPhoto] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [scan, setScan] = useState(null); // what the screenshot said (status, UPI id, …)
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null);
+  const [payees, setPayees] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
+  const blank = () => ({ amount: "", exp_date: todayIST(), txn_time: "", txn_id: "", pay_app: "", paid_to: "", category: "Other", vehicle_id: "", reason: "" });
+  const [f, setF] = useState(blank);
+  const [picked, setPicked] = useState({ category: false, vehicle_id: false });
+  const fileRef = useRef(null);
+  const cameraRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOffice) {
+      takeShared().catch(() => {}); // not theirs to add: drop it
+      return;
+    }
+    api.expenses.list({}).then((d) => setPayees(d.payees || [])).catch(() => {});
+    api.vehicles.list(true).then((v) => setVehicles(v.filter((x) => x.status !== "Sold"))).catch(() => {});
+    if (new URLSearchParams(location.search).get("shared") === "1") {
+      takeShared()
+        .then(({ file, text }) => {
+          if (file) loadPhoto(file);
+          else if (text) fill({ ...readText(text), note: text });
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOffice]);
+
+  const known = useMemo(() => new Map(payees.map((p) => [norm(p.name), p])), [payees]);
+
+  // Sets fields; category / truck keep following the name + reason until picked by hand.
+  function set(patch) {
+    setF((x) => {
+      const n = { ...x, ...patch };
+      const past = known.get(norm(n.paid_to));
+      if (!picked.category && ("paid_to" in patch || "reason" in patch)) {
+        const g = guessCategory(n.paid_to, n.reason);
+        n.category = g === "Other" && past?.category ? past.category : g;
+      }
+      if (!picked.vehicle_id && ("paid_to" in patch || "reason" in patch)) {
+        const v = guessVehicle(`${n.paid_to} ${n.reason}`, vehicles)?.id || past?.vehicle_id;
+        if (v) n.vehicle_id = String(v);
+      }
+      return n;
+    });
+  }
+
+  function fill(d) {
+    // A scanned name that matches a past payee uses that spelling (keeps "By person" totals together).
+    const name = d.paidTo || "";
+    const match = name && payees.find((p) => norm(p.name) === norm(name));
+    set({
+      amount: d.amount || "",
+      exp_date: d.date || todayIST(),
+      txn_time: d.time || "",
+      txn_id: d.txnId || "",
+      pay_app: d.app || "",
+      paid_to: match?.name || name,
+      reason: d.note && d.note.length < 60 ? d.note : "",
+    });
+    setScan(d);
+  }
+
+  async function loadPhoto(file) {
+    setError("");
+    try {
+      const url = await compressPhoto(file, { maxSide: 1600, maxBytes: 340_000 });
+      setPhoto(url);
+      setScanning(true);
+      const [head, data] = url.split(",");
+      const d = await api.expenses.scan(data, head.slice(5, head.indexOf(";")));
+      fill(d);
+      if (!d.amount) setError("Couldn't read the amount. Please type it.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      const row = await api.expenses.create({
+        ...f,
+        paid_by: user.name,
+        reason: f.reason || null,
+        payment_photo: photo,
+      });
+      setSaved(row);
+      setStep(3);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function again() {
+    setF(blank());
+    setPicked({ category: false, vehicle_id: false });
+    setPhoto(null);
+    setScan(null);
+    setSaved(null);
+    setError("");
+    setStep(0);
+  }
+
+  if (!user) return null;
+  if (!isOffice) {
+    return (
+      <Shell onClose={() => router.replace("/")}>
+        <div className="flex-1 flex flex-col items-center justify-center text-center px-8 gap-3">
+          <div className="w-16 h-16 rounded-2xl bg-[#fde8e8] text-error flex items-center justify-center">
+            <Lock className="w-7 h-7" />
+          </div>
+          <p className="text-[18px] font-bold text-ink-secondary">Only the Office can add payment proofs</p>
+          <p className="text-[13.5px] text-ink-mute">Ask the office to add this expense. Nothing was saved.</p>
+          <Link href="/" className="mt-2 h-11 px-6 inline-flex items-center rounded-xl bg-primary text-white font-semibold">
+            Go back
+          </Link>
+        </div>
+      </Shell>
+    );
+  }
+
+  const amountOk = Number(f.amount) > 0;
+  const look = CAT_LOOK[f.category] || CAT_LOOK.Other;
+
+  return (
+    <Shell
+      step={step}
+      onBack={step > 0 && step < 3 ? () => { setError(""); setStep(step - 1); } : null}
+      onClose={() => (history.length > 1 ? router.back() : router.replace("/expenses"))}
+    >
+      {step === 0 && (
+        <Pane
+          title={photo ? "Check the payment" : "Add a payment proof"}
+          sub={photo ? "Read from the screenshot. Tap anything to fix it." : "Share a screenshot from PhonePe, GPay or any app — or pick one here."}
+          footer={
+            photo && (
+              <Next disabled={!amountOk || scanning} onClick={() => { setError(""); setStep(1); }}>
+                {scanning ? "Reading…" : "Looks right"}
+              </Next>
+            )
+          }
+        >
+          {!photo ? (
+            <div className="space-y-3">
+              <button
+                onClick={() => fileRef.current?.click()}
+                className="w-full rounded-3xl border-2 border-dashed border-primary/35 bg-gradient-to-br from-[#eef8fb] to-white p-6 flex flex-col items-center gap-3 active:scale-[0.99] transition"
+              >
+                <span className="w-16 h-16 rounded-2xl bg-primary text-white flex items-center justify-center shadow-lg shadow-primary/30">
+                  <ImagePlus className="w-7 h-7" />
+                </span>
+                <span className="text-[16px] font-bold text-ink-secondary">Pick payment screenshot</span>
+                <span className="text-[12.5px] text-ink-mute">Amount, date, transaction ID and name fill themselves</span>
+              </button>
+              <div className="grid grid-cols-2 gap-3">
+                <button onClick={() => cameraRef.current?.click()} className="h-12 rounded-2xl bg-white border border-hairline flex items-center justify-center gap-2 text-[14px] font-semibold text-ink-secondary">
+                  <Camera className="w-4 h-4 text-primary" /> Take photo
+                </button>
+                <button onClick={() => { setScan(null); setStep(1); }} className="h-12 rounded-2xl bg-white border border-hairline text-[14px] font-semibold text-ink-mute">
+                  Type by hand
+                </button>
+              </div>
+              <div className="rounded-2xl bg-white border border-hairline p-4 flex gap-3">
+                <Smartphone className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                <p className="text-[12.5px] text-ink-mute leading-relaxed">
+                  <b className="text-ink-secondary">Faster:</b> in PhonePe / GPay open the payment → <b>Share</b> → pick <b>Siddheshwer</b>. (Android, with the app installed.)
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <Proof photo={photo} scanning={scanning} status={scan?.status} onChange={() => fileRef.current?.click()} />
+              {scan?.duplicate && <Warn>{scan.duplicate}</Warn>}
+              {scan?.status === "failed" && <Warn>This payment shows as FAILED. Save it only if the money really went.</Warn>}
+              {scan?.status === "pending" && <Warn tone="amber">This payment is still PENDING.</Warn>}
+              {!scanning && (
+                <>
+                  <label className="block rounded-3xl bg-gradient-to-br from-[#0f2a35] to-[#13829f] text-white px-5 py-4 shadow-lg shadow-primary/20">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/70">Amount paid</span>
+                    <span className="flex items-baseline gap-1 mt-1">
+                      <span className="text-[28px] font-bold text-white/80">₹</span>
+                      <input
+                        inputMode="decimal"
+                        value={f.amount}
+                        onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, "") })}
+                        placeholder="0"
+                        className="w-full bg-transparent text-[38px] font-extrabold tracking-tight placeholder:text-white/40 focus:outline-none"
+                      />
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Field icon={CalendarDays} label="Date">
+                      <input type="date" value={f.exp_date} onChange={(e) => set({ exp_date: e.target.value })} className={fieldInput} />
+                    </Field>
+                    <Field icon={Clock} label="Time">
+                      <input type="time" value={f.txn_time} onChange={(e) => set({ txn_time: e.target.value })} className={fieldInput} />
+                    </Field>
+                    <Field icon={Hash} label="Transaction ID" wide>
+                      <input value={f.txn_id} onChange={(e) => set({ txn_id: e.target.value.replace(/\s/g, "") })} placeholder="UTR / UPI ref" className={`${fieldInput} font-mono tracking-wide`} />
+                    </Field>
+                    <Field icon={User} label="Paid to" wide>
+                      <input value={f.paid_to} onChange={(e) => set({ paid_to: e.target.value })} placeholder="Name" className={fieldInput} />
+                      {scan?.paidToId && <span className="block text-[11.5px] text-ink-mute truncate">{scan.paidToId}</span>}
+                    </Field>
+                    <Field icon={Smartphone} label="App">
+                      <input value={f.pay_app} onChange={(e) => set({ pay_app: e.target.value })} placeholder="PhonePe" className={fieldInput} />
+                    </Field>
+                    <Field icon={Landmark} label="From">
+                      <span className="block text-[14px] font-semibold text-ink-secondary truncate">{scan?.fromAccount || "—"}</span>
+                    </Field>
+                  </div>
+                  {scan?.note && (
+                    <p className="text-[12.5px] text-ink-mute bg-white rounded-2xl border border-hairline px-4 py-3">
+                      <b className="text-ink-secondary">Note on payment:</b> {scan.note}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {error && <Warn>{error}</Warn>}
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && loadPhoto(e.target.files[0])} />
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files[0] && loadPhoto(e.target.files[0])} />
+        </Pane>
+      )}
+
+      {step === 1 && (
+        <PaidTo
+          f={f}
+          scan={scan}
+          photo={photo}
+          payees={payees}
+          vehicles={vehicles}
+          onPick={(p) => {
+            // A known payee brings their usual category + truck.
+            setPicked({ category: !!p.category, vehicle_id: !!p.vehicle_id });
+            setF((x) => ({ ...x, paid_to: p.name, category: p.category || x.category, vehicle_id: p.vehicle_id ? String(p.vehicle_id) : x.vehicle_id }));
+          }}
+          onType={(v) => set({ paid_to: v })}
+          onAmount={(v) => set({ amount: v })}
+          onNext={() => setStep(2)}
+        />
+      )}
+
+      {step === 2 && (
+        <Pane
+          title="What was it for?"
+          sub={<>{rupees(f.amount)} to <b className="text-ink-secondary">{f.paid_to}</b></>}
+          footer={
+            <Next onClick={save} disabled={saving} tone="save">
+              {saving ? "Saving…" : `Save ${rupees(f.amount)}`}
+            </Next>
+          }
+        >
+          <div className="grid grid-cols-3 gap-2">
+            {CATEGORY_KEYS.map((c) => {
+              const L = CAT_LOOK[c] || CAT_LOOK.Other;
+              const on = f.category === c;
+              return (
+                <button
+                  key={c}
+                  onClick={() => { setPicked((p) => ({ ...p, category: true })); setF((x) => ({ ...x, category: c })); }}
+                  className={`relative rounded-2xl p-2.5 pt-3 flex flex-col items-center gap-1.5 text-center border-2 transition active:scale-95 ${on ? "shadow-md" : "border-transparent bg-white"}`}
+                  style={on ? { borderColor: L.tint, background: L.bg } : undefined}
+                >
+                  {on && (
+                    <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-[999px] flex items-center justify-center text-white" style={{ background: L.tint }}>
+                      <Check className="w-3 h-3" strokeWidth={3} />
+                    </span>
+                  )}
+                  <span className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: L.bg, color: L.tint }}>
+                    <L.icon className="w-5 h-5" />
+                  </span>
+                  <span className="text-[11.5px] font-semibold leading-tight text-ink-secondary">{c}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <Section label="Truck">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 pb-1">
+              {[{ id: "", vehicle_no: "No truck" }, ...vehicles].map((v) => {
+                const on = String(f.vehicle_id) === String(v.id);
+                const digits = v.id ? v.vehicle_no.replace(/\D/g, "").slice(-4) : "";
+                return (
+                  <button
+                    key={v.id || "none"}
+                    onClick={() => { setPicked((p) => ({ ...p, vehicle_id: true })); setF((x) => ({ ...x, vehicle_id: String(v.id) })); }}
+                    className={`shrink-0 rounded-2xl px-3.5 py-2 border-2 text-left transition ${on ? "border-primary bg-primary-container" : "border-hairline bg-white"}`}
+                  >
+                    {v.id ? (
+                      <>
+                        <span className={`block text-[16px] font-extrabold leading-none ${on ? "text-primary" : "text-ink-secondary"}`}>{digits}</span>
+                        <span className="block text-[10px] text-ink-mute mt-0.5">{v.vehicle_no}</span>
+                      </>
+                    ) : (
+                      <span className={`block text-[13px] font-semibold py-1.5 ${on ? "text-primary" : "text-ink-mute"}`}>No truck</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section label="Reason (optional)">
+            <input value={f.reason} onChange={(e) => set({ reason: e.target.value })} placeholder="e.g. Diesel for Pune trip" className="w-full h-12 px-4 rounded-2xl border border-hairline bg-white text-[15px] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15" />
+            {(REASONS[f.category] || []).length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                {REASONS[f.category].map((r) => (
+                  <button key={r} onClick={() => setF((x) => ({ ...x, reason: x.reason ? `${x.reason} ${r}` : r }))} className="h-8 px-3 rounded-[999px] bg-white border border-hairline text-[12.5px] font-semibold text-ink-secondary active:bg-primary-container">
+                    + {r}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Section>
+
+          <div className="flex items-center gap-3 rounded-2xl bg-white border border-hairline px-4 py-3">
+            <span className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center font-bold">{user.name?.[0]}</span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[11px] font-bold uppercase tracking-[0.12em] text-ink-mute">Paid by</span>
+              <span className="block text-[15px] font-bold text-ink-secondary truncate">{user.name}</span>
+            </span>
+            <span className="text-[11px] text-ink-mute flex items-center gap-1">
+              <Lock className="w-3 h-3" /> your login
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-[12.5px] text-ink-mute">
+            <span className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: look.bg, color: look.tint }}>
+              <look.icon className="w-4 h-4" />
+            </span>
+            <span className="flex-1">{f.category}{f.vehicle_id ? ` · ${vehicles.find((v) => String(v.id) === String(f.vehicle_id))?.vehicle_no || ""}` : ""} · {f.exp_date}</span>
+            {photo && <span className="flex items-center gap-1 text-[#15803d] font-semibold"><Receipt className="w-3.5 h-3.5" /> proof</span>}
+          </div>
+          {error && <Warn>{error}</Warn>}
+        </Pane>
+      )}
+
+      {step === 3 && saved && (
+        <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
+          <div className="relative">
+            <span className="absolute inset-0 rounded-[999px] bg-emerald-400/30 animate-ping" />
+            <span className="relative w-24 h-24 rounded-[999px] bg-gradient-to-br from-emerald-400 to-emerald-600 text-white flex items-center justify-center shadow-xl shadow-emerald-500/30 anim-pop">
+              <Check className="w-12 h-12" strokeWidth={3} />
+            </span>
+          </div>
+          <p className="mt-6 text-[13px] font-bold uppercase tracking-[0.16em] text-emerald-600">Expense saved</p>
+          <p className="mt-1 text-[40px] font-extrabold tracking-tight text-ink-secondary">{rupees(saved.amount)}</p>
+          <p className="text-[15px] text-ink-mute">
+            to <b className="text-ink-secondary">{saved.paid_to}</b> · {saved.category}
+            {saved.vehicle_no ? ` · ${saved.vehicle_no}` : ""}
+          </p>
+          <p className="text-[12.5px] text-ink-mute mt-1">
+            {saved.exp_date}{saved.txn_time ? ` ${saved.txn_time}` : ""}{saved.txn_id ? ` · ${saved.txn_id}` : ""} · paid by {saved.paid_by}
+          </p>
+          <div className="w-full max-w-sm grid grid-cols-2 gap-3 mt-8">
+            <button onClick={again} className="h-12 rounded-2xl bg-primary text-white font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary/25">
+              <Sparkles className="w-4 h-4" /> Add another
+            </button>
+            <Link href="/expenses" className="h-12 rounded-2xl bg-white border border-hairline text-ink-secondary font-bold flex items-center justify-center">
+              See expenses
+            </Link>
+          </div>
+        </div>
+      )}
+    </Shell>
+  );
+}
+
+const fieldInput = "w-full bg-transparent text-[14px] font-semibold text-ink-secondary placeholder:text-[#a7b3bd] focus:outline-none";
+
+function Shell({ step, onBack, onClose, children }) {
+  return (
+    <div className="min-h-[100dvh] bg-gradient-to-b from-[#eaf4f7] via-canvas-soft to-canvas-soft font-sans flex flex-col">
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col">
+        <header className="sticky top-0 z-10 px-3 pt-[max(10px,env(safe-area-inset-top))] pb-2 bg-[#eaf4f7]/90 backdrop-blur">
+          <div className="flex items-center gap-2 h-11">
+            <button onClick={onBack || onClose} aria-label={onBack ? "Back" : "Close"} className="w-10 h-10 rounded-xl flex items-center justify-center text-ink-secondary active:bg-white">
+              {onBack ? <ArrowLeft className="w-5 h-5" /> : <X className="w-5 h-5" />}
+            </button>
+            <p className="flex-1 text-[16px] font-bold text-ink-secondary">Add Expense</p>
+            {onBack && (
+              <button onClick={onClose} aria-label="Close" className="w-10 h-10 rounded-xl flex items-center justify-center text-ink-mute active:bg-white">
+                <X className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+          {step !== undefined && step < 3 && (
+            <div className="flex gap-1.5 px-1 mt-1">
+              {STEPS.map((s, i) => (
+                <div key={s} className="flex-1">
+                  <div className={`h-1.5 rounded-[999px] transition-colors duration-300 ${i <= step ? "bg-primary" : "bg-[#cfdde4]"}`} />
+                  <p className={`text-[10.5px] font-semibold mt-1 ${i === step ? "text-primary" : "text-ink-mute"}`}>
+                    {i + 1}. {s}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </header>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Pane({ title, sub, footer, children }) {
+  return (
+    <>
+      <div className="flex-1 px-5 pt-3 pb-28 space-y-4 anim-in">
+        <div>
+          <h1 className="text-[22px] font-extrabold tracking-tight text-ink-secondary">{title}</h1>
+          {sub && <p className="text-[13.5px] text-ink-mute mt-0.5">{sub}</p>}
+        </div>
+        {children}
+      </div>
+      {footer && (
+        <div className="fixed bottom-0 inset-x-0 z-10 bg-gradient-to-t from-canvas-soft via-canvas-soft to-transparent pt-6 pb-[max(14px,env(safe-area-inset-bottom))]">
+          <div className="max-w-md mx-auto px-5">{footer}</div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Next({ children, onClick, disabled, tone }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`w-full h-14 rounded-2xl text-white text-[16px] font-bold flex items-center justify-center gap-2 shadow-xl transition active:scale-[0.98] disabled:opacity-45 disabled:shadow-none ${
+        tone === "save" ? "bg-gradient-to-r from-emerald-500 to-emerald-600 shadow-emerald-500/30" : "bg-gradient-to-r from-[#0f2a35] to-primary shadow-primary/30"
+      }`}
+    >
+      {children}
+      {tone === "save" ? <Check className="w-5 h-5" strokeWidth={2.6} /> : <ArrowRight className="w-5 h-5" />}
+    </button>
+  );
+}
+
+function Proof({ photo, scanning, status, onChange }) {
+  const pill = { success: ["Successful", "bg-emerald-500"], pending: ["Pending", "bg-amber-500"], failed: ["Failed", "bg-red-500"] }[status];
+  return (
+    <div className="relative rounded-3xl overflow-hidden bg-[#0f2a35] shadow-lg">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={photo} alt="Payment screenshot" className={`w-full max-h-[34vh] object-contain transition ${scanning ? "opacity-70" : ""}`} />
+      {scanning && (
+        <>
+          <div className="absolute inset-x-0 h-24 anim-scan bg-gradient-to-b from-transparent via-[#5eead4]/45 to-transparent" />
+          <div className="absolute inset-x-0 h-0.5 anim-scan-line bg-[#5eead4] shadow-[0_0_16px_4px_rgba(94,234,212,0.7)]" />
+          <span className="absolute bottom-3 left-1/2 -translate-x-1/2 h-9 px-4 rounded-[999px] bg-black/60 backdrop-blur text-white text-[13px] font-semibold flex items-center gap-2">
+            <ScanLine className="w-4 h-4 animate-pulse" /> <span className="whitespace-nowrap">Reading payment…</span>
+          </span>
+        </>
+      )}
+      {!scanning && (
+        <>
+          {pill && (
+            <span className={`absolute top-3 left-3 h-7 px-3 rounded-[999px] text-white text-[12px] font-bold flex items-center gap-1.5 ${pill[1]}`}>
+              {status === "success" ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : <TriangleAlert className="w-3.5 h-3.5" />} {pill[0]}
+            </span>
+          )}
+          <button onClick={onChange} className="absolute top-3 right-3 h-7 px-3 rounded-[999px] bg-white/90 text-ink-secondary text-[12px] font-semibold">
+            Change
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Field({ icon: Icon, label, wide, children }) {
+  return (
+    <label className={`rounded-2xl bg-white border border-hairline px-3.5 py-2.5 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 ${wide ? "col-span-2" : ""}`}>
+      <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute mb-0.5">
+        <Icon className="w-3.5 h-3.5 text-primary" /> {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function Section({ label, children }) {
+  return (
+    <div>
+      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink-mute mb-2">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+function Warn({ children, tone }) {
+  return (
+    <p className={`flex gap-2 rounded-2xl px-4 py-3 text-[13px] font-medium ${tone === "amber" ? "bg-amber-50 text-amber-800" : "bg-[#fde8e8] text-[#991b1b]"}`}>
+      <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" /> <span>{children}</span>
+    </p>
+  );
+}
+
+// Step 2: who was paid. Suggestions from past expenses as you type.
+function PaidTo({ f, scan, photo, payees, vehicles, onPick, onType, onAmount, onNext }) {
+  const inputRef = useRef(null);
+  useEffect(() => inputRef.current?.focus(), []);
+  const q = norm(f.paid_to);
+  const words = q.split(" ").filter(Boolean);
+  let list = words.length ? payees.filter((p) => words.every((w) => norm(p.name).includes(w))) : payees;
+  // Nothing has every word (e.g. scanned "M/S Bharat Petroleum Corp"): close names sharing a longer word.
+  if (!list.length) {
+    const hits = (p) => words.filter((w) => w.length >= 4 && norm(p.name).split(" ").includes(w)).length;
+    list = payees.filter((p) => hits(p)).sort((a, b) => hits(b) - hits(a));
+  }
+  list = list.slice(0, 7);
+  const exact = payees.some((p) => norm(p.name) === q);
+  const truck = (id) => vehicles.find((v) => v.id === id)?.vehicle_no;
+
+  return (
+    <Pane
+      title="Who did you pay?"
+      sub={scan?.paidTo ? <>Screenshot says <b className="text-ink-secondary">{scan.paidTo}</b>{scan.paidToId ? ` · ${scan.paidToId}` : ""}</> : "Type a name — past ones show up."}
+      footer={
+        <Next disabled={!f.paid_to.trim() || !(Number(f.amount) > 0)} onClick={onNext}>
+          Next
+        </Next>
+      }
+    >
+      {!photo && (
+        <label className="block rounded-2xl bg-white border border-hairline px-4 py-2.5 focus-within:border-primary">
+          <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute">Amount</span>
+          <span className="flex items-baseline gap-1">
+            <span className="text-[22px] font-bold text-ink-mute">₹</span>
+            <input inputMode="decimal" value={f.amount} onChange={(e) => onAmount(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className="w-full bg-transparent text-[28px] font-extrabold focus:outline-none" />
+          </span>
+        </label>
+      )}
+      <label className="flex items-center gap-3 h-14 px-4 rounded-2xl bg-white border-2 border-primary/60 shadow-sm focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/10">
+        <Search className="w-5 h-5 text-primary shrink-0" />
+        <input
+          ref={inputRef}
+          value={f.paid_to}
+          onChange={(e) => onType(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && f.paid_to.trim() && onNext()}
+          placeholder="Person, shop or pump"
+          enterKeyHint="next"
+          className="flex-1 min-w-0 bg-transparent text-[17px] font-semibold text-ink-secondary focus:outline-none"
+        />
+        {f.paid_to && (
+          <button onClick={() => onType("")} aria-label="Clear" className="w-7 h-7 rounded-[999px] bg-surface-container flex items-center justify-center text-ink-mute">
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </label>
+      <div className="rounded-2xl bg-white border border-hairline overflow-hidden divide-y divide-hairline">
+        {list.map((p) => {
+          const L = CAT_LOOK[p.category] || CAT_LOOK.Other;
+          const on = norm(p.name) === q;
+          return (
+            <button key={p.name} onClick={() => onPick(p)} className={`w-full flex items-center gap-3 px-4 py-3 text-left active:bg-primary-container ${on ? "bg-primary-container" : ""}`}>
+              <span className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: L.bg, color: L.tint }}>
+                <L.icon className="w-5 h-5" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-semibold text-ink-secondary truncate">{p.name}</span>
+                <span className="block text-[11.5px] text-ink-mute truncate">
+                  {p.category}{p.vehicle_id && truck(p.vehicle_id) ? ` · ${truck(p.vehicle_id)}` : ""} · {p.n} time{p.n === 1 ? "" : "s"}
+                </span>
+              </span>
+              {on ? <Check className="w-5 h-5 text-primary" strokeWidth={2.6} /> : <ArrowRight className="w-4 h-4 text-[#b5c2cb]" />}
+            </button>
+          );
+        })}
+        {f.paid_to.trim() && !exact && (
+          <div className="flex items-center gap-3 px-4 py-3 bg-[#f7fbfc]">
+            <span className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </span>
+            <span className="text-[13px] text-ink-mute">
+              New name: <b className="text-ink-secondary">{f.paid_to.trim()}</b>
+            </span>
+          </div>
+        )}
+        {!list.length && !f.paid_to.trim() && <p className="px-4 py-4 text-[13px] text-ink-mute">No past names yet.</p>}
+      </div>
+    </Pane>
+  );
+}

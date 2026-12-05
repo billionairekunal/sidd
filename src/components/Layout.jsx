@@ -22,6 +22,7 @@ import {
   HandCoins,
   Users,
   Handshake,
+  Plus,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -107,12 +108,14 @@ const ROLE_LABEL = {
 const Logo = () => <BrandLogo size={34} />;
 
 // Bottom tab bar on phones: each role's most-used screens (everything else is in the ☰ drawer).
+// `fab` = the raised round button in the middle (Office: Add Expense).
 const BOTTOM_TABS = {
   office: [
     { to: "/", label: "Home", icon: LayoutDashboard },
     { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
+    { to: "/expenses/add", label: "Expense", icon: Plus, fab: true },
     { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
-    { to: "/payments", label: "Payments", icon: Wallet },
+    { to: "/expenses", label: "Expenses", icon: Receipt },
   ],
   creator: [
     { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
@@ -304,47 +307,54 @@ export default function Layout({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-canvas-soft pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-canvas-soft pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-0">
           {children}
         </main>
 
-        {/* Phone bottom tabs */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-hairline pb-[env(safe-area-inset-bottom)]">
-          <ul className="flex h-16">
+        {/* Phone bottom tabs: a dark floating bar; Office gets the round ＋ (Add Expense) in the middle. */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pointer-events-none">
+          <ul className="pointer-events-auto relative flex h-[62px] rounded-[22px] bg-[#0f2a35]/95 backdrop-blur shadow-[0_12px_32px_-8px_rgba(15,42,53,0.55)] ring-1 ring-white/5">
             {bottomTabs.map((item) => {
-              const { to, label, icon: Icon } = item;
+              const { to, label, icon: Icon, fab } = item;
               const active = isActive(item);
+              if (fab) {
+                return (
+                  <li key={to} className="flex-1 flex justify-center">
+                    <Link href={to} aria-label="Add expense" className="relative -mt-6 flex flex-col items-center gap-1">
+                      <span className="w-[58px] h-[58px] rounded-[999px] bg-gradient-to-br from-[#2dd4bf] via-[#13829f] to-[#0e6a83] text-white flex items-center justify-center ring-[5px] ring-canvas-soft shadow-[0_8px_20px_-4px_rgba(19,130,159,0.8)] active:scale-95 transition-transform">
+                        <Icon className="w-7 h-7" strokeWidth={2.6} />
+                      </span>
+                      <span className="text-[10.5px] font-bold text-[#7ee0d3] -mt-0.5">{label}</span>
+                    </Link>
+                  </li>
+                );
+              }
               return (
                 <li key={to} className="flex-1">
                   <Link
                     href={to}
-                    className={`h-full flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-                      active ? "text-primary" : "text-[#6b7f8d]"
+                    className={`relative h-full flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors ${
+                      active ? "text-white" : "text-white/55"
                     }`}
                   >
-                    <span
-                      className={`w-12 h-7 flex items-center justify-center rounded-[999px] transition-colors ${
-                        active ? "bg-primary-container" : ""
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" strokeWidth={active ? 2.2 : 1.8} />
-                    </span>
+                    {active && <span className="absolute top-1.5 w-8 h-[3px] rounded-[999px] bg-[#2dd4bf] shadow-[0_0_10px_rgba(45,212,191,0.9)]" />}
+                    <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.3 : 1.8} />
                     {label}
                   </Link>
                 </li>
               );
             })}
-            <li className="flex-1">
-              <button
-                onClick={() => setDrawerOpen(true)}
-                className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#6b7f8d]"
-              >
-                <span className="w-12 h-7 flex items-center justify-center">
-                  <Menu className="w-5 h-5" strokeWidth={1.8} />
-                </span>
-                More
-              </button>
-            </li>
+            {!bottomTabs.some((t) => t.fab) && (
+              <li className="flex-1">
+                <button
+                  onClick={() => setDrawerOpen(true)}
+                  className="w-full h-full flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold text-white/55"
+                >
+                  <Menu className="w-[21px] h-[21px]" strokeWidth={1.8} />
+                  More
+                </button>
+              </li>
+            )}
           </ul>
         </nav>
       </div>

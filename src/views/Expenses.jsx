@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Download,
-  Pencil, Plus, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
+  Pencil, Plus, ScanLine, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
 } from "lucide-react";
+import Link from "next/link";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
@@ -182,7 +183,7 @@ export default function Expenses() {
     (!day || r.exp_date === day) &&
     (skip === "truck" || truck === "all" || (truck === "none" ? !r.vehicle_no : r.vehicle_no === truck)) &&
     (skip === "person" || !person || r.paid_to === person) &&
-    (!q || norm(`${r.paid_to} ${r.reason} ${r.paid_by} ${r.vehicle_no} ${r.amount}`).includes(norm(q)));
+    (!q || norm(`${r.paid_to} ${r.reason} ${r.paid_by} ${r.vehicle_no} ${r.amount} ${r.txn_id || ""}`).includes(norm(q)));
   const shown = useMemo(() => rows.filter((r) => match(r)), [rows, payer, cat, day, truck, person, q]);
   const total = sum(rows);
   const shownTotal = sum(shown);
@@ -296,6 +297,12 @@ export default function Expenses() {
             >
               <Download className="w-4 h-4" /> Excel
             </button>
+            <Link
+              href="/expenses/add"
+              className="hidden md:inline-flex h-10 px-3 items-center gap-1.5 rounded-md border border-primary/40 bg-white text-primary hover:bg-primary-container text-[13px] font-semibold"
+            >
+              <ScanLine className="w-4 h-4" /> From screenshot
+            </Link>
             <button
               onClick={() => setDialog({ mode: "add" })}
               className="hidden md:inline-flex h-10 px-4 items-center gap-1.5 rounded-md bg-primary hover:bg-primary-press text-white text-[14px] font-semibold shadow-sm"
@@ -506,7 +513,7 @@ export default function Expenses() {
                         onToggle={(v) => toggle([r.id], v)}
                         onCategory={(c) => setCategory([r.id], c)}
                         onEdit={() => setDialog({ mode: "edit", row: r })}
-                        onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today, has_photo: false, has_payment_photo: false } })}
+                        onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today, has_photo: false, has_payment_photo: false, txn_id: null, txn_time: null, pay_app: null } })}
                         onPhoto={(kind) => setViewing({ row: r, kind })}
                         onDelete={() => remove(r)}
                         onPerson={() => setPerson(r.paid_to)}
@@ -528,7 +535,7 @@ export default function Expenses() {
 
       {/* Bulk bar */}
       {sel.size > 0 && (
-        <div className="fixed z-40 left-1/2 -translate-x-1/2 bottom-20 md:bottom-6 w-[calc(100%-24px)] max-w-2xl flex flex-wrap items-center gap-2 rounded-lg bg-[#0f2a35] text-white px-4 py-2.5 shadow-2xl">
+        <div className="fixed z-40 left-1/2 -translate-x-1/2 bottom-[calc(88px+env(safe-area-inset-bottom))] md:bottom-6 w-[calc(100%-24px)] max-w-2xl flex flex-wrap items-center gap-2 rounded-lg bg-[#0f2a35] text-white px-4 py-2.5 shadow-2xl">
           <span className="text-[13.5px] font-semibold">
             {sel.size} selected · {rupees(sum(selRows))}
           </span>
@@ -542,16 +549,7 @@ export default function Expenses() {
         </div>
       )}
 
-      {/* Phone: floating add button */}
-      {!sel.size && (
-        <button
-          onClick={() => setDialog({ mode: "add" })}
-          aria-label="Add expense"
-          className="md:hidden fixed z-40 right-4 bottom-20 w-14 h-14 rounded-[999px] bg-primary text-white shadow-xl flex items-center justify-center"
-        >
-          <Plus className="w-6 h-6" strokeWidth={2.6} />
-        </button>
-      )}
+      {/* Phone: adding is the ＋ in the middle of the bottom bar (Add Expense screen). */}
 
       {viewing && <PhotoViewer row={viewing.row} first={viewing.kind} onClose={() => setViewing(null)} />}
 

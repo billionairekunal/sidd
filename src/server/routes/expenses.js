@@ -3,11 +3,12 @@ import { route } from "../auth.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { CATEGORY_KEYS } from "../../lib/expenses.js";
 import { cleanPhoto } from "../photo.js";
+import { askGemini, badImage } from "./scan.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
 // Every column except the two photos (big); has_photo / has_payment_photo tell the list to show the buttons.
-const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amount, e.category, e.vehicle_id, e.created_by, e.created_at,
+const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amount, e.category, e.vehicle_id, e.txn_id, e.txn_time, e.pay_app, e.created_by, e.created_at,
   (e.photo IS NOT NULL) AS has_photo, (e.payment_photo IS NOT NULL) AS has_payment_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
 
 // Validates the body. Returns [values, error].
@@ -30,6 +31,9 @@ function clean(b = {}) {
   if (photoError) return [null, `Bill photo: ${photoError}`];
   const [payment_photo, payError] = cleanPhoto(b.payment_photo);
   if (payError) return [null, `Payment screenshot: ${payError}`];
+  // Payment details from the screenshot: left out of the body = unchanged (edits keep them).
+  for (const k of ["txn_id", "txn_time", "pay_app"]) if (b[k] !== undefined) out[k] = s(b[k]) || null;
+  if (out.txn_time && !/^\d{2}:\d{2}$/.test(out.txn_time)) out.txn_time = null;
   out.photo = photo;
   out.payment_photo = payment_photo;
   return [out, null];
@@ -75,14 +79,21 @@ export const bulk = route(office, async (req, res) => {
   res.json({ updated: r.changes });
 });
 
+// The expense already saved with this transaction id, if any.
+const sameTxn = (txn) =>
+  txn ? db.prepare("SELECT id, exp_date, paid_to, amount FROM expenses WHERE txn_id = ? LIMIT 1").get(txn) : null;
+const dupError = (d) => `This payment is already in Expenses: ${d.exp_date}, ${d.paid_to}, ₹${d.amount}`;
+
 export const create = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
+  const dup = await sameTxn(v.txn_id);
+  if (dup) return res.status(409).json({ error: dupError(dup) });
   const r = await db
     .prepare(
-      "INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, txn_id, txn_time, pay_app, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
-    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, v.payment_photo ?? null, req.user.id);
+    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, v.payment_photo ?? null, v.txn_id ?? null, v.txn_time ?? null, v.pay_app ?? null, req.user.id);
   res.status(201).json(await db.prepare(`${ROW_SQL} WHERE e.id = ?`).get(r.lastInsertRowid));
 });
 
@@ -90,7 +101,7 @@ export const update = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
   // A photo left out of the body stays as it is.
-  const photos = ["photo", "payment_photo"].filter((k) => v[k] !== undefined);
+  const photos = ["photo", "payment_photo", "txn_id", "txn_time", "pay_app"].filter((k) => v[k] !== undefined);
   const r = await db
     .prepare(
       `UPDATE expenses SET exp_date = ?, paid_by = ?, paid_to = ?, reason = ?, amount = ?, category = ?, vehicle_id = ?${photos.map((k) => `, ${k} = ?`).join("")} WHERE id = ?`
@@ -110,4 +121,56 @@ export const photo = route(office, async (req, res) => {
   const r = await db.prepare("SELECT photo, payment_photo FROM expenses WHERE id = ?").get(req.params.id);
   if (!r?.photo && !r?.payment_photo) return res.status(404).json({ error: "No photos for this expense" });
   res.json({ photo: r.photo, payment_photo: r.payment_photo });
+});
+
+// ---- Payment screenshot scan (Add Expense) ----
+const PAY_PROMPT = `This is a screenshot or photo of an Indian payment: UPI app (PhonePe, Google Pay, Paytm,
+BHIM), bank app / NEFT / IMPS receipt, or a printed receipt. Extract:
+- amount: the money paid, digits only (no ₹, no commas).
+- date: YYYY-MM-DD. Indian dates are day/month/year. time: 24-hour HH:MM ("10:32 pm" → "22:32").
+- txnId: the UPI transaction ID / UTR / reference number (prefer "UPI transaction ID" or UTR).
+- paidTo: the name of the person or business who RECEIVED the money, in English letters.
+- paidToId: their UPI ID, phone or account number as shown.
+- app: the payment app or bank (e.g. "PhonePe", "Google Pay", "Paytm", "HDFC Bank").
+- status: exactly "success", "pending" or "failed".
+- fromAccount: the payer's bank / account shown (e.g. "HDFC Bank ••1234").
+- note: any message or note written on the payment.
+Only report what is written; use "" when missing or unsure. legible: false only if you can't read the amount.`;
+
+const S = { type: "STRING" };
+const PAY_SCHEMA = {
+  type: "OBJECT",
+  properties: { legible: { type: "BOOLEAN" }, amount: S, date: S, time: S, txnId: S, paidTo: S, paidToId: S, app: S, status: S, fromAccount: S, note: S },
+  required: ["legible", "amount", "date", "txnId", "paidTo", "status"],
+};
+
+// Tidies Gemini's answer about a payment screenshot.
+export function cleanPayment(raw = {}) {
+  const s = (v) => (typeof v === "string" ? v.trim() : "");
+  const amount = s(raw.amount).replace(/[^\d.]/g, "");
+  const status = s(raw.status).toLowerCase();
+  return {
+    legible: raw.legible !== false,
+    amount: Number(amount) > 0 ? amount : "",
+    date: isDate(s(raw.date)) ? s(raw.date) : "",
+    time: /^\d{2}:\d{2}$/.test(s(raw.time)) ? s(raw.time) : "",
+    txnId: s(raw.txnId).replace(/\s/g, ""),
+    paidTo: s(raw.paidTo),
+    paidToId: s(raw.paidToId),
+    app: s(raw.app),
+    status: ["success", "pending", "failed"].includes(status) ? status : "",
+    fromAccount: s(raw.fromAccount),
+    note: s(raw.note),
+  };
+}
+
+// POST /api/expenses/scan { image, mimeType } → the payment's details + a warning if that id is already saved.
+export const scanPayment = route(office, async (req, res) => {
+  const bad = badImage(req.body);
+  if (bad) return res.status(bad.includes("large") ? 413 : 400).json({ error: bad });
+  const parts = [{ inline_data: { mime_type: req.body.mimeType, data: req.body.image } }, { text: PAY_PROMPT }];
+  const { result, status, error } = await askGemini(parts, PAY_SCHEMA, cleanPayment, (r) => r.amount);
+  if (error) return res.status(status).json({ error });
+  const dup = await sameTxn(result.txnId);
+  res.json({ ...result, duplicate: dup ? dupError(dup) : null });
 });

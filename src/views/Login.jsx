@@ -76,7 +76,8 @@ export default function Login() {
     setLoading(true);
     try {
       const user = await login(employeeId, password);
-      router.push(HOME_BY_ROLE[user.role] || "/");
+      const next = new URLSearchParams(location.search).get("next");
+      router.push(next?.startsWith("/") && !next.startsWith("//") ? next : HOME_BY_ROLE[user.role] || "/");
     } catch (err) {
       setError(err.message);
     } finally {

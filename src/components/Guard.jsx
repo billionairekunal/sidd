@@ -21,7 +21,8 @@ export default function Guard({ roles, bare = false, children }) {
       logout();
       return;
     }
-    if (!user) router.replace("/login");
+    // Come back here after logging in (e.g. a screenshot shared to Add Expense).
+    if (!user) router.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
     else if (!allowed) router.replace(homeFor(user.role));
   }, [ready, user, allowed, router, logout]);
 
