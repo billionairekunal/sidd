@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, ArrowRight, Building2, CalendarDays, Camera, Check, Clock, Ellipsis, FileText, Fuel, HandCoins,
+  ArrowLeft, ArrowRight, Building2, CalendarDays, Camera, Check, ChevronDown, Clock, Ellipsis, FileText, Fuel, HandCoins,
   Hash, ImagePlus, Landmark, Lock, Milestone, PackageOpen, Receipt, ScanLine, Search, Smartphone, Sparkles,
   TriangleAlert, Truck, User, Wallet, Wrench, X,
 } from "lucide-react";
@@ -350,28 +350,11 @@ export default function AddExpense() {
           }
         >
           <Section label="Truck">
-            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 pb-1">
-              {[{ id: "", vehicle_no: "No truck" }, ...vehicles].map((v) => {
-                const on = String(f.vehicle_id) === String(v.id);
-                const digits = v.id ? v.vehicle_no.replace(/\D/g, "").slice(-4) : "";
-                return (
-                  <button
-                    key={v.id || "none"}
-                    onClick={() => { setPicked((p) => ({ ...p, vehicle_id: true })); setF((x) => ({ ...x, vehicle_id: String(v.id) })); }}
-                    className={`shrink-0 rounded-2xl px-3.5 py-2 border-2 text-left transition ${on ? "border-primary bg-primary-container" : "border-hairline bg-white"}`}
-                  >
-                    {v.id ? (
-                      <>
-                        <span className={`block text-[16px] font-extrabold leading-none ${on ? "text-primary" : "text-ink-secondary"}`}>{digits}</span>
-                        <span className="block text-[10px] text-ink-mute mt-0.5">{v.vehicle_no}</span>
-                      </>
-                    ) : (
-                      <span className={`block text-[13px] font-semibold py-1.5 ${on ? "text-primary" : "text-ink-mute"}`}>No truck</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <TruckPicker
+              vehicles={vehicles}
+              value={f.vehicle_id}
+              onPick={(id) => { setPicked((p) => ({ ...p, vehicle_id: true })); setF((x) => ({ ...x, vehicle_id: String(id) })); }}
+            />
           </Section>
 
           <BillBox bill={bill} onChange={setBill} onError={setError} />
@@ -516,6 +499,103 @@ function BillBox({ bill, onChange, onError }) {
         </div>
       )}
     </Section>
+  );
+}
+
+// Truck dropdown: shows the chosen truck; opens a list with a search box (type "1816", "kq" or the driver).
+function TruckPicker({ vehicles, value, onPick }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const rootRef = useRef(null);
+  const searchRef = useRef(null);
+  const chosen = vehicles.find((v) => String(v.id) === String(value));
+  const digits = (no) => no.replace(/\D/g, "").slice(-4);
+  const words = norm(q).split(" ").filter(Boolean);
+  const list = vehicles.filter((v) => {
+    const hay = `${norm(v.vehicle_no)} ${v.vehicle_no.replace(/\W/g, "").toLowerCase()} ${norm(v.driver_name || "")}`;
+    return words.every((w) => hay.includes(w));
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    searchRef.current?.focus();
+    rootRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const close = (e) => !rootRef.current?.contains(e.target) && setOpen(false);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+
+  function pick(id) {
+    onPick(id);
+    setOpen(false);
+    setQ("");
+  }
+
+  const row = (v) => {
+    const on = String(v.id) === String(value);
+    return (
+      <button key={v.id} onClick={() => pick(v.id)} className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left active:bg-primary-container ${on ? "bg-primary-container" : ""}`}>
+        <span className={`w-14 text-[18px] font-extrabold tracking-tight ${on ? "text-primary" : "text-ink-secondary"}`}>{digits(v.vehicle_no)}</span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[13px] font-semibold text-ink-secondary truncate">{v.vehicle_no}</span>
+          {(v.vehicle_type || v.driver_name) && (
+            <span className="block text-[11.5px] text-ink-mute truncate">{[v.vehicle_type, v.driver_name].filter(Boolean).join(" · ")}</span>
+          )}
+        </span>
+        {on && <Check className="w-5 h-5 text-primary" strokeWidth={2.6} />}
+      </button>
+    );
+  };
+
+  return (
+    <div ref={rootRef} className="relative scroll-mt-32">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className={`w-full h-14 px-4 rounded-2xl border-2 bg-white flex items-center gap-3 text-left transition ${open ? "border-primary ring-4 ring-primary/10" : chosen ? "border-primary/50" : "border-hairline"}`}
+      >
+        <span className={`w-9 h-9 rounded-xl flex items-center justify-center ${chosen ? "bg-primary text-white" : "bg-surface-container text-ink-mute"}`}>
+          <Truck className="w-5 h-5" />
+        </span>
+        {chosen ? (
+          <span className="flex-1 min-w-0 flex items-baseline gap-2">
+            <span className="text-[20px] font-extrabold tracking-tight text-ink-secondary">{digits(chosen.vehicle_no)}</span>
+            <span className="text-[12.5px] text-ink-mute truncate">{chosen.vehicle_no}</span>
+          </span>
+        ) : (
+          <span className="flex-1 text-[15px] font-semibold text-ink-mute">No truck</span>
+        )}
+        <ChevronDown className={`w-5 h-5 text-ink-mute transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="mt-2 rounded-2xl bg-white border border-hairline shadow-xl overflow-hidden anim-in">
+          <label className="flex items-center gap-2 h-12 px-3.5 border-b border-hairline">
+            <Search className="w-4 h-4 text-primary" />
+            <input
+              ref={searchRef}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && list.length === 1 && pick(list[0].id)}
+              placeholder="Type truck no. or driver"
+              enterKeyHint="search"
+              className="flex-1 min-w-0 bg-transparent text-[15px] font-semibold focus:outline-none"
+            />
+          </label>
+          <div className="max-h-[300px] overflow-y-auto divide-y divide-hairline">
+            {!q && (
+              <button onClick={() => pick("")} className={`w-full flex items-center gap-3 px-3.5 py-3 text-left text-[14px] font-semibold ${!chosen ? "bg-primary-container text-primary" : "text-ink-mute"}`}>
+                <span className="w-14 text-center">—</span>
+                <span className="flex-1">No truck</span>
+                {!chosen && <Check className="w-5 h-5" strokeWidth={2.6} />}
+              </button>
+            )}
+            {list.map(row)}
+            {!list.length && <p className="px-4 py-4 text-[13px] text-ink-mute">No truck matches “{q}”.</p>}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
