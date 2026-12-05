@@ -124,6 +124,10 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   category tiles) → Truck & bill (truck, bill photo; a 2nd shared picture = the bill). Paid by = the login's name. Saves `payment_photo`, bill `photo`, `txn_id`,
   `txn_time`, `pay_app`; the same `txn_id` twice is refused (409). iPhone has no share target. Guard sends
   logged-out users to `/login?next=…` and back.
+- **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
+  sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
+  `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.
+- Login (`src/views/Login.jsx`): phone = dark hero + card with 4 role tiles; remembers the last role (`login_mode`).
 - Mobile: phone top bar + drawer + dark floating bottom bar (Office: Home, New LR, round ＋ Add Expense,
   History, Expenses); Gate/Delivery/History/goods lines become cards.
 
