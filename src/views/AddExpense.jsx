@@ -326,7 +326,20 @@ export default function AddExpense() {
           onType={(v) => set({ paid_to: v })}
           onAmount={(v) => set({ amount: v })}
           onNext={() => setStep(2)}
-        />
+        >
+          <Section label="Reason (optional)">
+            <input value={f.reason} onChange={(e) => set({ reason: e.target.value })} placeholder="e.g. Diesel for Pune trip" className="w-full h-12 px-4 rounded-2xl border border-hairline bg-white text-[15px] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15" />
+            {(REASONS[f.category] || []).length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                {REASONS[f.category].map((r) => (
+                  <button key={r} onClick={() => setF((x) => ({ ...x, reason: x.reason ? `${x.reason} ${r}` : r }))} className="h-8 px-3 rounded-[999px] bg-white border border-hairline text-[12.5px] font-semibold text-ink-secondary active:bg-primary-container">
+                    + {r}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Section>
+        </PaidTo>
       )}
 
       {step === 2 && (
@@ -387,19 +400,6 @@ export default function AddExpense() {
                 );
               })}
             </div>
-          </Section>
-
-          <Section label="Reason (optional)">
-            <input value={f.reason} onChange={(e) => set({ reason: e.target.value })} placeholder="e.g. Diesel for Pune trip" className="w-full h-12 px-4 rounded-2xl border border-hairline bg-white text-[15px] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15" />
-            {(REASONS[f.category] || []).length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {REASONS[f.category].map((r) => (
-                  <button key={r} onClick={() => setF((x) => ({ ...x, reason: x.reason ? `${x.reason} ${r}` : r }))} className="h-8 px-3 rounded-[999px] bg-white border border-hairline text-[12.5px] font-semibold text-ink-secondary active:bg-primary-container">
-                    + {r}
-                  </button>
-                ))}
-              </div>
-            )}
           </Section>
 
           <BillBox bill={bill} onChange={setBill} onError={setError} />
@@ -678,7 +678,8 @@ function Warn({ children, tone }) {
 }
 
 // Step 2: who was paid. Suggestions from past expenses as you type.
-function PaidTo({ f, scan, photo, payees, vehicles, onPick, onType, onAmount, onNext }) {
+// children = the Reason box (shown under the names).
+function PaidTo({ f, scan, photo, payees, vehicles, onPick, onType, onAmount, onNext, children }) {
   const inputRef = useRef(null);
   useEffect(() => inputRef.current?.focus(), []);
   const q = norm(f.paid_to);
@@ -760,6 +761,7 @@ function PaidTo({ f, scan, photo, payees, vehicles, onPick, onType, onAmount, on
         )}
         {!list.length && !f.paid_to.trim() && <p className="px-4 py-4 text-[13px] text-ink-mute">No past names yet.</p>}
       </div>
+      {children}
     </Pane>
   );
 }
