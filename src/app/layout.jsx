@@ -6,8 +6,11 @@ const sans = Manrope({ subsets: ["latin"], variable: "--font-sans", display: "sw
 
 export const metadata = {
   title: "Siddheshwer Transport — Transport ERP",
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: "/favicon.svg", apple: "/apple-icon.png" },
+  appleWebApp: { capable: true, title: "Siddheshwer", statusBarStyle: "default" },
 };
+
+export const viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }) {
   return (
