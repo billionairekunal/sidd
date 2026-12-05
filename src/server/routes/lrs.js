@@ -43,7 +43,7 @@ const LR_FULL = `
          (SELECT row_to_json(v) FROM vehicles v WHERE v.id = l.vehicle_id) AS vehicle,
          (SELECT json_build_object('id', r.id, 'from_location', r.from_location, 'to_location', r.to_location, 'axle', r.axle)
             FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute",
-         (SELECT json_build_object('id', t.id, 'name', t.name, 'owner_name', t.owner_name)
+         (SELECT json_build_object('id', t.id, 'name', t.name, 'owner_name', t.owner_name, 'kind', t.kind)
             FROM transporters t WHERE t.id = l.transporter_id) AS transporter
     FROM lrs l`;
 
@@ -128,6 +128,11 @@ export const list = route(async (req, res) => {
   if (category === "line" || category === "local" || category === "transporter") {
     clauses.push("category = ?");
     params.push(category);
+  }
+  // Hired trucks by the transporter's kind: transporter-local / transporter-line.
+  if (category === "transporter-local" || category === "transporter-line") {
+    clauses.push("category = 'transporter' AND transporter_id IN (SELECT id FROM transporters WHERE kind = ?)");
+    params.push(category.slice(12));
   }
   if (dateFrom) {
     clauses.push("lr_date >= ?");

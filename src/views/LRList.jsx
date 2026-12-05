@@ -77,7 +77,7 @@ export default function LRList() {
           ))}
         </div>
         <div className="flex flex-wrap gap-md items-center">
-          <div className="inline-flex rounded-lg border border-hairline p-0.5 bg-surface-container-low">
+          <div className="inline-flex flex-wrap rounded-lg border border-hairline p-0.5 bg-surface-container-low">
             {[{ value: "", label: "All types" }, ...LR_CATEGORIES].map((c) => (
               <button
                 key={c.value}
@@ -139,7 +139,7 @@ export default function LRList() {
                   <div className="flex items-center justify-between gap-3">
                     <span className="flex items-center gap-2">
                       <span className="text-[14.5px] font-bold text-primary">#{lr.lr_no}</span>
-                      <CategoryBadge value={lr.category} />
+                      <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
                     </span>
                     <StatusBadge status={lr.status} />
                   </div>
@@ -188,7 +188,7 @@ export default function LRList() {
                   >
                     <td className="py-sm px-lg font-medium text-primary">#{lr.lr_no}</td>
                     <td className="py-sm px-lg">
-                      <CategoryBadge value={lr.category} />
+                      <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
                     </td>
                     <td className="py-sm px-lg text-on-surface-variant">{lr.lr_date}</td>
                     <td className="py-sm px-lg">{lr.consignor_name}</td>

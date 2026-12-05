@@ -8,7 +8,7 @@ import OfficeHeader from "../components/OfficeHeader";
 import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
-import { LR_CATEGORIES } from "../components/LRCategory";
+import { LR_CATEGORIES, lrType } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
 
@@ -80,6 +80,7 @@ export default function NewLR() {
 
   const [form, setForm] = useState({
     category: isTransporterUser ? "transporter" : "", // "local" | "line" | "transporter" — chosen first
+    transporterKind: "", // transporter LRs: "local" or "line" (Local / Line Transporter)
     transporterId: "", // transporter LRs: the company, then its truck (vehicleId) and trip
     transporterRateId: "",
     lrDate: todayLocalDate(),
@@ -202,14 +203,21 @@ export default function NewLR() {
     });
   }
 
-  // Switching the LR type drops a vehicle from another type.
-  function setCategory(category) {
+  // Switching the LR type drops a vehicle (and transporter / trip) from another type.
+  // type = local | line | transporter-local | transporter-line.
+  function setCategory(type) {
+    const category = type.startsWith("transporter") ? "transporter" : type;
+    const transporterKind = category === "transporter" ? type.slice(12) : "";
     setForm((f) => {
+      if (lrType(f.category, f.transporterKind) === type) return f;
       const v = vehicles.find((x) => String(x.id) === f.vehicleId);
       const keep = category !== "transporter" && f.category !== "transporter" && !(v && v.category !== category);
-      return { ...f, category, vehicleId: keep ? f.vehicleId : "" };
+      return { ...f, category, transporterKind, vehicleId: keep ? f.vehicleId : "", transporterId: "", transporterRateId: "" };
     });
   }
+  const type = lrType(form.category, form.transporterKind);
+  // Transporters of the chosen kind (Local or Line).
+  const ofKind = (transporters || []).filter((t) => t.kind === (form.transporterKind || "local"));
 
   // Picking a trip fills From / To, and the consignor when the trip is billed to a client (Line trips).
   function tripPatch(r) {
@@ -295,7 +303,7 @@ export default function NewLR() {
     // Pick the vehicle when the scanned number matches one in the list.
     let vehicleNote = "";
     if (fields.vehicleNo && form.category === "transporter") {
-      const t = transporters?.find((x) => x.vehicles.some((v) => plate(v.vehicle_no) === plate(fields.vehicleNo)));
+      const t = ofKind.find((x) => x.vehicles.some((v) => plate(v.vehicle_no) === plate(fields.vehicleNo)));
       if (t) {
         const v = t.vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
         Object.assign(patch, { transporterId: String(t.id), vehicleId: String(v.id) });
@@ -304,7 +312,7 @@ export default function NewLR() {
         if (form.transporterId !== String(t.id) || (cur && !fits(cur, v))) Object.assign(patch, ok.length === 1 ? tripPatch(ok[0]) : { transporterRateId: "" });
         filled.add("vehicleId");
       } else {
-        vehicleNote = `Vehicle "${fields.vehicleNo}" isn't one of ${isTransporterUser ? "your" : "the transporters'"} trucks — pick it by hand.`;
+        vehicleNote = `Vehicle "${fields.vehicleNo}" isn't one of ${isTransporterUser ? "your" : `the ${form.transporterKind === "line" ? "Line" : "Local"} transporters'`} trucks — pick it by hand.`;
       }
     } else if (fields.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
@@ -414,15 +422,15 @@ export default function NewLR() {
           {!isTransporterUser && (
           <div className="flex flex-wrap items-center gap-md pb-md border-b border-hairline">
             <span className="text-sm font-medium text-on-surface-variant">LR type</span>
-            <div className="inline-flex rounded-lg border border-hairline p-0.5 bg-surface-container-low">
+            <div className="inline-flex flex-wrap rounded-lg border border-hairline p-0.5 bg-surface-container-low">
               {LR_CATEGORIES.map((c) => (
                 <button
                   key={c.value}
                   type="button"
                   onClick={() => setCategory(c.value)}
-                  aria-pressed={form.category === c.value}
+                  aria-pressed={type === c.value}
                   className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-semibold transition-colors ${
-                    form.category === c.value ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:text-ink-secondary"
+                    type === c.value ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:text-ink-secondary"
                   }`}
                 >
                   <c.Icon className="w-4 h-4" strokeWidth={2} />
@@ -444,7 +452,7 @@ export default function NewLR() {
             </Field>
             {form.category === "transporter" ? (
               <>
-                <Field label="Transporter (company · owner)">
+                <Field label={`${form.transporterKind === "line" ? "Line" : "Local"} transporter (company · owner)`}>
                   {isTransporterUser ? (
                     <div className="input bg-surface-container">{transporter ? `${transporter.name} · ${transporter.owner_name || ""}` : "Loading…"}</div>
                   ) : (
@@ -452,7 +460,7 @@ export default function NewLR() {
                       value={form.transporterId}
                       onChange={pickTransporter}
                       placeholder={transporters ? "Select transporter" : "Loading…"}
-                      options={(transporters || []).map((t) => ({
+                      options={ofKind.map((t) => ({
                         value: String(t.id),
                         label: t.name,
                         hint: [t.owner_name, `${t.vehicles.length} truck${t.vehicles.length === 1 ? "" : "s"}`].filter(Boolean).join(" · "),
@@ -859,7 +867,7 @@ function CategoryChooser({ onPick }) {
   return (
     <section className="space-y-md">
       <h2 className="text-lg font-semibold text-ink-secondary">What kind of LR is this?</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-lg max-w-4xl">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-lg max-w-4xl">
         {LR_CATEGORIES.map((c) => (
           <button
             key={c.value}
