@@ -104,6 +104,13 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   LR (`t_*` columns) and is numbered `CODE-n` (not the book series). Per-ton trips need goods weight (kg).
   Profit = client − pay (before GST). Users with role `transporter` have `users.transporter_id` (in the JWT).
   LR list/get are scoped to it; `forUser()` in lrs.js strips rates by role. Dashboard shows the month card.
+  `transporters.kind`: `local` (own trips) or `line`. Line transporters share the **Line rate list**
+  (`transporter_rates` with `transporter_id` NULL): `axle` (single = SXL, multi = MXL, null = any truck — the
+  driver only sees trips for his truck), `route_id` = the client's `rate_routes` row (client rate comes from
+  Billing's rate card; the LR gets that `route_id`, so Billing bills it; consignor must be that client), optional
+  `slab_kg` + `pay_rate_above` + `route_id_above` (heavier loads, e.g. CEVA up to 15 t / above). No route =
+  "client rate missing" (summary counts `missing`, later uses the LR's route rate). `tripRates()` in
+  src/lib/transporters.js picks the rates. Return trips (Chennai/Kia → Kalyani) are their own LRs and routes.
   A transporter login gets its own phone screen `src/views/TransporterLR.jsx` (company on top, trucks and
   trips as buttons, only the needed fields). LR Creator and transporter tokens last 365 days (Office 12 h).
   Their login list is in git-ignored `data/transporter-logins.txt`.

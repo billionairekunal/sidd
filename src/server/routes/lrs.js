@@ -1,8 +1,9 @@
 import { db, withTransaction, NOW, TODAY_IST, istDate } from "../db.js";
 import { requireRole, route } from "../auth.js";
 import { clientForConsignor } from "./billing.js";
-import { isOffice } from "./transporters.js";
-import { sumWeightKg } from "../../lib/transporters.js";
+import { isOffice, RATE_SQL } from "./transporters.js";
+import { sumWeightKg, tripRates } from "../../lib/transporters.js";
+import { axleOf } from "../../lib/billing.js";
 
 const STATUSES = ["Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 
@@ -358,7 +359,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   } = req.body || {};
   // A transporter login only makes transporter LRs, and doesn't use our client rate card.
   const category = isTransporter ? "transporter" : req.body?.category;
-  const routeId = isTransporter ? null : req.body?.routeId;
+  let routeId = isTransporter ? null : req.body?.routeId;
   const note = noteFields(req.body);
 
   if (!["line", "local", "transporter"].includes(category)) {
@@ -370,7 +371,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (!vehicleId) return res.status(400).json({ error: "Pick the transporter's truck" });
     const v = await db
       .prepare(
-        `SELECT v.vehicle_no, v.status, t.id AS transporter_id, t.code, t.gst_pct, t.active
+        `SELECT v.vehicle_no, v.status, v.vehicle_type, t.id AS transporter_id, t.code, t.gst_pct, t.active, t.kind
            FROM vehicles v JOIN transporters t ON t.id = v.transporter_id WHERE v.id = ?`
       )
       .get(vehicleId);
@@ -378,15 +379,23 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       return res.status(400).json({ error: "That truck isn't one of this transporter's trucks" });
     }
     if (!v.active) return res.status(400).json({ error: "This transporter is switched off in Transporters" });
+    // Its own trips, or (Line transporters) the shared Line rate list.
     const r = await db
-      .prepare("SELECT * FROM transporter_rates WHERE id = ? AND transporter_id = ?")
-      .get(Number(transporterRateId) || -1, v.transporter_id);
+      .prepare(`${RATE_SQL} WHERE r.id = ? AND (r.transporter_id = ? OR (r.transporter_id IS NULL AND ? = 'line'))`)
+      .get(Number(transporterRateId) || -1, v.transporter_id, v.kind);
     if (!r) return res.status(400).json({ error: "Pick the trip for this truck" });
-    const lines = Array.isArray(items) ? items : [];
-    if (r.unit === "ton" && !(sumWeightKg(lines) > 0)) {
-      return res.status(400).json({ error: `${r.place} is paid per ton — fill the Weight (Kg) in the goods lines` });
+    if (r.axle && axleOf(v.vehicle_type) !== r.axle) {
+      return res.status(400).json({ error: `${r.place} is for ${r.axle === "multi" ? "MXL" : "SXL"} trucks — ${v.vehicle_no} is ${v.vehicle_type || "not marked SXL / MXL"}` });
     }
-    trip = { transporterId: v.transporter_id, code: v.code, rate: r, gstPct: v.gst_pct };
+    const lines = Array.isArray(items) ? items : [];
+    const weightKg = sumWeightKg(lines);
+    const rates = tripRates(r, weightKg);
+    if (rates.needsWeight && !(weightKg > 0)) {
+      return res.status(400).json({ error: `${r.place} is paid by weight — fill the Weight (Kg) in the goods lines` });
+    }
+    // Rate-card route of the trip (Line trips): Billing bills the client on it.
+    if (rates.routeId) routeId = rates.routeId;
+    trip = { transporterId: v.transporter_id, code: v.code, rate: r, rates, gstPct: v.gst_pct };
   }
   if (routeId) {
     // The rate-card route must belong to this consignor's client (Billing bills it at that route).
@@ -395,6 +404,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       clientForConsignor(consignorName),
     ]);
     if (!r || r.client_name !== client?.name) {
+      if (r && trip?.rates.routeId === routeId) {
+        return res.status(400).json({ error: `This trip is billed to ${r.client_name} — the From company (consignor) must be ${r.client_name}` });
+      }
       return res.status(400).json({ error: "That route isn't on this consignor's rate card" });
     }
   }
@@ -470,8 +482,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         trip?.rate.id ?? null,
         trip?.rate.place ?? null,
         trip?.rate.unit ?? null,
-        trip?.rate.client_rate ?? null,
-        trip?.rate.pay_rate ?? null,
+        trip?.rates.clientRate ?? null,
+        trip?.rates.payRate ?? null,
         trip?.gstPct ?? null,
         vehicleId || null
       );

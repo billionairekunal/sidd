@@ -339,6 +339,12 @@ function TransportersCard({ data, onOpen }) {
         {box("We pay transporters", rupees(t.payTotal))}
         {box("Our profit", rupees(t.profit), "text-[#15803d]")}
       </div>
+      {data.kinds && t.trips > 0 && (
+        <p className="text-[12.5px] text-ink-secondary">
+          {["local", "line"].map((k) => `${k === "line" ? "Line" : "Local"}: ${data.kinds[k].trips} trips · profit ${rupees(data.kinds[k].profit)}`).join("   ·   ")}
+          {t.missing ? <span className="text-[#b45309]"> · {t.missing} trip{t.missing === 1 ? "" : "s"} without client rate</span> : null}
+        </p>
+      )}
       {busy.length > 0 && (
         <p className="text-[12.5px] text-ink-mute">
           {busy.map((x) => `${x.name}: ${x.trips} trip${x.trips === 1 ? "" : "s"}`).join(" · ")}

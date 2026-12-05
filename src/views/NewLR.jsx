@@ -10,7 +10,7 @@ import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
 import { LR_CATEGORIES } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
-import { tripMoney, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
+import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
 const SCANNABLE = {
@@ -42,6 +42,8 @@ const ITEM_COLS = [
   ["freightAmount", "Freight (₹)", 90],
   ["remarks", "Remarks", 110],
 ];
+// Line trips are for SXL or MXL trucks only (axle); other trips for any truck.
+const fits = (r, truck) => !r.axle || (truck && axleOf(truck.vehicle_type) === r.axle);
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 const emptyItem = () => ({
@@ -209,15 +211,32 @@ export default function NewLR() {
     });
   }
 
-  // Picking a trip fills From / To.
-  const tripPatch = (r) => (r ? { transporterRateId: String(r.id), fromLocation: r.from_location, toLocation: r.to_location } : { transporterRateId: "" });
-  // Picking a transporter: its only truck / only trip is picked too.
+  // Picking a trip fills From / To, and the consignor when the trip is billed to a client (Line trips).
+  function tripPatch(r) {
+    if (!r) return { transporterRateId: "" };
+    const c = r.client_name && clients.find((x) => x.name === r.client_name);
+    return {
+      transporterRateId: String(r.id),
+      fromLocation: r.from_location,
+      toLocation: r.to_location,
+      ...(c ? { consignorName: c.name, consignorAddress: c.address || "", consignorGstin: c.gstin || "" } : {}),
+    };
+  }
+  // Picking a transporter: its only truck / only trip (that fits the truck) is picked too.
   function transporterPatch(t) {
+    const truck = t.vehicles.length === 1 ? t.vehicles[0] : null;
+    const ok = truck || !t.rates.some((r) => r.axle) ? t.rates.filter((r) => fits(r, truck)) : [];
     return {
       transporterId: String(t.id),
-      vehicleId: t.vehicles.length === 1 ? String(t.vehicles[0].id) : "",
-      ...(t.rates.length === 1 ? tripPatch(t.rates[0]) : { transporterRateId: "" }),
+      vehicleId: truck ? String(truck.id) : "",
+      ...(ok.length === 1 ? tripPatch(ok[0]) : { transporterRateId: "" }),
     };
+  }
+  // Changing the truck drops a trip meant for the other truck size.
+  function pickTruck(id) {
+    const v = transporter.vehicles.find((x) => String(x.id) === id);
+    setForm((f) => ({ ...f, vehicleId: id, ...(trip && !fits(trip, v) ? { transporterRateId: "" } : {}) }));
+    clearAi("vehicleId");
   }
   function pickTransporter(id) {
     const t = transporters.find((x) => String(x.id) === id);
@@ -230,12 +249,16 @@ export default function NewLR() {
     clearAi("toLocation");
   }
   // What the trip pays, shown by role: Office everything, a transporter its own rate, LR Creator none.
-  const rateHint = (r) =>
-    isOfficeUser
-      ? `Client ₹${r.client_rate} · Transporter ₹${r.pay_rate} ${UNIT_LABEL[r.unit]}`
-      : r.pay_rate != null
-        ? `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}`
+  const rateHint = (r) => {
+    const slab = r.slab_kg != null ? ` (up to ${r.slab_kg / 1000} t; above: ₹${r.pay_rate_above})` : "";
+    if (isOfficeUser) {
+      const c = tripRates(r, 0).clientRate;
+      return `Client ${c == null ? "rate missing" : `₹${c}`} · Transporter ₹${r.pay_rate} ${UNIT_LABEL[r.unit]}${slab}`;
+    }
+    return r.pay_rate != null
+        ? `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}${slab}`
         : `Paid ${UNIT_LABEL[r.unit]}`;
+  };
 
   function updateField(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -276,7 +299,9 @@ export default function NewLR() {
       if (t) {
         const v = t.vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
         Object.assign(patch, { transporterId: String(t.id), vehicleId: String(v.id) });
-        if (form.transporterId !== String(t.id)) Object.assign(patch, t.rates.length === 1 ? tripPatch(t.rates[0]) : { transporterRateId: "" });
+        const ok = t.rates.filter((r) => fits(r, v));
+        const cur = t.rates.find((r) => String(r.id) === form.transporterRateId);
+        if (form.transporterId !== String(t.id) || (cur && !fits(cur, v))) Object.assign(patch, ok.length === 1 ? tripPatch(ok[0]) : { transporterRateId: "" });
         filled.add("vehicleId");
       } else {
         vehicleNote = `Vehicle "${fields.vehicleNo}" isn't one of ${isTransporterUser ? "your" : "the transporters'"} trucks — pick it by hand.`;
@@ -336,8 +361,11 @@ export default function NewLR() {
     }
     if (form.category === "transporter") {
       if (!form.vehicleId || !trip) return setError("Pick the transporter, its truck and the trip.");
-      if (trip.unit === "ton" && !(sumWeightKg(items) > 0)) {
-        return setError(`${trip.place} is paid per ton — fill the Weight (Kg) in the goods lines.`);
+      if (!fits(trip, transporter.vehicles.find((v) => String(v.id) === form.vehicleId))) {
+        return setError(`${trip.place} is for ${trip.axle === "multi" ? "MXL" : "SXL"} trucks — pick the trip again.`);
+      }
+      if (tripRates(trip, 0).needsWeight && !(sumWeightKg(items) > 0)) {
+        return setError(`${trip.place} is paid by weight — fill the Weight (Kg) in the goods lines.`);
       }
     }
     setSaving(true);
@@ -435,7 +463,7 @@ export default function NewLR() {
                 <Field label="Truck" ai={aiFilled.has("vehicleId")}>
                   <Select
                     value={form.vehicleId}
-                    onChange={(v) => updateField("vehicleId", v)}
+                    onChange={pickTruck}
                     placeholder={transporter ? "Select truck" : "Pick the transporter first"}
                     options={(transporter?.vehicles || []).map((v) => ({
                       value: String(v.id),
@@ -449,7 +477,7 @@ export default function NewLR() {
                     value={form.transporterRateId}
                     onChange={pickTrip}
                     placeholder={transporter ? "Select trip" : "Pick the transporter first"}
-                    options={(transporter?.rates || []).map((r) => ({
+                    options={(transporter?.rates || []).filter((r) => fits(r, transporter.vehicles.find((v) => String(v.id) === form.vehicleId))).map((r) => ({
                       value: String(r.id),
                       label: tripLabel(r),
                       hint: rateHint(r),
@@ -796,23 +824,30 @@ export default function NewLR() {
   );
 }
 
-// Transporter LR: per-ton trips need the weight; Office also sees the trip's money.
+// Transporter LR: per-ton and weight-limit trips need the weight; Office also sees the trip's money.
 function TripMoney({ trip, gstPct, weightKg, showMoney }) {
-  const m = tripMoney({ unit: trip.unit, clientRate: trip.client_rate, payRate: trip.pay_rate, gstPct, weightKg });
-  const perTon = trip.unit === "ton";
+  const rates = tripRates(trip, weightKg);
+  const m = tripMoney({ unit: trip.unit, clientRate: rates.clientRate, payRate: rates.payRate, gstPct, weightKg });
+  const perTon = rates.needsWeight;
   return (
     <div className="rounded-lg bg-[#faf5ff] border border-[#e9d5ff] px-md py-sm text-[13px] text-[#581c87] flex flex-wrap gap-x-lg gap-y-1">
       <span className="font-semibold">
-        {perTon ? (weightKg > 0 ? `${m.qty} ton` : "Paid per ton — fill Weight (Kg) in the goods lines") : "Paid per trip"}
+        {!perTon
+          ? "Paid per trip"
+          : !(weightKg > 0)
+            ? "Paid by weight — fill Weight (Kg) in the goods lines"
+            : trip.unit === "ton"
+              ? `${m.qty} ton`
+              : `${weightKg / 1000} t — ${rates.above ? "above" : "up to"} ${trip.slab_kg / 1000} t rate`}
       </span>
       {showMoney && (!perTon || weightKg > 0) && (
         <>
-          <span>Client pays {rupees(m.get)}</span>
+          <span>{m.get == null ? "Client rate missing (set it in Billing)" : `Client pays ${rupees(m.get)}`}</span>
           <span>
             Transporter gets {rupees(m.pay)}
             {m.gst ? ` + ${gstPct}% GST ${rupees(m.gst)} = ${rupees(m.payTotal)}` : ""}
           </span>
-          <span className="font-semibold">Our profit {rupees(m.profit)}</span>
+          {m.profit != null && <span className="font-semibold">Our profit {rupees(m.profit)}</span>}
         </>
       )}
     </div>

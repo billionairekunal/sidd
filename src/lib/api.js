@@ -154,6 +154,11 @@ export const api = {
     removeRate: (id, rid) => request(`/transporters/${id}/rates/${rid}`, { method: "DELETE" }),
     setLogin: (id, payload) => request(`/transporters/${id}/login`, { method: "POST", body: payload }),
     summary: (month) => request(`/transporters/summary?${new URLSearchParams({ month })}`),
+    // Shared Line rate list: { rates, routes } (routes = every client rate-card route).
+    line: () => request("/transporters/line"),
+    addLineRate: (payload) => request("/transporters/line/rates", { method: "POST", body: payload }),
+    updateLineRate: (rid, payload) => request(`/transporters/line/rates/${rid}`, { method: "PATCH", body: payload }),
+    removeLineRate: (rid) => request(`/transporters/line/rates/${rid}`, { method: "DELETE" }),
   },
   lrs: {
     list: (params = {}) => {

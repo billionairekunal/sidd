@@ -445,6 +445,18 @@ ALTER TABLE lrs
   ADD COLUMN IF NOT EXISTS t_client_rate double precision,
   ADD COLUMN IF NOT EXISTS t_pay_rate double precision,
   ADD COLUMN IF NOT EXISTS t_gst_pct double precision;
+-- kind: 'local' (short trips, own trip list) or 'line' (long routes; they share the Line rate list).
+ALTER TABLE transporters ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'local' CHECK (kind IN ('local', 'line'));
+-- transporter_id NULL = the shared Line rate list. axle: only SXL (single) / MXL (multi) trucks, null = any.
+-- route_id: the client's rate-card route (Billing bills it; the client rate comes from it).
+-- slab_kg: goods heavier than this use pay_rate_above and route_id_above (e.g. up to 15 t / above 15 t).
+ALTER TABLE transporter_rates ALTER COLUMN transporter_id DROP NOT NULL;
+ALTER TABLE transporter_rates
+  ADD COLUMN IF NOT EXISTS axle text CHECK (axle IN ('single', 'multi')),
+  ADD COLUMN IF NOT EXISTS route_id integer REFERENCES rate_routes(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS slab_kg double precision,
+  ADD COLUMN IF NOT EXISTS pay_rate_above double precision,
+  ADD COLUMN IF NOT EXISTS route_id_above integer REFERENCES rate_routes(id) ON DELETE SET NULL;
 ALTER TABLE lrs DROP CONSTRAINT IF EXISTS lrs_category_check;
 ALTER TABLE lrs ADD CONSTRAINT lrs_category_check CHECK (category IN ('line', 'local', 'transporter'));
 CREATE INDEX IF NOT EXISTS lrs_transporter_id ON lrs (transporter_id);

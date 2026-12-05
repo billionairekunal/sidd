@@ -6,13 +6,31 @@ const num = (v) => Number.parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 
 export const UNIT_LABEL = { ton: "per ton", trip: "per trip" };
 
-// { unit, clientRate, payRate, gstPct, weightKg } → money of one trip.
+// { unit, clientRate, payRate, gstPct, weightKg } → money of one trip. clientRate null = not known yet
+// (get and profit are null then).
 export function tripMoney({ unit, clientRate, payRate, gstPct, weightKg }) {
   const qty = unit === "ton" ? num(weightKg) / 1000 : 1;
-  const get = r2(qty * num(clientRate));
+  const known = clientRate != null && clientRate !== "";
+  const get = known ? r2(qty * num(clientRate)) : null;
   const pay = r2(qty * num(payRate));
   const gst = r2((pay * num(gstPct)) / 100);
-  return { qty: r2(qty * 1000) / 1000, get, pay, gst, payTotal: r2(pay + gst), profit: r2(get - pay) };
+  return { qty: r2(qty * 1000) / 1000, get, pay, gst, payTotal: r2(pay + gst), profit: known ? r2(get - pay) : null };
+}
+
+// The rates a trip row gives for this goods weight. Rows linked to a client rate-card route (Line trips)
+// take the client rate from that route; others use their own client_rate (0 = not known). Goods heavier
+// than slab_kg use the "above" pay rate and route (e.g. up to 15 t / above 15 t).
+export function tripRates(r, weightKg) {
+  const above = r.slab_kg != null && num(weightKg) > Number(r.slab_kg);
+  const useAbove = (a, b) => (above && a != null ? a : b);
+  const clientRate = r.route_id != null ? useAbove(r.route_id_above != null ? r.route_rate_above : null, r.route_rate) ?? null : num(r.client_rate) > 0 ? num(r.client_rate) : null;
+  return {
+    above,
+    clientRate,
+    payRate: Number(useAbove(r.pay_rate_above, r.pay_rate)) || 0,
+    routeId: useAbove(r.route_id_above, r.route_id) ?? null,
+    needsWeight: r.unit === "ton" || r.slab_kg != null,
+  };
 }
 
 // Money of a saved LR (rates were copied onto it when it was made). weightKg = sum of its goods lines.
@@ -43,6 +61,17 @@ if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("transporters.
   // Per trip: weight doesn't matter.
   assert.deepEqual(tripMoney({ unit: "trip", clientRate: 2000, payRate: 1900, gstPct: 0, weightKg: 9000 }),
     { qty: 1, get: 2000, pay: 1900, gst: 0, payTotal: 1900, profit: 100 });
+  // Unknown client rate: no profit yet.
+  assert.deepEqual(tripMoney({ unit: "trip", clientRate: null, payRate: 1900, gstPct: 0 }),
+    { qty: 1, get: null, pay: 1900, gst: 0, payTotal: 1900, profit: null });
+  // Weight slab (made-up): up to 10 t → 500 / route 1, above → 600 / route 2. Exactly 10 t is "up to".
+  const slab = { unit: "trip", route_id: 1, route_rate: 550, route_id_above: 2, route_rate_above: 700, pay_rate: 500, pay_rate_above: 600, slab_kg: 10000 };
+  assert.deepEqual(tripRates(slab, 10000), { above: false, clientRate: 550, payRate: 500, routeId: 1, needsWeight: true });
+  assert.deepEqual(tripRates(slab, "10,001"), { above: true, clientRate: 700, payRate: 600, routeId: 2, needsWeight: true });
+  // Linked route but no rate shown (non-office): unknown. Own client rate 0: unknown. Own rate: used.
+  assert.equal(tripRates({ unit: "trip", route_id: 1, pay_rate: 5 }).clientRate, null);
+  assert.equal(tripRates({ unit: "trip", client_rate: 0, pay_rate: 5 }).clientRate, null);
+  assert.deepEqual(tripRates({ unit: "ton", client_rate: 110, pay_rate: 100 }, 0), { above: false, clientRate: 110, payRate: 100, routeId: null, needsWeight: true });
   assert.equal(sumWeightKg([{ weight_kg: "12000" }, { weight_kg: "" }, { weightKg: "500" }]), 12500);
   console.log("transporters.js: all checks pass");
 }

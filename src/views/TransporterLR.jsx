@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import ScanLR from "../components/ScanLR";
 import { UNIT_LABEL, tripLabel } from "../lib/transporters";
+import { axleOf } from "../lib/billing";
 
 const today = () => {
   const d = new Date();
@@ -18,6 +19,14 @@ const today = () => {
 const firstWord = (s) => String(s || "").trim().split(/\s+/)[0].toLowerCase();
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const num = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
+// Trips a truck may run: Line trips are for SXL or MXL trucks (axle), others for any truck.
+const fits = (r, truck) => !r.axle || (truck && axleOf(truck.vehicle_type) === r.axle);
+const payHint = (r) =>
+  r.pay_rate == null
+    ? `Paid ${UNIT_LABEL[r.unit]}`
+    : r.slab_kg != null
+      ? `₹${r.pay_rate} up to ${r.slab_kg / 1000} t · ₹${r.pay_rate_above} above`
+      : `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}`;
 const party = (place, clients) => {
   const c = clients.find((x) => firstWord(x.name) === firstWord(place));
   return c ? { name: c.name, address: c.address || "", gstin: c.gstin || "" } : { name: place, address: "", gstin: "" };
@@ -43,22 +52,37 @@ export default function TransporterLR() {
         setT(mine || false);
         setClients(cl);
         if (!mine) return;
+        // One truck → picked; then its only trip → picked.
+        const truck = mine.vehicles.length === 1 ? mine.vehicles[0] : null;
+        // Trips depend on the truck size: none is picked before the truck.
+        const ok = truck || !mine.rates.some((r) => r.axle) ? mine.rates.filter((r) => fits(r, truck)) : [];
         setF((x) => ({
           ...x,
-          vehicleId: mine.vehicles.length === 1 ? String(mine.vehicles[0].id) : "",
-          ...(mine.rates.length === 1 ? tripFields(mine.rates[0], cl) : {}),
+          vehicleId: truck ? String(truck.id) : "",
+          ...(ok.length === 1 ? tripFields(ok[0], cl) : {}),
         }));
       })
       .catch((e) => setError(e.message));
   }, []);
 
+  // The trip's client (Billing bills it) is the consignor; else the From place's client.
   const tripFields = (r, cl = clients) => ({
     rateId: String(r.id),
-    consignor: party(r.from_location, cl).name,
+    consignor: r.client_name || party(r.from_location, cl).name,
     consignee: party(r.to_location, cl).name,
   });
   const trip = t?.rates.find((r) => String(r.id) === f.rateId);
-  const perTon = trip?.unit === "ton";
+  const truck = t?.vehicles.find((v) => String(v.id) === f.vehicleId);
+  const trips = t ? t.rates.filter((r) => fits(r, truck)) : [];
+  const needsTruck = t?.rates.some((r) => r.axle) && !truck;
+  const perTon = trip?.unit === "ton" || trip?.slab_kg != null; // weight needed
+  function pickTruck(v) {
+    // A trip for the other truck size is dropped.
+    setF((x) => {
+      const cur = t.rates.find((r) => String(r.id) === x.rateId);
+      return { ...x, vehicleId: String(v.id), ...(cur && !fits(cur, v) ? { rateId: "" } : {}) };
+    });
+  }
 
   // Photo of the tax invoice / LR: photo 1 fills the form, later photos (more invoices on the
   // same truck) add their invoice no., pieces and weight.
@@ -78,7 +102,11 @@ export default function TransporterLR() {
       const n = { ...x };
       const put = (k, v) => { if (v && (first || !String(x[k]).trim())) { n[k] = v; } };
       const add = (k, v) => { if (v) { n[k] = first || !x[k] ? String(v) : String(Math.round((num(x[k]) + v) * 1000) / 1000); } };
-      if (truck) { n.vehicleId = String(truck.id); }
+      if (truck) {
+        n.vehicleId = String(truck.id);
+        const cur = t.rates.find((r) => String(r.id) === x.rateId);
+        if (cur && !fits(cur, truck)) n.rateId = "";
+      }
       if (first) put("lrDate", fields.lrDate);
       if (invoices.length) {
         n.invoiceNo = first ? invoices.join(", ") : [...new Set([...x.invoiceNo.split(/,\s*/).filter(Boolean), ...invoices])].join(", ");
@@ -105,7 +133,8 @@ export default function TransporterLR() {
     if (!f.vehicleId) return setError("Tap your truck number.");
     if (!trip) return setError("Tap the trip.");
     if (!f.consignor.trim() || !f.consignee.trim()) return setError("Fill From company and To company.");
-    if (perTon && !(Number(f.weightKg) > 0)) return setError("This trip is paid per ton — fill the Weight (Kg).");
+    if (!fits(trip, truck)) return setError("This trip is not for this truck — tap the trip again.");
+    if (perTon && !(Number(f.weightKg) > 0)) return setError("This trip is paid by weight — fill the Weight (Kg).");
     const from = party(f.consignor, clients);
     const to = party(f.consignee, clients);
     setSaving(true);
@@ -166,9 +195,10 @@ export default function TransporterLR() {
               <Step n="1" title="Your truck">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-sm">
                   {t.vehicles.map((v) => (
-                    <Pick key={v.id} on={f.vehicleId === String(v.id)} onClick={() => setF((x) => ({ ...x, vehicleId: String(v.id) }))}>
+                    <Pick key={v.id} on={f.vehicleId === String(v.id)} onClick={() => pickTruck(v)}>
                       <Truck className="w-5 h-5 shrink-0" />
                       <span className="text-lg font-bold tracking-wide">{v.vehicle_no}</span>
+                      {v.vehicle_type && <span className="ml-auto text-[12px] font-bold opacity-80">{v.vehicle_type}</span>}
                     </Pick>
                   ))}
                 </div>
@@ -176,13 +206,15 @@ export default function TransporterLR() {
 
               <Step n="2" title="Trip">
                 <div className="grid grid-cols-1 gap-sm">
-                  {t.rates.map((r) => (
+                  {needsTruck && <p className="text-sm text-on-surface-variant">Tap your truck first — trips depend on SXL / MXL.</p>}
+                  {!needsTruck && !trips.length && <p className="text-sm text-error">No trips for this truck. Please call the Siddheshwer office.</p>}
+                  {!needsTruck && trips.map((r) => (
                     <Pick key={r.id} on={f.rateId === String(r.id)} onClick={() => setF((x) => ({ ...x, ...tripFields(r) }))}>
                       <Route className="w-5 h-5 shrink-0" />
                       <span className="min-w-0">
                         <span className="block text-base font-bold">{tripLabel(r)}</span>
                         <span className="block text-[12px] opacity-80">
-                          {r.pay_rate != null ? `₹${r.pay_rate} ${UNIT_LABEL[r.unit]}` : `Paid ${UNIT_LABEL[r.unit]}`}
+                          {payHint(r)}
                         </span>
                       </span>
                     </Pick>
