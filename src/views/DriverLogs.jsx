@@ -1,0 +1,52 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Fuel, Wrench, Milestone, Image as ImageIcon } from "lucide-react";
+import { api } from "../lib/api";
+import OfficeHeader from "../components/OfficeHeader";
+
+const ICONS = { fuel: Fuel, maintenance: Wrench, km: Milestone };
+const LABELS = { fuel: "Fuel Receipt", maintenance: "Part Change", km: "KM Reading" };
+
+export default function DriverLogs() {
+  const [logs, setLogs] = useState({ fuel: [], maintenance: [] });
+  const [error, setError] = useState("");
+
+  useEffect(() => { api.driver.logs().then(setLogs).catch((e) => setError(e.message)); }, []);
+
+  const all = [
+    ...logs.fuel.map((r) => ({ ...r, kind: "fuel", label: "Fuel", when: r.logged_date })),
+    ...logs.maintenance.map((r) => ({ ...r, kind: "maintenance", label: LABELS[r.part_name] || "Part", when: r.changed_date })),
+  ].sort((a, b) => b.when.localeCompare(a.when));
+
+  return (
+    <div className="flex-1 flex flex-col">
+      <OfficeHeader />
+      <div className="flex-1 overflow-y-auto p-4 md:px-xxl md:py-xl space-y-5">
+        <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">My Logs</h1>
+        {error && <p className="text-error text-sm">{error}</p>}
+        {all.length === 0 ? (
+          <p className="text-ink-mute text-sm py-10 text-center">No submissions yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {all.map((r) => {
+              const Icon = ICONS[r.kind] || ImageIcon;
+              return (
+                <li key={`${r.kind}_${r.id}`} className="bg-white rounded-lg border border-hairline p-3.5 flex gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center shrink-0 text-ink-mute"><Icon className="w-5 h-5" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-semibold text-ink-secondary">{r.kind === "fuel" ? "Fuel Receipt" : r.part_name}</p>
+                    <p className="text-[12.5px] text-ink-mute">{r.when} {r.kind === "fuel" && r.litres && `· ${r.litres}L`} {r.kind === "fuel" && r.amount && `· ₹${Number(r.amount).toLocaleString("en-IN")}`} {r.kind === "maintenance" && r.km_at_change && `· ${Number(r.km_at_change).toLocaleString("en-IN")} km`} {r.tyre_no && `· ${r.tyre_no}`}</p>
+                    {r.driver_note && <p className="text-[12px] text-ink-mute mt-0.5">{r.driver_note}</p>}
+                  </div>
+                  {r.photo && <img src={r.photo} alt="" className="w-12 h-12 object-cover rounded-lg border border-hairline shrink-0" />}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

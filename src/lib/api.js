@@ -162,6 +162,25 @@ export const api = {
     updateLineRate: (rid, payload) => request(`/transporters/line/rates/${rid}`, { method: "PATCH", body: payload }),
     removeLineRate: (rid) => request(`/transporters/line/rates/${rid}`, { method: "DELETE" }),
   },
+  maintenance: {
+    overview: () => request("/maintenance"),
+    parts: () => request("/maintenance/parts"),
+    upsertPart: (payload) => request("/maintenance", { method: "POST", body: payload }),
+    removePart: (id) => request(`/maintenance/${id}`, { method: "DELETE" }),
+    vehicleDetail: (id) => request(`/maintenance/${id}/detail`),
+    submitKm: (payload) => request("/maintenance/submit-km", { method: "POST", body: payload }),
+    submitMaintenance: (payload) => request("/maintenance/submit-maintenance", { method: "POST", body: payload }),
+    submitFuel: (payload) => request("/maintenance/submit-fuel", { method: "POST", body: payload }),
+  },
+  driver: {
+    me: () => request("/driver"),
+    trips: (month) => request(`/driver/trips?month=${month}`),
+    logs: () => request("/driver/logs"),
+    scan: (kind, image, mimeType) => request("/api/scan-driver", { method: "POST", body: { kind, image, mimeType } }),
+    submitKm: (payload) => request("/driver/submit-km", { method: "POST", body: payload }),
+    submitFuel: (payload) => request("/driver/submit-fuel", { method: "POST", body: payload }),
+    submitMaintenance: (payload) => request("/driver/submit-maintenance", { method: "POST", body: payload }),
+  },
   lrs: {
     list: (params = {}) => {
       const qs = new URLSearchParams(

@@ -23,6 +23,9 @@ import {
   Users,
   Handshake,
   Plus,
+  Wrench,
+  Fuel,
+  Milestone,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -48,7 +51,7 @@ const NAV_BY_ROLE = {
         },
       ],
     },
-    { section: "Fleet", items: [{ to: "/fleet", label: "Fleet & Renewals", icon: CalendarClock }] },
+    { section: "Fleet", items: [{ to: "/fleet", label: "Fleet & Renewals", icon: CalendarClock }, { to: "/maintenance", label: "Maintenance", icon: Wrench }] },
     {
       section: "Finance",
       items: [
@@ -93,6 +96,24 @@ const NAV_BY_ROLE = {
     },
     { section: "Finance", items: [{ to: "/reconciliation", label: "Reconciliation", icon: Wallet }] },
   ],
+  driver: [
+    {
+      section: "Work",
+      items: [
+        { to: "/driver", label: "Home", icon: LayoutDashboard },
+        { to: "/driver/trips", label: "My Trips", icon: Truck },
+        { to: "/driver/logs", label: "My Logs", icon: ClipboardList },
+      ],
+    },
+    {
+      section: "Upload",
+      items: [
+        { to: "/driver/fuel", label: "Fuel Receipt", icon: Fuel },
+        { to: "/driver/maintenance", label: "Maintenance", icon: Wrench },
+        { to: "/driver/km", label: "KM Reading", icon: Milestone },
+      ],
+    },
+  ],
 };
 
 NAV_BY_ROLE.transporter = NAV_BY_ROLE.creator; // a transporter's login: its own LRs only
@@ -103,6 +124,7 @@ const ROLE_LABEL = {
   owner: "Office Admin",
   dispatcher: "Office Staff",
   receiver: "Receiving / Warehouse",
+  driver: "Driver",
 };
 
 const Logo = () => <BrandLogo size={34} />;
@@ -130,6 +152,13 @@ const BOTTOM_TABS = {
     { to: "/delivery/log", label: "Log", icon: ClipboardList },
     { to: "/inspections", label: "Inspections", icon: ClipboardCheck, match: (p) => p.startsWith("/inspections") },
     { to: "/reconciliation", label: "Payments", icon: Wallet },
+  ],
+  driver: [
+    { to: "/driver", label: "Home", icon: LayoutDashboard },
+    { to: "/driver/fuel", label: "Fuel", icon: Fuel },
+    { to: "/driver/maintenance", label: "Maint", icon: Wrench },
+    { to: "/driver/km", label: "KM", icon: Milestone },
+    { to: "/driver/logs", label: "Logs", icon: ClipboardList },
   ],
 };
 

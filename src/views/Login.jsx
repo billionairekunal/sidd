@@ -57,6 +57,15 @@ const MODES = {
     cta: "Sign in to deliveries",
     demo: "REC-2001 / receive123",
   },
+  driver: {
+    label: "Driver",
+    hint: "Trips, fuel & km",
+    icon: Truck,
+    idLabel: "Driver ID",
+    placeholder: "Ex: DRV-1001",
+    cta: "Sign in",
+    demo: "DRV-1001 / drive123",
+  },
 };
 
 const HOME_BY_ROLE = {
