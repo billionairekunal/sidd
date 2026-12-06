@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Download,
-  Pencil, Plus, ScanLine, Search, Tags, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
+  Pencil, Plus, ScanLine, Search, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "../lib/api";
@@ -136,11 +136,9 @@ export default function Expenses() {
   const [truck, setTruck] = useState("all"); // "all" | "none" | vehicle_no
   const [person, setPerson] = useState("");
   const [day, setDay] = useState("");
-  // Entry dialogs + bulk selection
+  // Entry dialogs
   const [dialog, setDialog] = useState(null); // { mode: "add"|"edit", row? }
   const [viewing, setViewing] = useState(null); // { row, kind } whose photos are open
-  const [sel, setSel] = useState(() => new Set());
-  const [bulkCat, setBulkCat] = useState("");
   const [limit, setLimit] = useState(PAGE);
 
   const prev = shiftPeriod(period, -1);
@@ -156,7 +154,6 @@ export default function Expenses() {
   useEffect(() => {
     setData(null);
     setDay("");
-    setSel(new Set());
     setLimit(PAGE);
     load();
   }, [period.from, period.to]);
@@ -244,19 +241,10 @@ export default function Expenses() {
     try {
       await api.expenses.bulk(ids, category);
       setData((d) => ({ ...d, rows: d.rows.map((r) => (ids.includes(r.id) ? { ...r, category } : r)) }));
-      setSel(new Set());
-      setBulkCat("");
     } catch (err) {
       setError(err.message);
     }
   }
-  const toggle = (ids, on) =>
-    setSel((s) => {
-      const n = new Set(s);
-      ids.forEach((id) => (on ? n.add(id) : n.delete(id)));
-      return n;
-    });
-  const selRows = rows.filter((r) => sel.has(r.id));
 
   function exportCsv() {
     const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -491,11 +479,9 @@ export default function Expenses() {
         ) : (
           <div className="space-y-3">
             {days.map(([date, list]) => {
-              const allOn = list.every((r) => sel.has(r.id));
               return (
                 <section key={date} className="bg-surface rounded-lg border border-hairline overflow-hidden">
                   <div className="flex items-center gap-3 px-4 py-2 bg-canvas-soft border-b border-hairline">
-                    <input type="checkbox" checked={allOn} onChange={(e) => toggle(list.map((r) => r.id), e.target.checked)} aria-label={`Select all on ${dayName(date)}`} className="w-4 h-4 accent-[var(--color-primary,#0e7490)]" />
                     <p className="flex-1 text-[13.5px] font-bold text-ink-secondary">
                       {dayName(date)}
                       {date === today && <span className="ml-2 text-[11px] font-semibold text-primary">TODAY</span>}
@@ -509,8 +495,6 @@ export default function Expenses() {
                       <Row
                         key={r.id}
                         r={r}
-                        on={sel.has(r.id)}
-                        onToggle={(v) => toggle([r.id], v)}
                         onCategory={(c) => setCategory([r.id], c)}
                         onEdit={() => setDialog({ mode: "edit", row: r })}
                         onCopy={() => setDialog({ mode: "add", row: { ...r, exp_date: today, has_photo: false, has_payment_photo: false, txn_id: null, txn_time: null, pay_app: null } })}
@@ -532,22 +516,6 @@ export default function Expenses() {
           </div>
         )}
       </div>
-
-      {/* Bulk bar */}
-      {sel.size > 0 && (
-        <div className="fixed z-40 left-1/2 -translate-x-1/2 bottom-[calc(88px+env(safe-area-inset-bottom))] md:bottom-6 w-[calc(100%-24px)] max-w-2xl flex flex-wrap items-center gap-2 rounded-lg bg-[#0f2a35] text-white px-4 py-2.5 shadow-2xl">
-          <span className="text-[13.5px] font-semibold">
-            {sel.size} selected · {rupees(sum(selRows))}
-          </span>
-          <span className="flex-1" />
-          <Tags className="w-4 h-4 text-white/70" />
-          <Select size="sm" className="w-48 text-ink-secondary" value={bulkCat} onChange={setBulkCat} placeholder="Set category…" options={CATEGORY_KEYS.map((c) => ({ value: c, label: c }))} />
-          <button disabled={!bulkCat} onClick={() => setCategory([...sel], bulkCat)} className="h-8 px-3 rounded-md bg-primary hover:bg-primary-press text-[13px] font-semibold disabled:opacity-50">
-            Apply
-          </button>
-          <button onClick={() => setSel(new Set())} className="h-8 px-2 text-[13px] text-white/80 hover:text-white">Cancel</button>
-        </div>
-      )}
 
       {/* Phone: adding is the ＋ in the middle of the bottom bar (Add Expense screen). */}
 
@@ -595,11 +563,10 @@ function Kpi({ label, value, children, tone, onClick }) {
   );
 }
 
-function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, onTruck, onPhoto }) {
+function Row({ r, onCategory, onEdit, onCopy, onDelete, onPerson, onTruck, onPhoto }) {
   const icon = "w-8 h-8 flex items-center justify-center rounded-md text-ink-mute hover:bg-white";
   return (
-    <li className={`group grid grid-cols-[20px_1fr_auto] lg:grid-cols-[20px_100px_minmax(0,1.3fr)_minmax(0,1.4fr)_200px_120px_100px] gap-x-3 gap-y-1.5 items-center px-4 py-2 ${on ? "bg-primary-container/60" : "hover:bg-surface-container-low"}`}>
-      <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} aria-label="Select" className="w-4 h-4" />
+    <li className={`group grid grid-cols-[1fr_auto] lg:grid-cols-[100px_minmax(0,1.3fr)_minmax(0,1.4fr)_200px_120px_100px] gap-x-3 gap-y-1.5 items-center px-4 py-2 hover:bg-surface-container-low`}>
       <span className="hidden lg:block text-[12.5px] text-ink-mute truncate">{r.paid_by}</span>
       <span className="min-w-0">
         <span className="flex items-center gap-1.5 min-w-0">
@@ -630,11 +597,11 @@ function Row({ r, on, onToggle, onCategory, onEdit, onCopy, onDelete, onPerson, 
         )}
         <span className="truncate">{r.reason || ""}</span>
       </span>
-      <span className="col-start-2 col-span-1 lg:col-start-auto lg:col-span-1 flex items-center gap-2 min-w-0">
+      <span className="col-start-1 col-span-1 lg:col-start-auto lg:col-span-1 flex items-center gap-2 min-w-0">
         <Select size="sm" className={`w-full max-w-[200px] ${r.category === "Other" ? "ring-1 ring-[#f5c26b] rounded-md" : ""}`} value={r.category} onChange={(c) => c !== r.category && onCategory(c)} options={CATEGORY_KEYS.map((c) => ({ value: c, label: c }))} />
       </span>
-      <span className="row-start-1 col-start-3 lg:row-start-auto lg:col-start-auto text-[14.5px] font-bold text-ink-secondary text-right whitespace-nowrap">{rupees(r.amount)}</span>
-      <span className="col-start-3 lg:col-start-auto flex justify-end gap-0.5 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100">
+      <span className="row-start-1 col-start-2 lg:row-start-auto lg:col-start-auto text-[14.5px] font-bold text-ink-secondary text-right whitespace-nowrap">{rupees(r.amount)}</span>
+      <span className="col-start-2 lg:col-start-auto flex justify-end gap-0.5 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100">
         <button onClick={onCopy} aria-label="Copy to today" title="Copy to today" className={`${icon} hover:text-primary`}>
           <Copy className="w-4 h-4" />
         </button>
