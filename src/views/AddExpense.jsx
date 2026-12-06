@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, ArrowRight, Building2, CalendarDays, Camera, Check, ChevronDown, Clock, Ellipsis, FileText, Fuel, HandCoins,
+  ArrowLeft, ArrowRight, Building2, CalendarDays, Camera, Check, ChevronDown, ClipboardPaste, Clock, Ellipsis, FileText, Fuel, HandCoins,
   Hash, ImagePlus, Landmark, Lock, Milestone, PackageOpen, Receipt, ScanLine, Search, Smartphone, Sparkles,
   TriangleAlert, Truck, User, Wallet, Wrench, X,
 } from "lucide-react";
@@ -166,6 +166,36 @@ export default function AddExpense() {
     }
   }
 
+  // iPhone: copy the GPay / PhonePe screenshot (long-press → Copy), then tap Paste here.
+  async function pasteShot() {
+    setError("");
+    try {
+      if (!navigator.clipboard?.read) throw new Error("This browser can't paste pictures. Use Pick payment screenshot.");
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) return loadPhoto(new File([await item.getType(type)], "pasted", { type }));
+      }
+      setError("No screenshot copied. Long-press the screenshot → Copy, then tap Paste again.");
+    } catch (e) {
+      // NotAllowedError = the iPhone "Paste" bubble was dismissed.
+      setError(e.name === "NotAllowedError" ? "Paste was cancelled. Tap Paste, then tap the Paste bubble." : e.message);
+    }
+  }
+
+  // Computer: Ctrl+V a screenshot on the first screen.
+  useEffect(() => {
+    if (step !== 0) return;
+    const onPaste = (e) => {
+      const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+      if (file) {
+        e.preventDefault();
+        loadPhoto(file);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [step]);
+
   async function save() {
     setSaving(true);
     setError("");
@@ -248,6 +278,12 @@ export default function AddExpense() {
                 <span className="text-[16px] font-bold text-ink-secondary">Pick payment screenshot</span>
                 <span className="text-[12.5px] text-ink-mute">Amount, date, transaction ID and name fill themselves</span>
               </button>
+              <button
+                onClick={pasteShot}
+                className="w-full h-14 rounded-2xl bg-primary text-white flex items-center justify-center gap-2 text-[15px] font-bold shadow-md shadow-primary/25 active:scale-[0.99] transition"
+              >
+                <ClipboardPaste className="w-5 h-5" /> Paste copied screenshot
+              </button>
               <div className="grid grid-cols-2 gap-3">
                 <button onClick={() => cameraRef.current?.click()} className="h-12 rounded-2xl bg-white border border-hairline flex items-center justify-center gap-2 text-[14px] font-semibold text-ink-secondary">
                   <Camera className="w-4 h-4 text-primary" /> Take photo
@@ -259,7 +295,9 @@ export default function AddExpense() {
               <div className="rounded-2xl bg-white border border-hairline p-4 flex gap-3">
                 <Smartphone className="w-5 h-5 text-primary shrink-0 mt-0.5" />
                 <p className="text-[12.5px] text-ink-mute leading-relaxed">
-                  <b className="text-ink-secondary">Faster:</b> in PhonePe / GPay open the payment → <b>Share</b> → pick <b>Siddheshwer</b>. (Android, with the app installed.)
+                  <b className="text-ink-secondary">iPhone:</b> screenshot the payment in GPay / PhonePe → long-press it → <b>Copy</b> → come here → <b>Paste copied screenshot</b>.
+                  <br />
+                  <b className="text-ink-secondary">Android:</b> in PhonePe / GPay open the payment → <b>Share</b> → pick <b>Siddheshwer</b>.
                 </p>
               </div>
             </div>

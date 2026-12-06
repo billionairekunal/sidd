@@ -126,7 +126,8 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   time, txn id/UTR, paid to, app, status — `POST /api/expenses/scan`) → Paid to & why (past names as you type,
   reason REQUIRED with suggestions from `GET /api/expenses/suggest`: that name's top reasons + most used,
   category tiles) → Truck & bill (truck, bill photo; a 2nd shared picture = the bill). Paid by = the login's name. Saves `payment_photo`, bill `photo`, `txn_id`,
-  `txn_time`, `pay_app`; the same `txn_id` twice is refused (409). iPhone has no share target. Guard sends
+  `txn_time`, `pay_app`; the same `txn_id` twice is refused (409). iPhone has no share target, so step 1
+  has "Paste copied screenshot" (`navigator.clipboard.read`; Ctrl+V works too) → same scan. Guard sends
   logged-out users to `/login?next=…` and back.
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
