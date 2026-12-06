@@ -3,11 +3,21 @@
 import { useEffect, useState } from "react";
 import { Check, Download, Share, SquarePlus, X } from "lucide-react";
 
-// First visit on a phone: a card asking to install the app. Shown once per phone — after
-// Install or "Not now" it never comes back. Never inside the installed app.
+// First visit on a PHONE only: a card asking to install the app. Shown once per phone — after
+// Install or "Not now" it never comes back. Never inside the installed app, never on desktop.
 // Android / Chrome: the browser's own install box (beforeinstallprompt, caught early in layout.jsx).
 // iPhone: no install event exists, so it shows the two Safari steps instead.
 const DONE = "install_prompt_done";
+
+function isPhone() {
+  const ua = navigator.userAgent || navigator.vendor || "";
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /android/i.test(ua);
+  if (isIOS || isAndroid) return true;
+  // Some tablets (touch + small screen) also qualify; pure desktop does not.
+  if (navigator.maxTouchPoints > 0 && window.innerWidth < 768) return true;
+  return false;
+}
 
 export default function InstallPrompt() {
   const [mode, setMode] = useState(null); // "android" | "ios"
@@ -16,6 +26,11 @@ export default function InstallPrompt() {
   useEffect(() => {
     const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
     if (standalone || localStorage.getItem(DONE)) return;
+    // Desktop browsers also fire beforeinstallprompt — only show on phones.
+    if (!isPhone()) {
+      localStorage.setItem(DONE, "1");
+      return;
+    }
     let timer;
     const ready = () => {
       if (!window.__installEvt) return;
