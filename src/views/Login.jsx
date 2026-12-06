@@ -48,17 +48,8 @@ const MODES = {
     cta: "Sign in to create LRs",
     demo: "",
   },
-  receiver: {
-    label: "Receiver",
-    hint: "Deliveries & checks",
-    icon: PackageCheck,
-    idLabel: "Employee ID",
-    placeholder: "Ex: REC-2001",
-    cta: "Sign in to deliveries",
-    demo: "REC-2001 / receive123",
-  },
   driver: {
-    label: "Driver",
+    label: "Driver Login",
     hint: "Trips, fuel & km",
     icon: Truck,
     idLabel: "Driver ID",
@@ -72,6 +63,7 @@ const HOME_BY_ROLE = {
   creator: "/lrs/new",
   transporter: "/lrs/new",
   receiver: "/delivery",
+  driver: "/driver",
 };
 
 const LAST_MODE = "login_mode"; // the phone opens on the role used last time
