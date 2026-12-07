@@ -8,17 +8,16 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
-
-const todayIST = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
+import { rupees } from "./DriverSalary";
+import { todayIST } from "../lib/papers";
 
 export default function DriverHome() {
   const router = useRouter();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
+  const [salary, setSalary] = useState(null);
+  useEffect(() => { api.driver.salary(todayIST().slice(0, 7)).then(setSalary).catch(() => {}); }, []);
   useEffect(() => { api.driver.me().then(setData).catch((e) => setError(e.message)); }, []);
 
   if (!data) return <div className="flex-1 flex items-center justify-center text-ink-mute">{error || "Loading…"}</div>;
@@ -118,9 +117,19 @@ export default function DriverHome() {
           </button>
           <button onClick={() => router.push("/driver/logs")} className="rounded-xl border border-hairline bg-white p-4 flex items-center gap-3 active:scale-[0.97] transition">
             <ClipboardList className="w-5 h-5 text-primary" />
-            <span className="text-[14px] font-semibold text-ink-secondary">My Logs</span>
+            <span className="text-[14px] font-semibold text-ink-secondary">History</span>
           </button>
         </section>
+
+        <button onClick={() => router.push("/driver/salary")} className="w-full rounded-xl border border-hairline bg-white p-4 flex items-center gap-3 text-left active:scale-[0.98] transition">
+          <span className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><IndianRupee className="w-5 h-5" /></span>
+          <span className="flex-1">
+            <span className="block text-[14px] font-semibold text-ink-secondary">My Salary</span>
+            <span className="block text-[12px] text-ink-mute">This month{salary && (salary.paidOn ? " · Paid" : " · Not paid yet")}</span>
+          </span>
+          <span className="text-[18px] font-extrabold text-ink-secondary">{salary ? rupees(salary.net) : ""}</span>
+          <ArrowRight className="w-4 h-4 text-ink-mute" />
+        </button>
       </div>
     </div>
   );

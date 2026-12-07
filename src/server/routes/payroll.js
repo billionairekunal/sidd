@@ -28,10 +28,11 @@ const peopleWithRates = (where = "TRUE", ...params) =>
 
 // ---------- Monthly payroll ----------
 
-async function loadMonth(month) {
+// `who` narrows it to some people (SQL condition + params).
+async function loadMonth(month, ...who) {
   const [from, to] = monthRange(month);
   const [people, lrs, saved, sheets] = await Promise.all([
-    peopleWithRates(),
+    peopleWithRates(...who),
     db.prepare(`${LR_SQL} ORDER BY l.lr_date, l.id`).all(from, to),
     db.prepare("SELECT * FROM payroll WHERE month = ?").all(month),
     db.prepare(
@@ -61,6 +62,30 @@ async function loadMonth(month) {
 export const month = route(office, async (req, res) => {
   if (!isMonth(req.query.month)) return res.status(400).json({ error: "month (YYYY-MM) is required" });
   res.json(await loadMonth(req.query.month));
+});
+
+// A driver's own pay, worked out exactly like the office's Salaries screen.
+export const mySalary = route({ roles: ["driver"] }, async (req, res) => {
+  if (!isMonth(req.query.month)) return res.status(400).json({ error: "month (YYYY-MM) is required" });
+  const { rows } = await loadMonth(req.query.month, "p.user_id = ? AND p.active AND p.kind <> 'staff'", req.user.id);
+  const r = rows[0];
+  if (!r) return res.status(404).json({ error: "Your salary isn't set up yet. Please call the office." });
+  const paid = r.saved?.paid_on ? r.saved : null; // once paid, show the amounts that were paid
+  res.json({
+    kind: r.payee.kind,
+    since: r.payee.created_at.slice(0, 7),
+    fixed: paid?.fixed_salary ?? r.fixed,
+    bhatta: paid?.bhatta ?? r.bhatta,
+    tripCount: paid?.trip_count ?? r.tripCount,
+    tripPay: paid?.trip_pay ?? r.tripPay,
+    unpriced: r.unpriced,
+    advance: r.advance,
+    adjustment: r.adjustment,
+    net: r.net,
+    tripAdvances: r.tripAdvances,
+    paidOn: paid?.paid_on ?? null,
+    mode: paid?.mode ?? null,
+  });
 });
 
 async function savedRow(month, payeeId) {

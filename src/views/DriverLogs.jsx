@@ -24,7 +24,7 @@ export default function DriverLogs() {
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
       <div className="flex-1 overflow-y-auto p-4 md:px-xxl md:py-xl space-y-5">
-        <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">My Logs</h1>
+        <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">History</h1>
         {error && <p className="text-error text-sm">{error}</p>}
         {all.length === 0 ? (
           <p className="text-ink-mute text-sm py-10 text-center">No submissions yet.</p>

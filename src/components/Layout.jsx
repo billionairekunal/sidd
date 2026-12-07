@@ -102,7 +102,8 @@ const NAV_BY_ROLE = {
       items: [
         { to: "/driver", label: "Home", icon: LayoutDashboard },
         { to: "/driver/trips", label: "My Trips", icon: Truck },
-        { to: "/driver/logs", label: "My Logs", icon: ClipboardList },
+        { to: "/driver/salary", label: "My Salary", icon: Wallet },
+        { to: "/driver/logs", label: "History", icon: ClipboardList },
       ],
     },
     {
@@ -155,10 +156,9 @@ const BOTTOM_TABS = {
   ],
   driver: [
     { to: "/driver", label: "Home", icon: LayoutDashboard },
-    { to: "/driver/fuel", label: "Fuel", icon: Fuel },
-    { to: "/driver/maintenance", label: "Maint", icon: Wrench },
-    { to: "/driver/km", label: "KM", icon: Milestone },
-    { to: "/driver/logs", label: "Logs", icon: ClipboardList },
+    { to: "/driver/trips", label: "Trips", icon: Truck },
+    { to: "/driver/salary", label: "Salary", icon: Wallet },
+    { to: "/driver/logs", label: "History", icon: ClipboardList },
   ],
 };
 
