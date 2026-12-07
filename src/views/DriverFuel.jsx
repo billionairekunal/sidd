@@ -4,13 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Camera, CheckCircle2, X, AlertTriangle, Receipt } from "lucide-react";
 import { api } from "../lib/api";
+import { litres } from "../components/DieselCard";
 import { compressPhoto } from "../lib/image";
-import { todayIST } from "../lib/papers";
+import { isDate, todayIST } from "../lib/papers";
+import { oddPrice } from "../lib/diesel";
 import { FUEL_PROMPT, FUEL_SCHEMA, cleanFuel } from "../lib/scan-fuel.js";
 
 const SCAN_PROMPT = FUEL_PROMPT;
 const SCAN_SCHEMA = FUEL_SCHEMA;
 const cleanScan = cleanFuel;
+
+const blank = () => ({ client_id: crypto.randomUUID(), litres: "", amount: "", station_name: "", fuel_type: "Diesel", km_reading: "", logged_date: todayIST() });
 
 export default function DriverFuel() {
   const router = useRouter();
@@ -19,9 +23,10 @@ export default function DriverFuel() {
   const [scan, setScan] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(null); // what was saved
   const camRef = useRef(null);
-  const [f, setF] = useState({ litres: "", amount: "", station_name: "", fuel_type: "Diesel", km_reading: "", logged_date: todayIST() });
+  const [f, setF] = useState(blank);
+  const typed = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value.replace(/[^\d.]/g, "") }));
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   async function loadPhoto(file) {
@@ -35,7 +40,7 @@ export default function DriverFuel() {
         const result = await api.driver.scan("fuel", data, head.slice(5, head.indexOf(";")));
         if (!result.legible) { setError("Could not read the receipt."); setScanning(false); return; }
         setScan(result);
-        if (result.amount) setF((x) => ({ ...x, amount: result.amount, litres: result.litres || "", station_name: result.stationName || "", fuel_type: result.fuelType === "Petrol" ? "Petrol" : "Diesel", logged_date: result.date || x.logged_date }));
+        if (result.amount) setF((x) => ({ ...x, amount: result.amount, litres: result.litres || "", station_name: result.stationName || "", fuel_type: ["Petrol", "CNG"].includes(result.fuelType) ? result.fuelType : "Diesel", logged_date: isDate(result.date) && result.date <= todayIST() ? result.date : x.logged_date }));
       } catch (e) { setError(e.message); }
       setScanning(false);
     } catch (e) { setError(e.message); setScanning(false); }
@@ -45,13 +50,17 @@ export default function DriverFuel() {
     setSaving(true);
     setError("");
     try {
-      await api.driver.submitFuel({ ...f, receipt_photo: photo, litres: Number(f.litres) || null, amount: Number(f.amount) || null, km_reading: Number(f.km_reading) || null });
-      setDone(true);
-    } catch (e) { setError(e.message); }
+      const saved = await api.driver.submitFuel({ ...f, receipt_photo: photo, litres: Number(f.litres) || null, amount: Number(f.amount) || null, km_reading: Number(f.km_reading) || null });
+      const trips = await api.driver.diesel().catch(() => []);
+      setDone({ litres: saved.litres, trip: saved.lr_id && trips.find((t) => t.id === saved.lr_id) });
+    } catch (e) {
+      // fetch throws TypeError when there's no network
+      setError(e instanceof TypeError ? "No internet. Nothing is lost. Keep this page open and tap Save again when you get network." : e.message);
+    }
     finally { setSaving(false); }
   }
 
-  if (done) return <Done onMore={() => { setDone(false); setPhoto(null); setScan(null); setF({ litres: "", amount: "", station_name: "", fuel_type: "Diesel", km_reading: "", logged_date: todayIST() }); }} />;
+  if (done) return <Done saved={done} onMore={() => { setDone(null); setPhoto(null); setScan(null); setF(blank()); }} />;
 
   return (
     <div className="min-h-[100dvh] bg-gradient-to-b from-[#eaf4f7] via-canvas-soft to-canvas-soft font-sans flex flex-col">
@@ -87,16 +96,17 @@ export default function DriverFuel() {
               {scan?.duplicate && <Warn>This receipt may already be saved.</Warn>}
 
               <div className="grid grid-cols-2 gap-2.5">
-                <Field label="Date"><input type="date" className="input" value={f.logged_date} onChange={set("logged_date")} /></Field>
+                <Field label="Date"><input type="date" max={todayIST()} className="input" value={f.logged_date} onChange={set("logged_date")} /></Field>
                 <Field label="Fuel"><select className="input" value={f.fuel_type} onChange={(e) => setF((x) => ({ ...x, fuel_type: e.target.value }))}><option>Diesel</option><option>Petrol</option><option>CNG</option></select></Field>
-                <Field label="Amount (₹)"><input inputMode="decimal" className="input" value={f.amount} onChange={set("amount")} placeholder="0" /></Field>
-                <Field label="Litres"><input inputMode="decimal" className="input" value={f.litres} onChange={set("litres")} placeholder="0" /></Field>
+                <Field label="Amount (₹) *"><input inputMode="decimal" className="input" value={f.amount} onChange={typed("amount")} placeholder="0" /></Field>
+                <Field label={f.fuel_type === "Diesel" ? "Litres *" : "Litres"}><input inputMode="decimal" className="input" value={f.litres} onChange={typed("litres")} placeholder="0" /></Field>
                 <Field label="Station" wide><input className="input" value={f.station_name} onChange={set("station_name")} placeholder="Pump name" /></Field>
                 <Field label="KM Reading"><input inputMode="numeric" className="input" value={f.km_reading} onChange={set("km_reading")} placeholder="Odometer" /></Field>
               </div>
+              {oddPrice({ litres: Number(f.litres), amount: Number(f.amount) }) && f.fuel_type === "Diesel" && <Warn>Please check the litres and the amount once.</Warn>}
               <div className="flex justify-end">
-                <button onClick={save} disabled={saving || !f.amount} className="w-full sm:w-auto h-14 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white text-[16px] font-bold shadow-lg shadow-emerald-500/30 disabled:opacity-50">
-                  {saving ? "Saving…" : "Save Receipt"}
+                <button onClick={save} disabled={saving || scanning || !f.amount || (f.fuel_type === "Diesel" && !(Number(f.litres) > 0))} className="w-full sm:w-auto h-14 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white text-[16px] font-bold shadow-lg shadow-emerald-500/30 disabled:opacity-50">
+                  {saving ? "Saving…" : scanning ? "Reading receipt…" : !f.amount ? "Enter the amount" : f.fuel_type === "Diesel" && !(Number(f.litres) > 0) ? "Enter the litres" : "Save Receipt"}
                 </button>
               </div>
             </div>
@@ -122,14 +132,23 @@ function Warn({ children }) {
   return <p className="flex gap-2 rounded-2xl px-4 py-3 text-[13px] font-medium bg-[#fde8e8] text-[#991b1b]"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {children}</p>;
 }
 
-function Done({ onMore }) {
+function Done({ saved, onMore }) {
+  const router = useRouter();
+  const t = saved.trip;
   return (
     <div className="min-h-[100dvh] flex flex-col items-center justify-center px-6 text-center">
       <span className="w-24 h-24 rounded-[999px] bg-gradient-to-br from-emerald-400 to-emerald-600 text-white flex items-center justify-center shadow-xl"><CheckCircle2 className="w-12 h-12" strokeWidth={3} /></span>
       <p className="mt-6 text-[13px] font-bold uppercase tracking-[0.16em] text-emerald-600">Receipt saved</p>
+      {t && (
+        <>
+          <p className="mt-3 text-[14px] text-ink-mute">{saved.litres} L taken off your trip to {t.to_location}</p>
+          <p className={`mt-2 text-[34px] font-extrabold leading-tight ${t.left < 0 ? "text-[#b91c1c]" : "text-ink-secondary"}`}>{litres(Math.abs(t.left))} {t.left < 0 ? "extra" : "left"}</p>
+          <p className="text-[14px] text-ink-mute">out of {litres(t.litres)}</p>
+        </>
+      )}
       <div className="flex gap-3 mt-8 w-full max-w-sm">
         <button onClick={onMore} className="flex-1 h-12 rounded-2xl bg-primary text-white font-bold flex items-center justify-center gap-2 shadow-lg">Add another</button>
-        <button onClick={() => window.history.back()} className="flex-1 h-12 rounded-2xl bg-white border border-hairline text-ink-secondary font-bold">Go back</button>
+        <button onClick={() => router.push("/driver")} className="flex-1 h-12 rounded-2xl bg-white border border-hairline text-ink-secondary font-bold">Home</button>
       </div>
     </div>
   );

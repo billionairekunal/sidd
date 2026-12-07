@@ -132,6 +132,10 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a
   driver paid himself. Driver: Maintenance tabs → `LiveCamera.jsx` (in-app photo only, GPS required) → pending. Office:
   Maintenance → Driver payments: approve / cut / reject, pay when the trip is Delivered → one `expenses` row each. Not part of salary.
+- **Diesel saving** (`src/lib/diesel.js` = the rules, check `node src/lib/diesel.check.mjs`; `src/server/routes/diesel.js`; office `/diesel`):
+  each line LR from 1 Dec 2026 gets litres (own `diesel_trips.litres` → trip sheet → `trip_norms`); all are round trips, return loads add
+  nothing. Every Diesel receipt (`driver_fuel_log.lr_id`, set by the server) is taken off; driver sees it on Home (`DieselCard.jsx`).
+  Office finishes the trip with a ₹/L rate → saved litres × rate → pay = one `expenses` row. Over-use costs the driver nothing.
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
   `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.

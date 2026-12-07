@@ -10,7 +10,7 @@ const text = (v, max = 80) => String(v ?? "").trim().slice(0, max) || null;
 
 // LRs of a month with their driver: the driver saved on the LR, else the truck's current driver.
 // (No question marks in SQL text except parameters: db.prepare turns each one into a parameter.)
-const LR_SQL = `
+export const LR_SQL = `
   SELECT l.id, l.lr_no, l.lr_date, l.status, l.category, l.from_location, l.to_location, l.consignee_name,
          l.vehicle_id, v.vehicle_no, v.vehicle_type,
          COALESCE(l.driver_id, (SELECT p.id FROM payees p WHERE p.vehicle_id = l.vehicle_id AND p.active
@@ -284,9 +284,9 @@ export const updatePerson = route(office, async (req, res) => {
   res.json((await peopleWithRates("p.id = ?", req.params.id))[0]);
 });
 
-// Someone with paid months or trip spends is kept (marked left) so the pay history stays; others are deleted.
+// Someone with paid months, trip spends or diesel trips is kept (marked left) so the pay history stays; others are deleted.
 export const removePerson = route(office, async (req, res) => {
-  const paid = await db.prepare("SELECT 1 FROM payroll WHERE payee_id = ? AND paid_on IS NOT NULL UNION ALL SELECT 1 FROM driver_claims WHERE payee_id = ? LIMIT 1").get(req.params.id, req.params.id);
+  const paid = await db.prepare("SELECT 1 FROM payroll WHERE payee_id = ? AND paid_on IS NOT NULL UNION ALL SELECT 1 FROM driver_claims WHERE payee_id = ? UNION ALL SELECT 1 FROM diesel_trips WHERE payee_id = ? LIMIT 1").get(req.params.id, req.params.id, req.params.id);
   if (paid) {
     await db.prepare("UPDATE payees SET active = false WHERE id = ?").run(req.params.id);
     return res.json({ ok: true, kept: true });

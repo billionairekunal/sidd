@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import { rupees } from "./DriverSalary";
 import { todayIST } from "../lib/papers";
+import DieselCard from "../components/DieselCard";
 
 export default function DriverHome() {
   const router = useRouter();
@@ -42,6 +43,8 @@ export default function DriverHome() {
             <p className="text-[12.5px] text-ink-mute">{vehicle.category === "local" ? "Local" : "Line"} {vehicle.fuel_type && `· ${vehicle.fuel_type}`}</p>
           </div>
         </header>
+
+        <DieselCard />
 
         {/* Action buttons */}
         <div className="grid grid-cols-3 gap-3">

@@ -51,7 +51,7 @@ const NAV_BY_ROLE = {
         },
       ],
     },
-    { section: "Fleet", items: [{ to: "/fleet", label: "Fleet & Renewals", icon: CalendarClock }, { to: "/maintenance", label: "Maintenance", icon: Wrench }] },
+    { section: "Fleet", items: [{ to: "/fleet", label: "Fleet & Renewals", icon: CalendarClock }, { to: "/maintenance", label: "Maintenance", icon: Wrench }, { to: "/diesel", label: "Diesel & Trip List", icon: Fuel }] },
     {
       section: "Finance",
       items: [

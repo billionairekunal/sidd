@@ -72,7 +72,7 @@ export default function Payroll() {
               { value: "pay", label: "Monthly pay", icon: Wallet },
               { value: "line", label: "Line trips", icon: Truck },
               { value: "people", label: "People", icon: Users },
-              { value: "norms", label: "Trip norms", icon: Route },
+              { value: "norms", label: "Trip list", icon: Route },
             ]}
           />
         </header>
@@ -126,7 +126,7 @@ function BlurInput({ value, onSave, className = "", ...props }) {
 }
 
 // Date + paid by + mode, used to pay a month or hand over a trip's cash.
-function PayDialog({ title, amount, onClose, onConfirm, withMode = true }) {
+export function PayDialog({ title, amount, onClose, onConfirm, withMode = true }) {
   const [paidOn, setPaidOn] = useState(todayIST());
   const [paidBy, setPaidBy] = useState(PAYERS[0]);
   const [mode, setMode] = useState("Cash");
@@ -451,7 +451,7 @@ function LineTrips({ month }) {
       <section className={`${card} overflow-hidden`}>
         <div className="px-md py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-ink-secondary">Line trips · {monthLabel(month)}</h2>
-          <span className="text-[12px] text-on-surface-variant">Filled from Trip norms by destination + truck (SXL / MXL) · change before giving</span>
+          <span className="text-[12px] text-on-surface-variant">Filled from the Trip list by destination + truck (SXL / MXL) · change before giving</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse">
@@ -459,7 +459,7 @@ function LineTrips({ month }) {
               <tr>
                 <th className={th}>LR / Date</th>
                 <th className={th}>Truck · Driver</th>
-                <th className={th}>To · Norm</th>
+                <th className={th}>To · Trip</th>
                 {SHEET_FIELDS.map(([, l]) => <th key={l} className={`${th} text-right`}>{l}</th>)}
                 <th className={th}>Diesel paid</th>
                 <th className={th}></th>
@@ -514,7 +514,7 @@ function SheetRow({ t, onChanged, onError, onNotice }) {
       <td className={td}>
         {t.to_location}
         <span className={`block text-[11px] ${t.norm ? "text-on-surface-variant" : "text-[#b45309] font-semibold"}`}>
-          {t.norm ? `${t.norm.trip}${t.norm.axle ? ` · ${axleLabel(t.norm.axle)}` : ""}` : "No matching norm"}
+          {t.norm ? `${t.norm.trip}${t.norm.axle ? ` · ${axleLabel(t.norm.axle)}` : ""}` : "Not in trip list"}
         </span>
       </td>
       {SHEET_FIELDS.map(([k, , w]) => (
@@ -795,7 +795,8 @@ function PersonEditor({ person, vehicles, onClose, onSaved }) {
 
 const NORM_FIELDS = ["trip", "destination", "axle", "advance", "diesel_litres", "adblue", "maintenance", "sort"];
 
-function Norms() {
+export function Norms() {
+  const [adding, setAdding] = useState(false);
   const [norms, setNorms] = useState(null);
   const [error, setError] = useState("");
   const load = useCallback(() => api.payroll.norms().then(setNorms).catch((err) => setError(err.message)), []);
@@ -807,19 +808,33 @@ function Norms() {
   return (
     <section className={`${card} overflow-hidden`}>
       <Flash error={error} />
-      <div className="px-md py-3 border-b border-hairline">
-        <h2 className="font-semibold text-ink-secondary">Line trip norms — standard issue per trip</h2>
-        <p className="text-[12px] text-on-surface-variant mt-0.5">
-          Destination is matched with the LR's To; Truck = SXL (single) / MXL (multi). These fill the Line trips tab; office changes them per trip if needed.
-        </p>
+      <div className="px-md py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold text-ink-secondary">Trip list: what each round trip gets</h2>
+          <p className="text-[12.5px] text-on-surface-variant mt-0.5">
+            When an LR goes to this place, the driver gets this diesel and advance by itself.
+          </p>
+        </div>
+        <button onClick={() => setAdding(true)} className={primaryBtn}><Plus className="w-4 h-4" /> Add trip</button>
       </div>
+      {adding && (
+        <AddTrip
+          next={norms.length + 1}
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            load();
+          }}
+        />
+      )}
+      {!norms.length && <p className="p-6 text-center text-sm text-on-surface-variant">No trips yet. Press Add trip.</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">
           <thead className="bg-canvas-soft border-b border-hairline">
             <tr>
               <th className={th}>#</th>
               <th className={th}>Trip</th>
-              <th className={th}>Destination</th>
+              <th className={th}>Goes to</th>
               <th className={th}>Truck</th>
               <th className={`${th} text-right`}>Advance ₹</th>
               <th className={`${th} text-right`}>Diesel L</th>
@@ -830,7 +845,6 @@ function Norms() {
           </thead>
           <tbody className="divide-y divide-hairline">
             {norms.map((n) => <NormRow key={n.id} norm={n} onChanged={load} onError={setError} />)}
-            <NormRow next={norms.length + 1} onChanged={load} onError={setError} />
           </tbody>
         </table>
       </div>
@@ -838,17 +852,63 @@ function Norms() {
   );
 }
 
-function NormRow({ norm, next, onChanged, onError }) {
-  const blank = { trip: "", destination: "", axle: "", advance: "", diesel_litres: "", adblue: "", maintenance: "", sort: next };
+function AddTrip({ next, onClose, onSaved }) {
+  const [v, setV] = useState({ destination: "", axle: "", advance: "", diesel_litres: "", adblue: "", maintenance: "", sort: next });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save(e) {
+    e.preventDefault();
+    if (v.axle === "") return setError("Choose the truck type");
+    setBusy(true);
+    setError("");
+    try {
+      await api.payroll.createNorm({ ...v, trip: `Pune to ${v.destination.trim()} roundtrip` });
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  const field = (k, label, extra) => (
+    <label className="block">
+      <span className="block text-[13px] font-semibold text-ink-secondary mb-1">{label}</span>
+      <input className="input" inputMode="decimal" placeholder="0" value={v[k]} {...extra} onChange={(e) => setV((x) => ({ ...x, [k]: extra ? e.target.value : e.target.value.replace(/[^\d.]/g, "") }))} />
+    </label>
+  );
+  return (
+    <Modal title="Add round trip" onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        {field("destination", "Pune to which place?", { inputMode: "text", placeholder: "Example: Nagpur", required: true, autoFocus: true })}
+        <div>
+          <span className="block text-[13px] font-semibold text-ink-secondary mb-1">Truck</span>
+          <div className="grid grid-cols-3 gap-2">
+            {[["single", "SXL"], ["multi", "MXL"], ["any", "Any"]].map(([k, l]) => (
+              <button type="button" key={k} aria-pressed={v.axle === k} onClick={() => setV((x) => ({ ...x, axle: k }))} className={`h-11 rounded-lg text-sm font-semibold border ${v.axle === k ? "bg-primary text-white border-primary" : "bg-white border-hairline text-ink-secondary"}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {field("diesel_litres", "Diesel (litres)")}
+          {field("advance", "Advance (₹)")}
+          {field("adblue", "AdBlue (buckets)")}
+          {field("maintenance", "Maintenance (₹)")}
+        </div>
+        {error && <p className="text-error text-sm">{error}</p>}
+        <button disabled={busy} className="w-full h-12 rounded-lg bg-primary text-white font-semibold disabled:opacity-60">{busy ? "Saving…" : "Save trip"}</button>
+      </form>
+    </Modal>
+  );
+}
+
+function NormRow({ norm, onChanged, onError }) {
   const asForm = (n) => ({ ...n, axle: n.axle || "" });
-  const [v, setV] = useState(norm ? asForm(norm) : blank);
-  const dirty = norm ? NORM_FIELDS.some((k) => String(v[k] ?? "") !== String(asForm(norm)[k] ?? "")) : v.trip || v.destination;
+  const [v, setV] = useState(asForm(norm));
+  const dirty = NORM_FIELDS.some((k) => String(v[k] ?? "") !== String(asForm(norm)[k] ?? ""));
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
-  async function run(fn, reset) {
+  async function run(fn) {
     onError("");
     try {
       await fn();
-      if (reset) setV(blank);
       await onChanged();
     } catch (err) {
       onError(err.message);
@@ -856,10 +916,10 @@ function NormRow({ norm, next, onChanged, onError }) {
   }
   const numIn = (k, w = "w-24") => <input type="number" min="0" className={`input-sm ${w} text-right ml-auto block`} placeholder="0" value={v[k]} onChange={set(k)} />;
   return (
-    <tr className={norm ? "" : "bg-canvas-soft"}>
+    <tr>
       <td className={td}><input type="number" className="input-sm w-14" value={v.sort} onChange={set("sort")} /></td>
-      <td className={td}><input className="input-sm min-w-[200px]" placeholder={norm ? "" : "New: Pune to … roundtrip"} value={v.trip} onChange={set("trip")} /></td>
-      <td className={td}><input className="input-sm min-w-[110px]" placeholder={norm ? "" : "e.g. Chennai"} value={v.destination} onChange={set("destination")} /></td>
+      <td className={td}><input className="input-sm min-w-[200px]" value={v.trip} onChange={set("trip")} /></td>
+      <td className={td}><input className="input-sm min-w-[110px]" value={v.destination} onChange={set("destination")} /></td>
       <td className={td}>
         <select className="input-sm w-24" value={v.axle} onChange={set("axle")}>
           <option value="">Any</option>
@@ -874,16 +934,16 @@ function NormRow({ norm, next, onChanged, onError }) {
       <td className={`${td} text-right whitespace-nowrap`}>
         {dirty && (
           <button
-            onClick={() => run(() => (norm ? api.payroll.updateNorm(norm.id, v) : api.payroll.createNorm(v)), !norm)}
+            onClick={() => run(() => api.payroll.updateNorm(norm.id, v))}
             className={`${smallBtn} bg-primary text-white`}
           >
-            {norm ? "Save" : <><Plus className="w-4 h-4" /> Add</>}
+            Save
           </button>
         )}
-        {norm && !dirty && (
+        {!dirty && (
           <button
-            onClick={async () => await askConfirm(`Delete norm "${norm.trip}"?`) && run(() => api.payroll.removeNorm(norm.id))}
-            aria-label="Delete norm"
+            onClick={async () => await askConfirm(`Delete trip "${norm.trip}"?`) && run(() => api.payroll.removeNorm(norm.id))}
+            aria-label="Delete trip"
             className="w-8 h-8 inline-flex items-center justify-center rounded-md text-ink-mute hover:text-error"
           >
             <Trash2 className="w-4 h-4" />

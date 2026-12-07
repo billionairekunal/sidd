@@ -6,8 +6,9 @@ import { api } from "../lib/api";
 import { Modal } from "../views/Fleet";
 
 // "Photo" button of a driver's entry. The picture loads only when tapped, so lists stay small and fast.
+// load: where the picture comes from (office passes its own).
 // kind: km | fuel | maintenance | claim | claim_receipt
-export default function LogPhoto({ kind, id, label = "Photo" }) {
+export default function LogPhoto({ kind, id, label = "Photo", load = api.driver.photo }) {
   const [open, setOpen] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [error, setError] = useState("");
@@ -15,7 +16,7 @@ export default function LogPhoto({ kind, id, label = "Photo" }) {
   function show() {
     setOpen(true);
     setError("");
-    if (!photo) api.driver.photo(kind, id).then((d) => setPhoto(d.photo)).catch((e) => setError(e.message));
+    if (!photo) load(kind, id).then((d) => setPhoto(d.photo)).catch((e) => setError(e.message));
   }
 
   return (
