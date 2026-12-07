@@ -225,6 +225,9 @@ CREATE TABLE IF NOT EXISTS expenses (
 CREATE INDEX IF NOT EXISTS expenses_exp_date ON expenses (exp_date);
 -- Bill / receipt photo as a small JPEG data URL (shrunk in the browser). Never sent in lists.
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS photo text;
+-- Bills 2, 3, … of the same payment: JSON array of data URLs, and how many (so lists needn't read it).
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS more_bills text;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS more_bills_n integer NOT NULL DEFAULT 0;
 -- Payment proof: screenshot from the payment app (GPay / PhonePe / bank). Same format as photo.
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS payment_photo text;
 -- Read off the payment screenshot (Add Expense): UPI / bank transaction id, time HH:MM, app name.

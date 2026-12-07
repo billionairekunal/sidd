@@ -13,6 +13,7 @@ import { useAuth } from "../lib/AuthContext";
 import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expenses";
 import { compressPhoto } from "../lib/image";
 import { todayIST } from "../lib/papers";
+import BillPhotos, { readBills } from "../components/BillPhotos";
 
 // Add Expense from a payment screenshot (shared from PhonePe / GPay, or picked): 1 Proof → 2 Paid to → 3 What for → Saved.
 
@@ -31,16 +32,17 @@ const CAT_LOOK = {
 };
 
 const norm = (s = "") => s.toLowerCase().replace(/[^a-z0-9ऀ-ॿ]+/g, " ").trim();
-const STEPS = ["Proof", "Paid to & why", "Truck & bill"];
+const STEPS = ["Proof", "Paid to & why", "Truck & bills"];
 
 // Old shares can leave a photo in the cache; the page takes it once.
 async function takeShared() {
-  if (!("caches" in window)) return {};
+  if (!("caches" in window)) return { bills: [] };
   const cache = await caches.open("shared");
-  const keys = ["/shared/proof", "/shared/bill", "/shared/text"];
-  const [p, b, t] = await Promise.all(keys.map((k) => cache.match(k)));
+  const keys = await cache.keys();
+  const at = (path) => Promise.all(keys.filter((k) => new URL(k.url).pathname.startsWith(path)).map((k) => cache.match(k)));
+  const [[p], b, [t]] = await Promise.all(["/shared/proof", "/shared/bill", "/shared/text"].map(at));
   const asFile = async (res) => (res ? new File([await res.blob()], "shared", { type: res.headers.get("content-type") || "image/jpeg" }) : null);
-  const out = { file: await asFile(p), bill: await asFile(b), text: t ? await t.text() : "" };
+  const out = { file: await asFile(p), bills: await Promise.all(b.map(asFile)), text: t ? await t.text() : "" };
   await Promise.all(keys.map((k) => cache.delete(k)));
   return out;
 }
@@ -60,7 +62,9 @@ export default function AddExpense() {
 
   const [step, setStep] = useState(0);
   const [photo, setPhoto] = useState(null);
-  const [bill, setBill] = useState(null); // bill / receipt photo (optional), saved as the expense's "Bill"
+  const [bills, setBills] = useState([]); // bill / receipt photos (optional, many)
+  const [billsBusy, setBillsBusy] = useState(false);
+  const [billNote, setBillNote] = useState(""); // shared pictures that could not become bills
   const [scanning, setScanning] = useState(false);
   const [scan, setScan] = useState(null); // what the screenshot said (status, UPI id, …)
   const [error, setError] = useState("");
@@ -104,10 +108,14 @@ export default function AddExpense() {
       .catch(() => {});
     if (new URLSearchParams(location.search).get("shared") === "1") {
       takeShared()
-        .then(({ file, bill, text }) => {
-          if (bill) compressPhoto(bill).then(setBill).catch(() => {});
+        .then(async ({ file, bills: extra, text }) => {
           if (file) loadPhoto(file);
           else if (text) fill({ ...readText(text), note: text });
+          if (!extra.length) return;
+          setBillsBusy(true);
+          const skipped = await readBills(extra, [], (url) => setBills((l) => [...l, url]));
+          setBillsBusy(false);
+          setBillNote(skipped);
         })
         .catch(() => {});
     }
@@ -205,7 +213,7 @@ export default function AddExpense() {
         paid_by: user.name,
         reason: f.reason || null,
         payment_photo: photo,
-        photo: bill,
+        bills,
       });
       setSaved(row);
       setStep(3);
@@ -220,7 +228,8 @@ export default function AddExpense() {
     setF(blank());
     setPicked({ category: false, vehicle_id: false });
     setPhoto(null);
-    setBill(null);
+    setBills([]);
+    setBillNote("");
     setScan(null);
     setSaved(null);
     setError("");
@@ -304,6 +313,13 @@ export default function AddExpense() {
           ) : (
             <div className="space-y-4">
               <Proof photo={photo} scanning={scanning} status={scan?.status} onChange={() => fileRef.current?.click()} />
+              {(bills.length > 0 || billsBusy) && (
+                <p className="flex items-center gap-2 rounded-2xl bg-emerald-50 text-emerald-800 px-4 py-3 text-[13px] font-semibold">
+                  <FileText className="w-4 h-4 shrink-0" />
+                  {billsBusy ? "Adding your bills…" : `${bills.length} bill${bills.length === 1 ? "" : "s"} added. See ${bills.length === 1 ? "it" : "them"} in step 3.`}
+                </p>
+              )}
+              {billNote && <Warn tone="amber">{billNote}</Warn>}
               {scan?.duplicate && <Warn>{scan.duplicate}</Warn>}
               {scan?.status === "failed" && <Warn>This payment shows as FAILED. Save it only if the money really went.</Warn>}
               {scan?.status === "pending" && <Warn tone="amber">This payment is still PENDING.</Warn>}
@@ -389,11 +405,11 @@ export default function AddExpense() {
 
       {step === 2 && (
         <Pane
-          title="Which truck? Any bill?"
+          title="Which truck? Any bills?"
           sub={<>{rupees(f.amount)} to <b className="text-ink-secondary">{f.paid_to}</b> · {f.reason}</>}
           footer={
-            <Next onClick={save} disabled={saving} tone="save">
-              {saving ? "Saving…" : `Save ${rupees(f.amount)}`}
+            <Next onClick={save} disabled={saving || billsBusy} tone="save">
+              {saving ? "Saving…" : billsBusy ? "Adding bills…" : `Save ${rupees(f.amount)}`}
             </Next>
           }
         >
@@ -405,7 +421,9 @@ export default function AddExpense() {
             />
           </Section>
 
-          <BillBox bill={bill} onChange={setBill} onError={setError} />
+          <Section label="Bills / receipts (optional)">
+            <BillPhotos bills={bills} onChange={setBills} onBusy={setBillsBusy} />
+          </Section>
 
           <div className="flex items-center gap-3 rounded-2xl bg-white border border-hairline px-4 py-3">
             <span className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center font-bold">{user.name?.[0]}</span>
@@ -423,7 +441,7 @@ export default function AddExpense() {
             </span>
             <span className="flex-1">{f.category}{f.vehicle_id ? ` · ${vehicles.find((v) => String(v.id) === String(f.vehicle_id))?.vehicle_no || ""}` : ""} · {f.exp_date}</span>
             {photo && <span className="flex items-center gap-1 text-[#15803d] font-semibold"><Receipt className="w-3.5 h-3.5" /> proof</span>}
-            {bill && <span className="flex items-center gap-1 text-[#15803d] font-semibold"><FileText className="w-3.5 h-3.5" /> bill</span>}
+            {bills.length > 0 && <span className="flex items-center gap-1 whitespace-nowrap text-[#15803d] font-semibold"><FileText className="w-3.5 h-3.5" /> {bills.length} bill{bills.length === 1 ? "" : "s"}</span>}
           </div>
           {error && <Warn>{error}</Warn>}
         </Pane>
@@ -449,7 +467,7 @@ export default function AddExpense() {
           {(saved.has_payment_photo || saved.has_photo) && (
             <div className="flex gap-2 mt-3">
               {saved.has_payment_photo && <Saved icon={Receipt}>Payment proof</Saved>}
-              {saved.has_photo && <Saved icon={FileText}>Bill</Saved>}
+              {saved.has_photo && <Saved icon={FileText}>{saved.bill_count > 1 ? `${saved.bill_count} bills` : "Bill"}</Saved>}
             </div>
           )}
           <div className="w-full max-w-sm grid grid-cols-2 gap-3 mt-8">
@@ -471,84 +489,6 @@ const Saved = ({ icon: Icon, children }) => (
     <Icon className="w-3.5 h-3.5" /> {children} <Check className="w-3.5 h-3.5" strokeWidth={3} />
   </span>
 );
-
-// Bill / receipt photo on the "What for" step: take or pick, preview, tap to see big, change or remove.
-function BillBox({ bill, onChange, onError }) {
-  const camRef = useRef(null);
-  const pickRef = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const [big, setBig] = useState(false);
-
-  async function use(file) {
-    if (!file) return;
-    setBusy(true);
-    try {
-      onChange(await compressPhoto(file));
-    } catch (e) {
-      onError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  const inputs = (
-    <>
-      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { use(e.target.files[0]); e.target.value = ""; }} />
-      <input ref={pickRef} type="file" accept="image/*" hidden onChange={(e) => { use(e.target.files[0]); e.target.value = ""; }} />
-    </>
-  );
-
-  return (
-    <Section label="Bill / receipt (optional)">
-      {inputs}
-      {!bill ? (
-        <div className="rounded-2xl border-2 border-dashed border-[#c9d7de] bg-white p-3 flex items-center gap-3">
-          <span className="w-12 h-12 rounded-xl bg-[#eaf1ff] text-[#1d4ed8] flex items-center justify-center shrink-0">
-            {busy ? <ScanLine className="w-5 h-5 animate-pulse" /> : <FileText className="w-5 h-5" />}
-          </span>
-          <span className="flex-1 min-w-0 text-[12.5px] text-ink-mute leading-snug">
-            <b className="block text-[14px] text-ink-secondary">{busy ? "Adding bill…" : "Add the bill"}</b>
-            Pump slip, shop bill, receipt
-          </span>
-          <button onClick={() => camRef.current?.click()} disabled={busy} aria-label="Take bill photo" className="w-11 h-11 rounded-xl bg-primary text-white flex items-center justify-center shadow-md shadow-primary/25 active:scale-95">
-            <Camera className="w-5 h-5" />
-          </button>
-          <button onClick={() => pickRef.current?.click()} disabled={busy} aria-label="Pick bill from gallery" className="w-11 h-11 rounded-xl bg-white border border-hairline text-primary flex items-center justify-center active:scale-95">
-            <ImagePlus className="w-5 h-5" />
-          </button>
-        </div>
-      ) : (
-        <div className="rounded-2xl bg-white border-2 border-emerald-400/70 p-2.5 flex items-center gap-3 anim-in">
-          <button onClick={() => setBig(true)} aria-label="See bill" className="relative w-16 h-16 rounded-xl overflow-hidden bg-[#0f2a35] shrink-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={bill} alt="Bill" className="w-full h-full object-cover" />
-            <span className="absolute bottom-1 right-1 w-5 h-5 rounded-[999px] bg-emerald-500 text-white flex items-center justify-center">
-              <Check className="w-3 h-3" strokeWidth={3} />
-            </span>
-          </button>
-          <span className="flex-1 min-w-0">
-            <b className="block text-[14px] text-ink-secondary">Bill added</b>
-            <span className="text-[12px] text-ink-mute">Tap to see it</span>
-          </span>
-          <button onClick={() => pickRef.current?.click()} className="h-9 px-3 rounded-xl border border-hairline text-[12.5px] font-semibold text-ink-secondary">
-            Change
-          </button>
-          <button onClick={() => onChange(null)} aria-label="Remove bill" className="w-9 h-9 rounded-xl text-ink-mute hover:text-error flex items-center justify-center">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-      {big && bill && (
-        <div onClick={() => setBig(false)} className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 anim-in">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={bill} alt="Bill" className="max-w-full max-h-full object-contain rounded-xl" />
-          <button aria-label="Close" className="absolute top-[max(16px,env(safe-area-inset-top))] right-4 w-10 h-10 rounded-[999px] bg-white/15 text-white flex items-center justify-center">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-      )}
-    </Section>
-  );
-}
 
 // The 4 truck groups (same as the LR types): ours local / line, transporters' local / line.
 const TRUCK_GROUPS = [

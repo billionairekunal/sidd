@@ -1,15 +1,18 @@
 import { db } from "../db.js";
 import { route } from "../auth.js";
 import { isDate, todayIST } from "../../lib/papers.js";
-import { CATEGORY_KEYS } from "../../lib/expenses.js";
+import { CATEGORY_KEYS, MAX_BILLS } from "../../lib/expenses.js";
 import { cleanPhoto } from "../photo.js";
 import { askGemini, badImage } from "./scan.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
-// Every column except the two photos (big); has_photo / has_payment_photo tell the list to show the buttons.
+// All bills of one save. Vercel refuses requests and answers over 4.5 MB; this leaves room for the screenshot.
+const MAX_BILLS_CHARS = 3_500_000;
+
+// Every column except the photos (big); has_photo / has_payment_photo tell the list to show the buttons.
 const ROW_SQL = `SELECT e.id, e.exp_date, e.paid_by, e.paid_to, e.reason, e.amount, e.category, e.vehicle_id, e.txn_id, e.txn_time, e.pay_app, e.created_by, e.created_at,
-  (e.photo IS NOT NULL) AS has_photo, (e.payment_photo IS NOT NULL) AS has_payment_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
+  (e.photo IS NOT NULL) AS has_photo, (e.photo IS NOT NULL)::int + e.more_bills_n AS bill_count, (e.payment_photo IS NOT NULL) AS has_payment_photo, v.vehicle_no FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id`;
 
 // Validates the body. Returns [values, error].
 function clean(b = {}) {
@@ -35,6 +38,20 @@ function clean(b = {}) {
   for (const k of ["txn_id", "txn_time", "pay_app"]) if (b[k] !== undefined) out[k] = s(b[k]) || null;
   if (out.txn_time && !/^\d{2}:\d{2}$/.test(out.txn_time)) out.txn_time = null;
   out.photo = photo;
+  // bills: every bill of this payment, replacing the saved ones (left out = unchanged). 1st → photo, rest → more_bills.
+  if (b.bills !== undefined) {
+    if (!Array.isArray(b.bills)) return [null, "Bills must be a list"];
+    if (b.bills.length > MAX_BILLS) return [null, `At most ${MAX_BILLS} bills for one payment`];
+    for (const [i, p] of b.bills.entries()) {
+      const [ok, err] = cleanPhoto(p);
+      if (err || !ok) return [null, `Bill ${i + 1}: ${err || "Photo is missing"}`];
+    }
+    if (b.bills.join("").length > MAX_BILLS_CHARS) return [null, "The bills are too big together. Remove one and save again."];
+    const [firstBill = null, ...more] = b.bills;
+    out.photo = firstBill;
+    out.more_bills = more.length ? JSON.stringify(more) : null;
+    out.more_bills_n = more.length;
+  }
   out.payment_photo = payment_photo;
   return [out, null];
 }
@@ -91,9 +108,9 @@ export const create = route(office, async (req, res) => {
   if (dup) return res.status(409).json({ error: dupError(dup) });
   const r = await db
     .prepare(
-      "INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, txn_id, txn_time, pay_app, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, more_bills, more_bills_n, payment_photo, txn_id, txn_time, pay_app, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
-    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, v.payment_photo ?? null, v.txn_id ?? null, v.txn_time ?? null, v.pay_app ?? null, req.user.id);
+    .run(v.exp_date, v.paid_by, v.paid_to, v.reason, v.amount, v.category, v.vehicle_id, v.photo ?? null, v.more_bills ?? null, v.more_bills_n ?? 0, v.payment_photo ?? null, v.txn_id ?? null, v.txn_time ?? null, v.pay_app ?? null, req.user.id);
   res.status(201).json(await db.prepare(`${ROW_SQL} WHERE e.id = ?`).get(r.lastInsertRowid));
 });
 
@@ -101,7 +118,7 @@ export const update = route(office, async (req, res) => {
   const [v, error] = clean(req.body);
   if (error) return res.status(400).json({ error });
   // A photo left out of the body stays as it is.
-  const photos = ["photo", "payment_photo", "txn_id", "txn_time", "pay_app"].filter((k) => v[k] !== undefined);
+  const photos = ["photo", "more_bills", "more_bills_n", "payment_photo", "txn_id", "txn_time", "pay_app"].filter((k) => v[k] !== undefined);
   const r = await db
     .prepare(
       `UPDATE expenses SET exp_date = ?, paid_by = ?, paid_to = ?, reason = ?, amount = ?, category = ?, vehicle_id = ?${photos.map((k) => `, ${k} = ?`).join("")} WHERE id = ?`
@@ -116,11 +133,12 @@ export const remove = route(office, async (req, res) => {
   res.status(204).end();
 });
 
-// GET /api/expenses/:id/photo → { photo, payment_photo } (data URLs or null), loaded only when someone opens them.
+// GET /api/expenses/:id/photo → { bills: [data URLs], payment_photo: data URL or null }, loaded only when someone opens them.
 export const photo = route(office, async (req, res) => {
-  const r = await db.prepare("SELECT photo, payment_photo FROM expenses WHERE id = ?").get(req.params.id);
-  if (!r?.photo && !r?.payment_photo) return res.status(404).json({ error: "No photos for this expense" });
-  res.json({ photo: r.photo, payment_photo: r.payment_photo });
+  const r = await db.prepare("SELECT photo, more_bills, payment_photo FROM expenses WHERE id = ?").get(req.params.id);
+  const bills = r ? [r.photo, ...JSON.parse(r.more_bills || "[]")].filter(Boolean) : [];
+  if (!bills.length && !r?.payment_photo) return res.status(404).json({ error: "No photos for this expense" });
+  res.json({ bills, payment_photo: r.payment_photo });
 });
 
 // ---- Payment screenshot scan (Add Expense) ----

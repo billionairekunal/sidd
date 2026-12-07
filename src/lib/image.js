@@ -47,3 +47,23 @@ export async function compressPhoto(file, { maxSide = 1280, maxBytes = 180_000 }
     URL.revokeObjectURL(url);
   }
 }
+
+const IMG_EXT = /\.(jpe?g|jfif|png|webp|gif|bmp)$/i;
+// Windows sometimes gives no type (e.g. .jfif); go by the name.
+export const typedPhoto = (f) => (!f.type && IMG_EXT.test(f.name) ? new File([f], f.name, { type: "image/jpeg" }) : f);
+
+// The photo files dropped on a box.
+export async function droppedPhotos(dt) {
+  const files = [...dt.files];
+  if (files.length) return files.map(typedPhoto);
+  // A picture dragged from a web page (WhatsApp Web, Gmail…) arrives as a link, not a file.
+  const src = dt.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#")) ||
+    dt.getData("text/html").match(/<img[^>]+src="([^"]+)"/i)?.[1];
+  if (!src) throw new Error("Drop a photo file (JPG, PNG or screenshot).");
+  try {
+    const blob = await (await fetch(src)).blob();
+    return [new File([blob], "photo", { type: blob.type })];
+  } catch {
+    throw new Error("Couldn't take that picture from the page. Save it to the computer first, then drop the file.");
+  }
+}

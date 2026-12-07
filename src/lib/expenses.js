@@ -62,3 +62,6 @@ if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("expenses.js")
   assert(guessVehicle("paid 50000", vs) === null, "5 digits ignored");
   console.log("expenses.js ok");
 }
+
+// Bill photos one payment can hold (form + API).
+export const MAX_BILLS = 10;
