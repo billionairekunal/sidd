@@ -15,8 +15,6 @@ export default function DriverTrips() {
     api.driver.trips(month).then(setTrips).catch((e) => setError(e.message));
   }, []);
 
-  const total = trips.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-
   return (
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
@@ -27,10 +25,6 @@ export default function DriverTrips() {
           <div className="bg-white rounded-xl border border-hairline p-4">
             <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-ink-mute">Trips this month</p>
             <p className="text-[28px] font-extrabold text-ink-secondary mt-1">{trips.length}</p>
-          </div>
-          <div className="bg-white rounded-xl border border-hairline p-4">
-            <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-ink-mute">Total freight</p>
-            <p className="text-[28px] font-extrabold text-ink-secondary mt-1">{total > 0 ? `₹${total.toLocaleString("en-IN")}` : "—"}</p>
           </div>
         </div>
 
@@ -45,10 +39,7 @@ export default function DriverTrips() {
                 <div className="min-w-0">
                   <p className="text-[14px] font-semibold text-ink-secondary">{t.lr_no}</p>
                   <p className="text-[12.5px] text-ink-mute">{t.from_location} → {t.to_location} · {t.lr_date}</p>
-                  <p className="text-[11.5px] text-ink-mute mt-0.5">{t.client_name || "—"} · <span className="capitalize">{t.status}</span></p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="text-[14px] font-bold text-ink-secondary">{t.amount > 0 ? `₹${Number(t.amount).toLocaleString("en-IN")}` : "—"}</p>
+                  <p className="text-[11.5px] text-ink-mute mt-0.5"><span className="capitalize">{t.status}</span></p>
                 </div>
               </li>
             ))}

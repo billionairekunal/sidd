@@ -60,7 +60,9 @@ export function route(...args) {
       }
     }
 
-    if (roles && !roles.includes(req.user?.role)) {
+    // Drivers only reach routes that name them; "any login" routes (LRs, clients, vehicles) stay closed.
+    const allowed = roles ? roles.includes(req.user?.role) : req.user?.role !== "driver";
+    if (!allowed) {
       return Response.json({ error: "Not authorized for this action" }, { status: 403 });
     }
 

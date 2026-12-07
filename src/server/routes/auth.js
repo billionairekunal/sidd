@@ -23,6 +23,10 @@ export const login = route({ auth: false }, async (req, res) => {
   if (user.role === "transporter" && !(await db.prepare("SELECT active FROM transporters WHERE id = ?").get(user.transporter_id))?.active) {
     return res.status(403).json({ error: "This transporter login is switched off. Please call the office." });
   }
+  // A driver login belongs to an active driver in Employees (this also refuses the old public demo one).
+  if (user.role === "driver" && !(await db.prepare("SELECT 1 FROM payees WHERE user_id = ? AND active AND kind <> 'staff'").get(user.id))) {
+    return res.status(403).json({ error: "This driver login is switched off. Please call the office." });
+  }
   if (user.role === "security") {
     return res.status(403).json({ error: "Security logins are no longer used — gate-out has been removed." });
   }

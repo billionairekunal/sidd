@@ -3,8 +3,15 @@ import { requireRole, route } from "../auth.js";
 
 const office = requireRole(["owner", "dispatcher"]);
 
+// A driver's truck = the one set for them in Employees / Salaries & Trips. Read each time, so a change
+// by the office works at once.
+const truckOf = async (user) =>
+  (await db.prepare("SELECT vehicle_id FROM payees WHERE user_id = ? AND active AND kind <> 'staff'").get(user.id))?.vehicle_id ?? null;
+// Drivers can only save for their own truck, whatever the request says; Office picks one.
+const truckFor = (req) => (req.user.role === "driver" ? truckOf(req.user) : req.body?.vehicle_id);
+
 // Parts list (shared — drivers also read these)
-export const listParts = route(async (_req, res) => {
+export const listParts = route(requireRole(["owner", "dispatcher", "driver"]), async (_req, res) => {
   res.json(await db.prepare("SELECT * FROM maintenance_parts ORDER BY sort_order").all());
 });
 
@@ -65,7 +72,7 @@ export const overview = route(office, async (_req, res) => {
 });
 
 // Vehicle detail: km history + maintenance change history.
-export const vehicleDetail = route(async (req, res) => {
+export const vehicleDetail = route(office, async (req, res) => {
   const vid = Number(req.params.id);
   const vehicle = await db.prepare("SELECT * FROM vehicles WHERE id=?").get(vid);
   if (!vehicle) return res.status(404).json({ error: "Vehicle not found" });
@@ -81,8 +88,10 @@ export const vehicleDetail = route(async (req, res) => {
 
 // Driver km submission.
 export const submitKm = route(requireRole(["driver"]), async (req, res) => {
-  const { vehicle_id, km_reading, reading_date, photo } = req.body || {};
-  if (!vehicle_id || !km_reading || !reading_date) return res.status(400).json({ error: "Vehicle, km reading and date required" });
+  const { km_reading, reading_date, photo } = req.body || {};
+  const vehicle_id = await truckFor(req);
+  if (!vehicle_id) return res.status(400).json({ error: "No truck assigned. Please call the office." });
+  if (!km_reading || !reading_date) return res.status(400).json({ error: "KM reading and date required" });
   const r = await db.prepare("INSERT INTO driver_vehicle_km (vehicle_id, km_reading, reading_date, photo, submitted_by) VALUES (?, ?, ?, ?, ?)")
     .run(vehicle_id, Number(km_reading), reading_date, photo || null, req.user.id);
   res.status(201).json(await db.prepare("SELECT * FROM driver_vehicle_km WHERE id=?").get(r.lastInsertRowid));
@@ -90,8 +99,10 @@ export const submitKm = route(requireRole(["driver"]), async (req, res) => {
 
 // Driver maintenance change submission.
 export const submitMaintenance = route(requireRole(["driver", "owner", "dispatcher"]), async (req, res) => {
-  const { vehicle_id, part_id, tyre_no, photo, km_at_change, changed_date, driver_note } = req.body || {};
-  if (!vehicle_id || !part_id || !photo || !km_at_change || !changed_date) return res.status(400).json({ error: "All fields except tyre_no and note are required" });
+  const { part_id, tyre_no, photo, km_at_change, changed_date, driver_note } = req.body || {};
+  const vehicle_id = await truckFor(req);
+  if (!vehicle_id) return res.status(400).json({ error: "No truck assigned. Please call the office." });
+  if (!part_id || !photo || !km_at_change || !changed_date) return res.status(400).json({ error: "All fields except tyre_no and note are required" });
   const part = await db.prepare("SELECT * FROM maintenance_parts WHERE id=?").get(part_id);
   if (!part) return res.status(404).json({ error: "Part not found" });
   if (part.requires_tyre_no && !tyre_no?.trim()) return res.status(400).json({ error: "Tyre number is required for this part" });
@@ -105,8 +116,10 @@ export const submitMaintenance = route(requireRole(["driver", "owner", "dispatch
 
 // Driver fuel log submission.
 export const submitFuel = route(requireRole(["driver", "owner", "dispatcher"]), async (req, res) => {
-  const { vehicle_id, receipt_photo, litres, amount, station_name, fuel_type, km_reading, logged_date, scanned_data } = req.body || {};
-  if (!vehicle_id || !receipt_photo || !logged_date) return res.status(400).json({ error: "Vehicle, receipt photo and date required" });
+  const { receipt_photo, litres, amount, station_name, fuel_type, km_reading, logged_date, scanned_data } = req.body || {};
+  const vehicle_id = await truckFor(req);
+  if (!vehicle_id) return res.status(400).json({ error: "No truck assigned. Please call the office." });
+  if (!receipt_photo || !logged_date) return res.status(400).json({ error: "Receipt photo and date required" });
   const r = await db.prepare("INSERT INTO driver_fuel_log (vehicle_id, receipt_photo, litres, amount, station_name, fuel_type, scanned_data, km_reading, logged_date, submitted_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .run(vehicle_id, receipt_photo, litres ? Number(litres) : null, amount ? Number(amount) : null, station_name?.trim() || null, fuel_type || "Diesel", scanned_data || null, km_reading ? Number(km_reading) : null, logged_date, req.user.id);
   res.status(201).json(await db.prepare("SELECT * FROM driver_fuel_log WHERE id=?").get(r.lastInsertRowid));
@@ -114,7 +127,7 @@ export const submitFuel = route(requireRole(["driver", "owner", "dispatcher"]), 
 
 // Driver's own logs.
 export const myLogs = route(requireRole(["driver"]), async (req, res) => {
-  const vid = req.user.driver_vehicle_id;
+  const vid = await truckOf(req.user);
   if (!vid) return res.json({ fuel: [], maintenance: [] });
   const [fuel, maintenance] = await Promise.all([
     db.prepare("SELECT * FROM driver_fuel_log WHERE vehicle_id=? ORDER BY logged_date DESC, id DESC LIMIT 30").all(vid),
@@ -128,7 +141,7 @@ export const myLogs = route(requireRole(["driver"]), async (req, res) => {
 
 // Driver's own truck info + parts due.
 export const myTruck = route(requireRole(["driver"]), async (req, res) => {
-  const vid = req.user.driver_vehicle_id;
+  const vid = await truckOf(req.user);
   if (!vid) return res.json({ vehicle: null, km: null, parts: [] });
   const vehicle = await db.prepare("SELECT * FROM vehicles WHERE id=?").get(vid);
   const kmRow = await db.prepare("SELECT * FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 1").get(vid);
@@ -151,16 +164,14 @@ export const myTruck = route(requireRole(["driver"]), async (req, res) => {
 
 // Driver's trips this month (from lrs where vehicle_id = their truck).
 export const myTrips = route(requireRole(["driver"]), async (req, res) => {
-  const vid = req.user.driver_vehicle_id;
+  const vid = await truckOf(req.user);
   if (!vid) return res.json([]);
   const month = String(req.query.month || new Date().toISOString().slice(0, 7));
   const [y, m] = month.split("-").map(Number);
   const from = `${month}-01`;
   const to = `${y}-${String(m).padStart(2, "0")}-${new Date(y, m, 0).getDate()}`;
   res.json(await db.prepare(`
-    SELECT l.id, l.lr_no, l.lr_date, l.from_location, l.to_location, l.amount, l.status,
-           c.name AS client_name FROM lrs l
-    LEFT JOIN clients c ON c.name = (SELECT consignor_name FROM lrs WHERE id = l.id LIMIT 1)
+    SELECT l.id, l.lr_no, l.lr_date, l.from_location, l.to_location, l.status FROM lrs l
     WHERE l.vehicle_id = ? AND l.lr_date BETWEEN ? AND ?
     ORDER BY l.lr_date DESC, l.id DESC
   `).all(vid, from, to));

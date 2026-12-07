@@ -176,7 +176,7 @@ export const api = {
     me: () => request("/driver"),
     trips: (month) => request(`/driver/trips?month=${month}`),
     logs: () => request("/driver/logs"),
-    scan: (kind, image, mimeType) => request("/api/scan-driver", { method: "POST", body: { kind, image, mimeType } }),
+    scan: (kind, image, mimeType) => request("/scan-driver", { method: "POST", body: { kind, image, mimeType } }),
     submitKm: (payload) => request("/driver/submit-km", { method: "POST", body: payload }),
     submitFuel: (payload) => request("/driver/submit-fuel", { method: "POST", body: payload }),
     submitMaintenance: (payload) => request("/driver/submit-maintenance", { method: "POST", body: payload }),

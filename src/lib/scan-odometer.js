@@ -1,7 +1,7 @@
 
 const ODO_PROMPT = `This is a photo of a vehicle's odometer / speedometer showing the current km reading.
 Extract:
-- kmReading: the current odometer reading in kilometres (digits only, no commas, no km suffix). If the odometer shows meters (5 digits), multiply by 10 to get km.
+- kmReading: the current odometer reading in kilometres (digits only, no commas, no km suffix). Ignore any trip meter and the tenths digit.
 Only report what is clearly visible; use "" when missing or unsure. legible: false only if you can't read any number.`;
 
 const S = { type: "STRING" };

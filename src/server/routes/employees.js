@@ -6,7 +6,7 @@ import { KINDS } from "../../lib/payroll.js";
 import { cleanPhoto } from "../photo.js";
 
 // Employees = the people in `payees` (office staff, local and line drivers) with their personal
-// details, driving licence, document photos and (office staff only) a login in `users`.
+// details, driving licence, document photos and a login in `users`.
 const office = { roles: ["owner", "dispatcher"] };
 const DOC_KINDS = ["licence", "aadhaar", "other"];
 const DETAIL_COLS = ["name", "phone", "dob", "father_name", "address", "blood_group", "aadhaar_no", "dl_no", "dl_valid_nt", "dl_valid_tr"];
@@ -115,8 +115,9 @@ export const removeDoc = route(office, async (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- Login (office staff only) ----------
-// Creates the login, or changes the ID / password of the existing one. Role: Office Staff.
+// ---------- Login ----------
+// Creates the login, or changes the ID / password of the existing one. Office staff get the office
+// screens; drivers get the driver app for their truck (vehicleId).
 
 export const setLogin = route(office, async (req, res) => {
   const loginId = String(req.body?.loginId ?? "").trim().toLowerCase();
@@ -124,7 +125,11 @@ export const setLogin = route(office, async (req, res) => {
   if (!/^[a-z0-9._-]{3,30}$/.test(loginId)) return res.status(400).json({ error: "Login ID: 3–30 letters or numbers, no spaces" });
   const p = await db.prepare("SELECT id, kind, name, user_id FROM payees WHERE id = ?").get(req.params.id);
   if (!p) return res.status(404).json({ error: "Employee not found" });
-  if (p.kind !== "staff") return res.status(400).json({ error: "Only office staff get a login" });
+  const isDriver = p.kind !== "staff";
+  const vehicleId = Number(req.body?.vehicleId) || null;
+  if (isDriver && !vehicleId) return res.status(400).json({ error: "Pick the driver's truck" });
+  if (isDriver && !(await db.prepare("SELECT 1 FROM vehicles WHERE id = ? AND transporter_id IS NULL").get(vehicleId)))
+    return res.status(400).json({ error: "Truck not found" });
   if (!p.user_id && password.length < 6) return res.status(400).json({ error: "Password: at least 6 characters" });
   if (p.user_id && password && password.length < 6) return res.status(400).json({ error: "Password: at least 6 characters" });
   const taken = await db
@@ -133,13 +138,17 @@ export const setLogin = route(office, async (req, res) => {
   if (taken) return res.status(409).json({ error: `Login ID "${loginId}" is already used` });
 
   await withTransaction(async () => {
+    if (isDriver) await db.prepare("UPDATE payees SET vehicle_id = ? WHERE id = ?").run(vehicleId, p.id);
     if (p.user_id) {
+      // Follows the person's kind, so a driver never keeps office access (and the other way round).
+      if (isDriver) await db.prepare("UPDATE users SET role = 'driver' WHERE id = ?").run(p.user_id);
+      else await db.prepare("UPDATE users SET role = 'dispatcher' WHERE id = ? AND role = 'driver'").run(p.user_id);
       await db.prepare("UPDATE users SET employee_id = ?, name = ? WHERE id = ?").run(loginId, p.name, p.user_id);
       if (password) await db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(bcrypt.hashSync(password, 10), p.user_id);
     } else {
       const u = await db
-        .prepare("INSERT INTO users (employee_id, name, role, password_hash) VALUES (?, ?, 'dispatcher', ?)")
-        .run(loginId, p.name, bcrypt.hashSync(password, 10));
+        .prepare("INSERT INTO users (employee_id, name, role, password_hash) VALUES (?, ?, ?, ?)")
+        .run(loginId, p.name, isDriver ? "driver" : "dispatcher", bcrypt.hashSync(password, 10));
       await db.prepare("UPDATE payees SET user_id = ? WHERE id = ?").run(u.lastInsertRowid, p.id);
     }
   });

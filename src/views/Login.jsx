@@ -53,9 +53,9 @@ const MODES = {
     hint: "Trips, fuel & km",
     icon: Truck,
     idLabel: "Driver ID",
-    placeholder: "Ex: DRV-1001",
+    placeholder: "Your login ID",
     cta: "Sign in",
-    demo: "DRV-1001 / drive123",
+    demo: "",
   },
 };
 

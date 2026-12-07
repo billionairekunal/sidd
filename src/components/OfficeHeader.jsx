@@ -22,6 +22,7 @@ export default function OfficeHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuth();
+  if (user?.role === "driver") return null; // office tabs; drivers have the side / bottom menu
   // LR Creator and transporter logins: only New LR and History.
   const isCreator = user?.role === "creator" || user?.role === "transporter";
   const tabs = TABS.filter((t) => !isCreator || !t.officeOnly);

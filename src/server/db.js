@@ -560,8 +560,6 @@ CREATE TABLE IF NOT EXISTS driver_fuel_log (
   submitted_at text NOT NULL DEFAULT ${NOW}
 );
 CREATE INDEX IF NOT EXISTS driver_fuel_log_vehicle_id ON driver_fuel_log (vehicle_id);
--- Driver's assigned truck (so the app knows which vehicle is theirs).
-ALTER TABLE users ADD COLUMN IF NOT EXISTS driver_vehicle_id integer REFERENCES vehicles(id) ON DELETE SET NULL;
 ALTER TABLE maintenance_parts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE driver_vehicle_km ENABLE ROW LEVEL SECURITY;
 ALTER TABLE driver_maintenance_log ENABLE ROW LEVEL SECURITY;
@@ -575,7 +573,6 @@ const DEMO_USERS = [
   ["EMP-4920", "Dispatch Admin", "dispatch123", "owner"],
   ["REC-2001", "Warehouse Receiver", "receive123", "receiver"],
   ["CRT-3001", "LR Creator", "create123", "creator"], // only creates LRs / views history
-  ["DRV-1001", "Ramesh Driver", "drive123", "driver"],
 ];
 
 // Runs once per server start. The full schema (and demo accounts) only run when this code's

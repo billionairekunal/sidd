@@ -339,7 +339,7 @@ function AddForm({ initialKind, onDone }) {
 }
 
 function EmployeeDrawer({ emp: e, today, onClose, onChanged }) {
-  const tabs = [["details", "Details"], ["docs", `Documents (${e.docs.length})`], ...(e.kind === "staff" ? [["login", "Login"]] : [])];
+  const tabs = [["details", "Details"], ["docs", `Documents (${e.docs.length})`], ["login", "Login"]];
   const [tab, setTab] = useState("details");
 
   useEffect(() => {
@@ -650,6 +650,12 @@ function Documents({ e, onChanged }) {
 function LoginForm({ e, onChanged }) {
   const [loginId, setLoginId] = useState(e.login_id || e.name.split(/\s+/)[0].toLowerCase());
   const [password, setPassword] = useState("");
+  const driver = isDriver(e);
+  const [vehicleId, setVehicleId] = useState(e.vehicle_id ?? "");
+  const [trucks, setTrucks] = useState([]);
+  useEffect(() => {
+    if (driver) api.vehicles.list().then(setTrucks).catch((err) => setError(err.message));
+  }, [driver]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -660,7 +666,7 @@ function LoginForm({ e, onChanged }) {
     setError("");
     setMsg("");
     try {
-      await api.employees.setLogin(e.id, { loginId, password });
+      await api.employees.setLogin(e.id, driver ? { loginId, password, vehicleId } : { loginId, password });
       await onChanged();
       setPassword("");
       setMsg(e.login_id ? "Login updated" : "Login created");
@@ -677,13 +683,20 @@ function LoginForm({ e, onChanged }) {
           <KeyRound className="w-4 h-4 text-primary" /> {e.login_id ? "Has a login" : "No login yet"}
         </p>
         <p className="text-[12.5px] text-ink-mute">
-          {e.login_id ? (
+          {driver ? (
+            "Signs in on the Driver Login tab. Sees only the truck picked here: its trips, KM, fuel and part changes."
+          ) : e.login_id ? (
             <>Signs in on the <b>Office</b> tab with ID <b className="font-mono text-ink-secondary">{e.login_id}</b>. Office Staff can use every office screen.</>
           ) : (
             "Create a login so this person can sign in on the Office tab. Office Staff can use every office screen."
           )}
         </p>
       </div>
+      {driver && (
+        <Field label="Truck *">
+          <Select value={vehicleId} onChange={setVehicleId} placeholder="Pick the truck" options={trucks.map((v) => ({ value: v.id, label: v.vehicle_no }))} />
+        </Field>
+      )}
       <Field label="Login ID">
         <input className="input font-mono" value={loginId} onChange={(ev) => setLoginId(ev.target.value)} required autoCapitalize="none" />
       </Field>

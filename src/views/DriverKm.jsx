@@ -39,9 +39,7 @@ export default function DriverKm() {
     setSaving(true);
     setError("");
     try {
-      const vehicle_id = (await api.driver.me()).vehicle?.id;
-      if (!vehicle_id) throw new Error("No vehicle assigned");
-      await api.driver.submitKm({ ...f, vehicle_id, photo: photo || null, km_reading: Number(f.km_reading) });
+      await api.driver.submitKm({ ...f, photo: photo || null, km_reading: Number(f.km_reading) });
       setDone(true);
     } catch (e) { setError(e.message); }
     finally { setSaving(false); }
