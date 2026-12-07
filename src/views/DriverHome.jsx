@@ -51,7 +51,7 @@ export default function DriverHome() {
           </button>
           <button onClick={() => router.push("/driver/maintenance")} className="rounded-2xl border border-hairline bg-white p-4 flex flex-col items-center gap-2 active:scale-[0.97] transition">
             <span className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center"><Wrench className="w-6 h-6" /></span>
-            <span className="text-[13px] font-semibold text-ink-secondary text-center">Part<br/>Change</span>
+            <span className="text-[13px] font-semibold text-ink-secondary text-center">Repair<br/>&amp; Parts</span>
           </button>
           <button onClick={() => router.push("/driver/km")} className="rounded-2xl border border-hairline bg-white p-4 flex flex-col items-center gap-2 active:scale-[0.97] transition">
             <span className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center"><Milestone className="w-6 h-6" /></span>

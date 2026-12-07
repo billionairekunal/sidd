@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Camera, CheckCircle2, X, AlertTriangle, Wrench } from "lucide-react";
 import { api } from "../lib/api";
 import { compressPhoto } from "../lib/image";
 import { todayIST } from "../lib/papers";
+import { CLAIM_KINDS } from "../lib/claims";
+import DriverClaim from "./DriverClaim";
+
+const TABS = [{ key: "part", label: "Part" }, ...CLAIM_KINDS];
 
 export default function DriverMaint() {
   const router = useRouter();
+  const asked = useSearchParams().get("tab");
+  const [tab, setTab] = useState(TABS.some((t) => t.key === asked) ? asked : "part");
   const camRef = useRef(null);
   const [parts, setParts] = useState([]);
   const [photo, setPhoto] = useState(null);
@@ -59,10 +65,16 @@ export default function DriverMaint() {
         <header className="sticky top-0 z-10 px-3 pt-[max(10px,env(safe-area-inset-top))] pb-2 bg-[#eaf4f7]/90 backdrop-blur">
           <div className="flex items-center gap-2 h-11">
             <button onClick={() => router.back()} className="w-10 h-10 rounded-xl flex items-center justify-center text-ink-secondary active:bg-white"><ArrowLeft className="w-5 h-5" /></button>
-            <p className="flex-1 text-[16px] font-bold text-ink-secondary">Report Part Change</p>
+            <p className="flex-1 text-[16px] font-bold text-ink-secondary">Maintenance</p>
           </div>
+          <nav className="grid grid-cols-4 gap-1 p-1 mt-1 rounded-xl bg-white border border-hairline">
+            {TABS.map((t) => (
+              <button key={t.key} onClick={() => setTab(t.key)} aria-pressed={tab === t.key} className={`h-11 rounded-lg text-[13px] font-bold ${tab === t.key ? "bg-primary text-white" : "text-ink-secondary"}`}>{t.label}</button>
+            ))}
+          </nav>
         </header>
         <div className="flex-1 px-5 pt-3 pb-28 space-y-4 anim-in">
+          {tab !== "part" ? <DriverClaim kind={tab} /> : <>
           <p className="text-[13.5px] text-ink-mute">Take a photo of the replaced part / tyre. {needsTyre && "Enter the tyre number."}</p>
 
           {!photo ? (
@@ -105,6 +117,7 @@ export default function DriverMaint() {
           )}
           {error && <Warn>{error}</Warn>}
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files[0] && loadPhoto(e.target.files[0])} />
+          </>}
         </div>
       </div>
     </div>

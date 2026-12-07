@@ -6,20 +6,26 @@ import { ArrowLeft, Fuel, Wrench, Milestone, Image as ImageIcon } from "lucide-r
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import LogPhoto from "../components/LogPhoto";
+import ClaimLine from "../components/ClaimLine";
 
 const ICONS = { fuel: Fuel, maintenance: Wrench, km: Milestone };
 const LABELS = { fuel: "Fuel Receipt", maintenance: "Part Change", km: "KM Reading" };
 
 export default function DriverLogs() {
   const [logs, setLogs] = useState({ fuel: [], maintenance: [], km: [] });
+  const [claims, setClaims] = useState([]);
   const [error, setError] = useState("");
 
-  useEffect(() => { api.driver.logs().then(setLogs).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    api.driver.logs().then(setLogs).catch((e) => setError(e.message));
+    api.driver.claims().then((d) => setClaims(d.claims)).catch((e) => setError(e.message));
+  }, []);
 
   const all = [
     ...logs.fuel.map((r) => ({ ...r, kind: "fuel", label: "Fuel", when: r.logged_date })),
     ...logs.maintenance.map((r) => ({ ...r, kind: "maintenance", label: LABELS[r.part_name] || "Part", when: r.changed_date })),
     ...logs.km.map((r) => ({ ...r, kind: "km", when: r.reading_date })),
+    ...claims.map((c) => ({ claim: c, when: c.spent_on })),
   ].sort((a, b) => b.when.localeCompare(a.when));
 
   return (
@@ -33,6 +39,7 @@ export default function DriverLogs() {
         ) : (
           <ul className="space-y-2">
             {all.map((r) => {
+              if (r.claim) return <li key={`claim_${r.claim.id}`} className="bg-white rounded-lg border border-hairline px-3.5"><ul><ClaimLine c={r.claim} /></ul></li>;
               const Icon = ICONS[r.kind] || ImageIcon;
               return (
                 <li key={`${r.kind}_${r.id}`} className="bg-white rounded-lg border border-hairline p-3.5 flex gap-3">

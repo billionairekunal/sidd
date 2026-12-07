@@ -1,0 +1,139 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, LocateFixed, TriangleAlert, X } from "lucide-react";
+import { compressPhoto } from "../lib/image";
+import { MAX_ACCURACY } from "../lib/claims";
+
+const CAM_ERROR = {
+  NotAllowedError: "Camera is blocked. Open phone Settings → this app (or Chrome) → Permissions → allow Camera. Then tap Try again.",
+  NotFoundError: "No camera found on this phone.",
+  NotReadableError: "Another app is using the camera. Close it and tap Try again.",
+};
+
+// The app's own camera: the photo can only be clicked here (no gallery), and only once the phone knows
+// where it is. Place, time and truck are written on the photo. onShot({ photo, lat, lng, accuracy })
+export default function LiveCamera({ label, onShot, onClose }) {
+  const videoRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [camError, setCamError] = useState("");
+  const [spot, setSpot] = useState(null); // { lat, lng, accuracy }
+  const [gpsError, setGpsError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tries, setTries] = useState(0);
+
+  useEffect(() => {
+    let off = false;
+    let stream;
+    setCamError("");
+    setGpsError("");
+    setReady(false);
+    const media = navigator.mediaDevices;
+    if (!media?.getUserMedia) setCamError("This phone can't open the camera here. Please open the app in Chrome (or Safari on iPhone).");
+    else
+      media
+        .getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+        .then((s) => {
+          if (off) return s.getTracks().forEach((t) => t.stop());
+          stream = s;
+          videoRef.current.srcObject = s;
+          videoRef.current.play().catch(() => {});
+        })
+        .catch((e) => !off && setCamError(CAM_ERROR[e.name] || "Couldn't open the camera. Tap Try again."));
+
+    let watch;
+    if (!navigator.geolocation) setGpsError("This phone can't give its location.");
+    else
+      watch = navigator.geolocation.watchPosition(
+        ({ coords }) => {
+          setGpsError("");
+          setSpot({ lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy) });
+        },
+        (e) =>
+          setGpsError(
+            e.code === 1
+              ? "Location is blocked. Open phone Settings → this app (or Chrome) → Permissions → allow Location. Then tap Try again."
+              : "Can't find your location. Turn on GPS and stand under open sky."
+          ),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 }
+      );
+    return () => {
+      off = true;
+      stream?.getTracks().forEach((t) => t.stop());
+      if (watch !== undefined) navigator.geolocation.clearWatch(watch);
+    };
+  }, [tries]);
+
+  const vague = spot && spot.accuracy > MAX_ACCURACY;
+  const ok = ready && spot && !vague && !gpsError;
+
+  async function shoot() {
+    setBusy(true);
+    const at = spot;
+    try {
+      const v = videoRef.current;
+      const scale = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      const x = c.getContext("2d");
+      x.drawImage(v, 0, 0, c.width, c.height);
+      const size = Math.round(Math.min(c.width, c.height) / 24);
+      const lines = [
+        `${label || ""}  ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}`.trim(),
+        `GPS ${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}  (within ${at.accuracy} m)`,
+      ];
+      x.fillStyle = "rgba(0,0,0,0.62)";
+      x.fillRect(0, c.height - size * 3.6, c.width, size * 3.6);
+      x.fillStyle = "#fff";
+      x.font = `600 ${size}px sans-serif`;
+      lines.forEach((l, i) => x.fillText(l, size * 0.7, c.height - size * (2.2 - i * 1.45), c.width - size * 1.4));
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+      const photo = await compressPhoto(new File([blob], "live.jpg", { type: "image/jpeg" }), { maxSide: 1600, maxBytes: 340_000 });
+      onShot({ photo, ...at });
+    } catch {
+      setCamError("Couldn't take the photo. Tap Try again.");
+      setBusy(false);
+    }
+  }
+
+  const error = camError || gpsError;
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Camera" className="fixed inset-0 z-[80] bg-black text-white flex flex-col font-sans">
+      <div className="flex items-center gap-3 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3">
+        <p className="flex-1 text-[16px] font-bold">Click live photo</p>
+        <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 rounded-[999px] bg-white/15 flex items-center justify-center">
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+      <div className="relative flex-1 min-h-0">
+        <video ref={videoRef} autoPlay playsInline muted onLoadedMetadata={() => setReady(true)} className="w-full h-full object-contain" />
+        {!error && (
+          <p className={`absolute top-2 left-1/2 -translate-x-1/2 h-9 px-4 rounded-[999px] text-[13px] font-semibold whitespace-nowrap flex items-center gap-2 ${ok ? "bg-emerald-600" : "bg-black/70"}`}>
+            {ok ? <CheckCircle2 className="w-4 h-4" /> : <LocateFixed className="w-4 h-4 animate-pulse" />}
+            {!spot ? "Finding your location…" : vague ? "Getting exact location…" : `Location found (${spot.accuracy} m)`}
+          </p>
+        )}
+        {error && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center bg-black/85">
+            <TriangleAlert className="w-10 h-10 text-amber-400" />
+            <p className="text-[15px] leading-relaxed">{error}</p>
+            <button type="button" onClick={() => setTries((n) => n + 1)} className="h-12 px-6 rounded-2xl bg-white text-ink-secondary font-bold">
+              Try again
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col items-center gap-2 pt-4 pb-[max(20px,env(safe-area-inset-bottom))]">
+        <button type="button" onClick={shoot} disabled={!ok || busy || !!error} aria-label="Click photo" className="w-[76px] h-[76px] rounded-[999px] border-4 border-white p-1.5 disabled:opacity-35">
+          <span className={`block w-full h-full rounded-[999px] bg-white ${busy ? "animate-pulse" : ""}`} />
+        </button>
+        <p className="text-[12.5px] text-white/75 px-6 text-center">
+          {busy ? "Saving photo…" : vague ? "Turn on precise location if this takes long" : "Show the work and the truck clearly"}
+        </p>
+      </div>
+    </div>,
+    document.body
+  );
+}

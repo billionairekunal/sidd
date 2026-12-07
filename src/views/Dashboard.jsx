@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, CheckCircle2, AlertTriangle, FileText, History, Wallet, Handshake, FilePlus2 } from "lucide-react";
 import { rupees } from "../lib/transporters";
+import { tripDone } from "../lib/claims";
 import { useAuth } from "../lib/AuthContext";
 import { api } from "../lib/api";
 import StatusBadge from "../components/StatusBadge";
@@ -22,9 +23,11 @@ export default function Dashboard() {
   const [summary, setSummary] = useState(null);
   const [payments, setPayments] = useState(null);
   const [hired, setHired] = useState(null); // transporters' trips this month
+  const [claims, setClaims] = useState([]); // what drivers spent themselves
   const [error, setError] = useState("");
 
   useEffect(() => {
+    api.claims.list().then(setClaims).catch(() => {});
     api.lrs
       .summary()
       .then(setSummary)
@@ -39,6 +42,8 @@ export default function Dashboard() {
       .catch(() => {});
   }, []);
 
+  const toCheck = claims.filter((c) => c.status === "pending").length;
+  const toPay = claims.filter((c) => c.status === "approved" && !c.paid_on && (!c.lr_id || tripDone(c.trip_status))).length;
   const receivedCount = payments?.rows.filter((r) => r.settlementStatus === "Paid").length ?? 0;
   const pendingAfter21 = payments?.rows.filter((r) => r.settlementStatus === "Overdue") ?? [];
   const overdueAmount = pendingAfter21.reduce((sum, r) => sum + r.amount, 0);
@@ -60,6 +65,12 @@ export default function Dashboard() {
         </header>
 
         {error && <p className="text-error text-sm">{error}</p>}
+
+        {(toCheck > 0 || toPay > 0) && (
+          <button onClick={() => router.push("/maintenance?tab=drivers")} className="w-full text-left rounded-lg border border-[#f3df9c] bg-[#fffbec] px-4 py-3 text-[14px] font-semibold text-[#854d0e]">
+            Driver payments: {[toCheck > 0 && `${toCheck} to check`, toPay > 0 && `${toPay} ready to pay`].filter(Boolean).join(", ")}. Tap to open.
+          </button>
+        )}
 
         <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4">
           <StatCard icon={Truck} tone="blue" label="Active Trips" value={summary?.activeTrips} hint="Currently in transit" />

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Plus, Search, X, ChevronDown, Wrench, Truck as TruckIcon, Check, AlertTriangle, Camera, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import { askConfirm } from "../components/confirm";
+import DriverPayments from "./DriverPayments";
 
 const PILL = {
   due: "bg-[#fdecec] text-[#b91c1c] border-[#f5c2c2]",
@@ -15,6 +16,10 @@ const PILL = {
 };
 
 export default function Maintenance() {
+  const [tab, setTab] = useState(useSearchParams().get("tab") === "drivers" ? "drivers" : "parts");
+  const [claims, setClaims] = useState(null);
+  const loadClaims = () => api.claims.list().then(setClaims).catch((e) => setError(e.message));
+  const toCheck = claims?.filter((c) => c.status === "pending").length || 0;
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
@@ -24,7 +29,7 @@ export default function Maintenance() {
   const [showAdd, setShowAdd] = useState(false);
 
   const reload = () => api.maintenance.overview().then(setData).catch((e) => setError(e.message));
-  useEffect(() => { reload(); api.maintenance.parts().then(setParts).catch(() => {}); }, []);
+  useEffect(() => { reload(); loadClaims(); api.maintenance.parts().then(setParts).catch(() => {}); }, []);
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -50,15 +55,25 @@ export default function Maintenance() {
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Vehicle Maintenance</h1>
-            <p className="text-[13.5px] text-ink-mute mt-0.5">Parts replacement schedule — based on km readings</p>
+            <p className="text-[13.5px] text-ink-mute mt-0.5">{tab === "parts" ? "Parts replacement schedule — based on km readings" : "Money drivers spent on grease, puncture and emergency"}</p>
           </div>
-          <button onClick={() => setShowAdd(true)} className="h-10 px-4 inline-flex items-center gap-2 rounded-md bg-primary hover:bg-primary-press text-white text-[14px] font-semibold shadow-sm">
+          {tab === "parts" && <button onClick={() => setShowAdd(true)} className="h-10 px-4 inline-flex items-center gap-2 rounded-md bg-primary hover:bg-primary-press text-white text-[14px] font-semibold shadow-sm">
             <Plus className="w-4 h-4" /> Add Part
-          </button>
+          </button>}
         </header>
 
         {error && <p className="text-error text-sm">{error}</p>}
 
+        <nav className="flex gap-6 border-b border-hairline">
+          {[["parts", "Parts"], ["drivers", "Driver payments"]].map(([k, label]) => (
+            <button key={k} onClick={() => setTab(k)} className={`h-11 -mb-px border-b-2 text-[14.5px] font-semibold flex items-center gap-2 ${tab === k ? "border-primary text-ink-secondary" : "border-transparent text-ink-mute"}`}>
+              {label}
+              {k === "drivers" && toCheck > 0 && <span className="min-w-5 h-5 px-1.5 rounded-[999px] bg-[#b91c1c] text-white text-[11.5px] font-bold flex items-center justify-center">{toCheck}</span>}
+            </button>
+          ))}
+        </nav>
+
+        {tab === "drivers" ? <DriverPayments claims={claims} onChanged={loadClaims} /> : <>
         <nav className="flex gap-2">
           {[["all", "All", counts.total], ["due", "Due Now", counts.due], ["soon", "Due Soon", counts.soon]].map(([k, label, c]) => (
             <button key={k} onClick={() => setFilter(k)} className={`h-10 px-4 rounded-full text-[13.5px] font-semibold border transition ${filter === k ? "bg-primary text-white border-primary" : "bg-white border-hairline text-ink-secondary hover:border-primary"}`}>
@@ -129,6 +144,8 @@ export default function Maintenance() {
             })}
           </ul>
         )}
+
+        </>}
 
         {open && (
           <VehicleDetail vehicle={open} onClose={() => setOpenId(null)} onChanged={reload} />

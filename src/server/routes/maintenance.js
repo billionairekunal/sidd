@@ -1,6 +1,9 @@
 import { db, withTransaction } from "../db.js";
 import { requireRole, route } from "../auth.js";
 import { isDate, todayIST } from "../../lib/papers.js";
+import { isMonth } from "../../lib/payroll.js";
+import { claimPhoto } from "./claims.js";
+import { loadMonth } from "./payroll.js";
 
 const office = requireRole(["owner", "dispatcher"]);
 
@@ -174,9 +177,13 @@ export const myKmHistory = route(requireRole(["driver"]), async (req, res) => {
   `).all(vid));
 });
 
-// One photo of the driver's truck: ?kind=km|fuel|maintenance&id=
+// One photo of the driver's truck: ?kind=km|fuel|maintenance&id= (or of his own spend: claim|claim_receipt)
 const PHOTO_OF = { km: ["driver_vehicle_km", "photo"], fuel: ["driver_fuel_log", "receipt_photo"], maintenance: ["driver_maintenance_log", "photo"] };
 export const myPhoto = route(requireRole(["driver"]), async (req, res) => {
+  if (["claim", "claim_receipt"].includes(req.query.kind)) {
+    const c = await claimPhoto(req.user, req.query.kind, Number(req.query.id) || 0);
+    return c?.photo ? res.json({ photo: c.photo }) : res.status(404).json({ error: "Photo not found" });
+  }
   const [table, col] = Object.hasOwn(PHOTO_OF, req.query.kind) ? PHOTO_OF[req.query.kind] : [];
   const row = table && (await db.prepare(`SELECT ${col} AS photo FROM ${table} WHERE id=? AND vehicle_id=?`).get(Number(req.query.id) || 0, await truckOf(req.user)));
   if (!row?.photo) return res.status(404).json({ error: "Photo not found" });
@@ -206,17 +213,25 @@ export const myTruck = route(requireRole(["driver"]), async (req, res) => {
   res.json({ vehicle, km: kmRow || null, parts: partsOut });
 });
 
-// Driver's trips this month (from lrs where vehicle_id = their truck).
+// Driver's trips this month (from lrs where vehicle_id = their truck), with their own money on each:
+// pay = per-trip pay that comes with the salary (local drivers), given = trip money already handed over (line).
 export const myTrips = route(requireRole(["driver"]), async (req, res) => {
   const vid = await truckOf(req.user);
   if (!vid) return res.json([]);
-  const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+  const month = isMonth(req.query.month) ? req.query.month : todayIST().slice(0, 7);
   const [y, m] = month.split("-").map(Number);
   const from = `${month}-01`;
   const to = `${y}-${String(m).padStart(2, "0")}-${new Date(y, m, 0).getDate()}`;
-  res.json(await db.prepare(`
-    SELECT l.id, l.lr_no, l.lr_date, l.from_location, l.to_location, l.status FROM lrs l
-    WHERE l.vehicle_id = ? AND l.lr_date BETWEEN ? AND ?
-    ORDER BY l.lr_date DESC, l.id DESC
-  `).all(vid, from, to));
+  const [trips, { rows }] = await Promise.all([
+    db.prepare(`
+      SELECT l.id, l.lr_no, l.lr_date, l.from_location, l.to_location, l.status,
+             (SELECT s.advance + s.maintenance FROM trip_sheets s JOIN payees p ON p.id = s.payee_id
+               WHERE s.lr_id = l.id AND s.given_on IS NOT NULL AND p.user_id = ?) AS given
+      FROM lrs l WHERE l.vehicle_id = ? AND l.lr_date BETWEEN ? AND ?
+      ORDER BY l.lr_date DESC, l.id DESC
+    `).all(req.user.id, vid, from, to),
+    loadMonth(month, "p.user_id = ? AND p.active AND p.kind <> 'staff'", req.user.id),
+  ]);
+  const pay = new Map((rows[0]?.trips || []).map((t) => [t.id, t.pay?.rate || 0]));
+  res.json(trips.map((t) => ({ ...t, given: t.given || 0, pay: pay.get(t.id) || 0 })));
 });

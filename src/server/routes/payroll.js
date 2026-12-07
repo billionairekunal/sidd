@@ -29,7 +29,7 @@ const peopleWithRates = (where = "TRUE", ...params) =>
 // ---------- Monthly payroll ----------
 
 // `who` narrows it to some people (SQL condition + params).
-async function loadMonth(month, ...who) {
+export async function loadMonth(month, ...who) {
   const [from, to] = monthRange(month);
   const [people, lrs, saved, sheets] = await Promise.all([
     peopleWithRates(...who),
@@ -284,9 +284,9 @@ export const updatePerson = route(office, async (req, res) => {
   res.json((await peopleWithRates("p.id = ?", req.params.id))[0]);
 });
 
-// Someone with paid months is kept (marked left) so the pay history stays; others are deleted.
+// Someone with paid months or trip spends is kept (marked left) so the pay history stays; others are deleted.
 export const removePerson = route(office, async (req, res) => {
-  const paid = await db.prepare("SELECT 1 FROM payroll WHERE payee_id = ? AND paid_on IS NOT NULL LIMIT 1").get(req.params.id);
+  const paid = await db.prepare("SELECT 1 FROM payroll WHERE payee_id = ? AND paid_on IS NOT NULL UNION ALL SELECT 1 FROM driver_claims WHERE payee_id = ? LIMIT 1").get(req.params.id, req.params.id);
   if (paid) {
     await db.prepare("UPDATE payees SET active = false WHERE id = ?").run(req.params.id);
     return res.json({ ok: true, kept: true });

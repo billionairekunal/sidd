@@ -184,6 +184,15 @@ export const api = {
     submitKm: (payload) => request("/driver/submit-km", { method: "POST", body: payload }),
     submitFuel: (payload) => request("/driver/submit-fuel", { method: "POST", body: payload }),
     submitMaintenance: (payload) => request("/driver/submit-maintenance", { method: "POST", body: payload }),
+    claims: () => request("/driver/claims"),
+    submitClaim: (payload) => request("/driver/claims", { method: "POST", body: payload }),
+    cancelClaim: (id) => request(`/driver/claims/${id}`, { method: "DELETE" }),
+  },
+  claims: {
+    list: () => request("/claims"),
+    photos: (id) => request(`/claims/${id}/photo`),
+    decide: (id, payload) => request(`/claims/${id}`, { method: "PATCH", body: payload }),
+    pay: (payload) => request("/claims/pay", { method: "POST", body: payload }),
   },
   lrs: {
     list: (params = {}) => {

@@ -1,0 +1,217 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Camera, CheckCircle2, MapPin, ReceiptText, X } from "lucide-react";
+import { api } from "../lib/api";
+import { compressPhoto } from "../lib/image";
+import { CLAIM_KINDS, claimLabel, mapLink } from "../lib/claims";
+import { rupees } from "../lib/expenses";
+import { fmtDate } from "../lib/papers";
+import LiveCamera from "../components/LiveCamera";
+
+const blank = () => ({ client_id: crypto.randomUUID(), amount: "", note: "", lr_id: "", shot: null, receipt: null });
+
+// Grease / Puncture / Emergency: money the driver paid himself, to get back after the trip.
+// One form for all three, so changing the tab keeps what was filled.
+export default function DriverClaim({ kind }) {
+  const router = useRouter();
+  const receiptRef = useRef(null);
+  const [f, setF] = useState(blank);
+  const [trips, setTrips] = useState([]);
+  const [truck, setTruck] = useState("");
+  const [cam, setCam] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(null);
+  const set = (patch) => setF((x) => ({ ...x, ...patch }));
+  const info = CLAIM_KINDS.find((k) => k.key === kind);
+
+  useEffect(() => {
+    api.driver
+      .claims()
+      .then((d) => {
+        setTrips(d.trips);
+        setTruck(d.vehicle_no || "");
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+  // The trip he's on now; he can change it.
+  const current = trips.find((t) => t.status === "In Transit") || trips[0];
+  useEffect(() => {
+    if (current) set({ lr_id: String(current.id) });
+  }, [current?.id]);
+
+  async function addReceipt(file) {
+    if (!file) return;
+    setError("");
+    try {
+      set({ receipt: await compressPhoto(file) });
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function send() {
+    setBusy(true);
+    setError("");
+    try {
+      const { shot, ...rest } = f;
+      setDone(await api.driver.submitClaim({ ...rest, ...shot, kind, amount: Number(f.amount), lr_id: f.lr_id || null }));
+    } catch (e) {
+      // fetch throws TypeError when there's no network
+      setError(e instanceof TypeError ? "No internet. Nothing is lost. Keep this page open and tap Send again when you get network." : e.message);
+    }
+    setBusy(false);
+  }
+
+  if (done) {
+    return (
+      <div className="flex flex-col items-center text-center py-8">
+        <span className="w-20 h-20 rounded-[999px] bg-emerald-500 text-white flex items-center justify-center">
+          <CheckCircle2 className="w-10 h-10" />
+        </span>
+        <p className="mt-5 text-[20px] font-bold text-ink-secondary">Sent to office</p>
+        <p className="mt-1 text-[34px] font-extrabold text-ink-secondary">{rupees(done.amount)}</p>
+        <p className="text-[14px] text-ink-mute">
+          {claimLabel(done.kind)}
+          {done.lr_no ? ` · Trip ${done.lr_no}` : ""}
+        </p>
+        <p className="mt-3 text-[13.5px] text-ink-mute">You will get this money after the trip, when the office approves it.</p>
+        <div className="grid grid-cols-2 gap-3 mt-7 w-full">
+          <button
+            onClick={() => {
+              setF({ ...blank(), lr_id: f.lr_id });
+              setDone(null);
+            }}
+            className="h-12 rounded-2xl bg-white border border-hairline text-ink-secondary font-bold"
+          >
+            Add another
+          </button>
+          <button onClick={() => router.push("/driver/trips")} className="h-12 rounded-2xl bg-primary text-white font-bold">
+            See my money
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const missing = !f.shot
+    ? "First click the live photo"
+    : !(Number(f.amount) >= 1)
+      ? "Enter the amount"
+      : kind === "emergency" && !f.note.trim()
+        ? "Write what happened"
+        : "";
+  const label = "block text-[14px] font-bold text-ink-secondary mb-1.5";
+  return (
+    <div className="space-y-5">
+      <p className="text-[13.5px] text-ink-mute">{info.hint}. Send what you paid and get it back after the trip.</p>
+
+      <div>
+        <span className={label}>Live photo *</span>
+        {f.shot ? (
+          <div className="rounded-2xl overflow-hidden border-2 border-emerald-400/70 bg-white">
+            <img src={f.shot.photo} alt="Live photo" className="w-full max-h-[34vh] object-contain bg-[#0f2a35]" />
+            <div className="flex items-center justify-between gap-2 pl-3 pr-2 py-2">
+              <a href={mapLink(f.shot)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700">
+                <MapPin className="w-4 h-4" /> Location added
+              </a>
+              <button onClick={() => setCam(true)} className="h-10 px-4 rounded-xl border border-hairline text-[13.5px] font-semibold text-ink-secondary">
+                Click again
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => setCam(true)} className="w-full rounded-2xl bg-primary text-white p-5 flex items-center gap-4 text-left active:scale-[0.99] transition">
+            <Camera className="w-8 h-8 shrink-0" />
+            <span>
+              <span className="block text-[16px] font-bold">Open camera</span>
+              <span className="block text-[12.5px] text-white/80">Location is added by itself. Keep GPS on.</span>
+            </span>
+          </button>
+        )}
+      </div>
+
+      <label className="block">
+        <span className={label}>Amount you paid *</span>
+        <span className="flex items-center gap-2 h-16 px-4 rounded-2xl bg-white border-2 border-hairline focus-within:border-primary">
+          <span className="text-[26px] font-bold text-ink-mute">₹</span>
+          <input
+            inputMode="decimal"
+            value={f.amount}
+            onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, "") })}
+            placeholder="0"
+            className="w-full bg-transparent text-[28px] font-extrabold text-ink-secondary focus:outline-none"
+          />
+        </span>
+      </label>
+
+      <label className="block">
+        <span className={label}>{kind === "emergency" ? "What happened? *" : "Note (if any)"}</span>
+        <input
+          value={f.note}
+          onChange={(e) => set({ note: e.target.value })}
+          maxLength={200}
+          placeholder={kind === "emergency" ? "Example: belt broke on the highway" : kind === "puncture" ? "Example: back left tyre" : ""}
+          className="w-full h-14 px-4 rounded-2xl bg-white border-2 border-hairline focus:border-primary focus:outline-none text-[15px]"
+        />
+      </label>
+
+      <div>
+        <span className={label}>Receipt or payment proof (if you have it)</span>
+        {f.receipt ? (
+          <div className="flex items-center gap-3 rounded-2xl bg-white border-2 border-emerald-400/70 p-2.5">
+            <img src={f.receipt} alt="Receipt" className="w-14 h-14 rounded-xl object-cover" />
+            <span className="flex-1 text-[14px] font-semibold text-ink-secondary">Receipt added</span>
+            <button onClick={() => set({ receipt: null })} aria-label="Remove receipt" className="w-11 h-11 flex items-center justify-center text-ink-mute">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        ) : (
+          <button onClick={() => receiptRef.current?.click()} className="w-full h-14 rounded-2xl bg-white border-2 border-dashed border-[#c9d7de] text-primary text-[14.5px] font-bold flex items-center justify-center gap-2">
+            <ReceiptText className="w-5 h-5" /> Add receipt
+          </button>
+        )}
+        <input
+          ref={receiptRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            addReceipt(e.target.files[0]);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      <label className="block">
+        <span className={label}>Which trip?</span>
+        <select value={f.lr_id} onChange={(e) => set({ lr_id: e.target.value })} className="w-full h-14 px-4 rounded-2xl bg-white border-2 border-hairline text-[15px] text-ink-secondary">
+          {trips.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.to_location} · {t.lr_no} · {fmtDate(t.lr_date)}
+            </option>
+          ))}
+          <option value="">Not on a trip</option>
+        </select>
+      </label>
+
+      {error && <p className="rounded-2xl px-4 py-3 text-[13.5px] font-medium bg-[#fde8e8] text-[#991b1c]">{error}</p>}
+      <button onClick={send} disabled={!!missing || busy} className="w-full h-14 rounded-2xl bg-emerald-600 text-white text-[16px] font-bold disabled:bg-[#cfd8de] disabled:text-[#46525c]">
+        {busy ? "Sending…" : missing || `Send ${rupees(f.amount)} to office`}
+      </button>
+
+      {cam && (
+        <LiveCamera
+          label={truck}
+          onClose={() => setCam(false)}
+          onShot={(shot) => {
+            set({ shot });
+            setCam(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
