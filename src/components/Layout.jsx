@@ -104,6 +104,7 @@ const NAV_BY_ROLE = {
         { to: "/driver/trips", label: "My Trips", icon: Truck },
         { to: "/driver/salary", label: "My Salary", icon: Wallet },
         { to: "/driver/logs", label: "History", icon: ClipboardList },
+        { to: "/driver/km-history", label: "KM History", icon: Milestone },
       ],
     },
     {

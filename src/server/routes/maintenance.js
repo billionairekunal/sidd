@@ -1,5 +1,6 @@
-import { db } from "../db.js";
+import { db, withTransaction } from "../db.js";
 import { requireRole, route } from "../auth.js";
+import { isDate, todayIST } from "../../lib/papers.js";
 
 const office = requireRole(["owner", "dispatcher"]);
 
@@ -9,6 +10,11 @@ const truckOf = async (user) =>
   (await db.prepare("SELECT vehicle_id FROM payees WHERE user_id = ? AND active AND kind <> 'staff'").get(user.id))?.vehicle_id ?? null;
 // Drivers can only save for their own truck, whatever the request says; Office picks one.
 const truckFor = (req) => (req.user.role === "driver" ? truckOf(req.user) : req.body?.vehicle_id);
+
+// Photos are big (~300 KB each): lists leave them out (Vercel refuses answers over 4.5 MB) and load one when tapped.
+const KM_COLS = "id, vehicle_id, km_reading, reading_date, submitted_at, photo IS NOT NULL AS has_photo";
+const lastKm = (vid) =>
+  db.prepare(`SELECT ${KM_COLS} FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 1`).get(vid);
 
 // Parts list (shared — drivers also read these)
 export const listParts = route(requireRole(["owner", "dispatcher", "driver"]), async (_req, res) => {
@@ -46,7 +52,7 @@ export const overview = route(office, async (_req, res) => {
   const latestKm = Object.fromEntries(kmRows.map((r) => [r.vehicle_id, r]));
   // Latest change per part per vehicle.
   const changeRows = await db.prepare(`
-    SELECT DISTINCT ON (vehicle_id, part_id) vehicle_id, part_id, km_at_change, changed_date, tyre_no, photo
+    SELECT DISTINCT ON (vehicle_id, part_id) vehicle_id, part_id, km_at_change, changed_date, tyre_no
     FROM driver_maintenance_log ORDER BY vehicle_id, part_id, changed_date DESC, id DESC
   `).all();
   const latestChange = {};
@@ -76,25 +82,42 @@ export const vehicleDetail = route(office, async (req, res) => {
   const vid = Number(req.params.id);
   const vehicle = await db.prepare("SELECT * FROM vehicles WHERE id=?").get(vid);
   if (!vehicle) return res.status(404).json({ error: "Vehicle not found" });
-  const kmHistory = await db.prepare("SELECT * FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 50").all(vid);
+  const kmHistory = await db.prepare(`SELECT ${KM_COLS} FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 50`).all(vid);
   const maintHistory = await db.prepare(`
     SELECT m.*, p.name AS part_name FROM driver_maintenance_log m
     JOIN maintenance_parts p ON p.id = m.part_id
-    WHERE m.vehicle_id=? ORDER BY m.changed_date DESC, m.id DESC LIMIT 50
+    WHERE m.vehicle_id=? ORDER BY m.changed_date DESC, m.id DESC LIMIT 10
   `).all(vid);
   const parts = await db.prepare("SELECT * FROM maintenance_parts ORDER BY sort_order").all();
   res.json({ vehicle, kmHistory, maintHistory, parts });
 });
 
-// Driver km submission.
+// Office deletes a wrong reading (a too-high one would block every later reading).
+export const removeKm = route(office, async (req, res) => {
+  await db.prepare("DELETE FROM driver_vehicle_km WHERE id=?").run(req.params.id);
+  res.status(204).end();
+});
+
+// Driver km submission: always more than the truck's last reading.
 export const submitKm = route(requireRole(["driver"]), async (req, res) => {
   const { km_reading, reading_date, photo } = req.body || {};
   const vehicle_id = await truckFor(req);
   if (!vehicle_id) return res.status(400).json({ error: "No truck assigned. Please call the office." });
-  if (!km_reading || !reading_date) return res.status(400).json({ error: "KM reading and date required" });
-  const r = await db.prepare("INSERT INTO driver_vehicle_km (vehicle_id, km_reading, reading_date, photo, submitted_by) VALUES (?, ?, ?, ?, ?)")
-    .run(vehicle_id, Number(km_reading), reading_date, photo || null, req.user.id);
-  res.status(201).json(await db.prepare("SELECT * FROM driver_vehicle_km WHERE id=?").get(r.lastInsertRowid));
+  const km = Number(km_reading);
+  if (!Number.isFinite(km) || km <= 0) return res.status(400).json({ error: "Enter the KM reading" });
+  if (!isDate(reading_date) || reading_date > todayIST()) return res.status(400).json({ error: "Date must be today or earlier" });
+  const { error, id } = await withTransaction(async () => {
+    // Two readings sent at the same moment wait in turn, so both get checked.
+    await db.prepare("SELECT id FROM vehicles WHERE id=? FOR UPDATE").get(vehicle_id);
+    const last = await lastKm(vehicle_id);
+    if (last && km <= last.km_reading) return { error: `KM must be more than the last reading (${last.km_reading.toLocaleString("en-IN")} km)` };
+    if (last && reading_date < last.reading_date) return { error: `Date can't be before the last reading (${last.reading_date})` };
+    const r = await db.prepare("INSERT INTO driver_vehicle_km (vehicle_id, km_reading, reading_date, photo, submitted_by) VALUES (?, ?, ?, ?, ?)")
+      .run(vehicle_id, km, reading_date, photo || null, req.user.id);
+    return { id: r.lastInsertRowid };
+  });
+  if (error) return res.status(400).json({ error });
+  res.status(201).json(await db.prepare(`SELECT ${KM_COLS} FROM driver_vehicle_km WHERE id=?`).get(id));
 });
 
 // Driver maintenance change submission.
@@ -128,15 +151,36 @@ export const submitFuel = route(requireRole(["driver", "owner", "dispatcher"]), 
 // Driver's own logs.
 export const myLogs = route(requireRole(["driver"]), async (req, res) => {
   const vid = await truckOf(req.user);
-  if (!vid) return res.json({ fuel: [], maintenance: [] });
-  const [fuel, maintenance] = await Promise.all([
-    db.prepare("SELECT * FROM driver_fuel_log WHERE vehicle_id=? ORDER BY logged_date DESC, id DESC LIMIT 30").all(vid),
+  if (!vid) return res.json({ fuel: [], maintenance: [], km: [] });
+  const [fuel, maintenance, km] = await Promise.all([
+    db.prepare("SELECT id, litres, amount, logged_date, true AS has_photo FROM driver_fuel_log WHERE vehicle_id=? ORDER BY logged_date DESC, id DESC LIMIT 30").all(vid),
     db.prepare(`
-      SELECT m.*, p.name AS part_name FROM driver_maintenance_log m
+      SELECT m.id, m.tyre_no, m.km_at_change, m.changed_date, m.driver_note, true AS has_photo, p.name AS part_name
+      FROM driver_maintenance_log m
       JOIN maintenance_parts p ON p.id = m.part_id WHERE m.vehicle_id=? ORDER BY m.changed_date DESC, m.id DESC LIMIT 30
     `).all(vid),
+    db.prepare(`SELECT ${KM_COLS} FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 30`).all(vid),
   ]);
-  res.json({ fuel, maintenance });
+  res.json({ fuel, maintenance, km });
+});
+
+// All KM readings of the driver's truck, newest first; added = km since the reading before.
+export const myKmHistory = route(requireRole(["driver"]), async (req, res) => {
+  const vid = await truckOf(req.user);
+  if (!vid) return res.json([]);
+  res.json(await db.prepare(`
+    SELECT ${KM_COLS}, km_reading - LAG(km_reading) OVER (ORDER BY reading_date, id) AS added
+    FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 200
+  `).all(vid));
+});
+
+// One photo of the driver's truck: ?kind=km|fuel|maintenance&id=
+const PHOTO_OF = { km: ["driver_vehicle_km", "photo"], fuel: ["driver_fuel_log", "receipt_photo"], maintenance: ["driver_maintenance_log", "photo"] };
+export const myPhoto = route(requireRole(["driver"]), async (req, res) => {
+  const [table, col] = Object.hasOwn(PHOTO_OF, req.query.kind) ? PHOTO_OF[req.query.kind] : [];
+  const row = table && (await db.prepare(`SELECT ${col} AS photo FROM ${table} WHERE id=? AND vehicle_id=?`).get(Number(req.query.id) || 0, await truckOf(req.user)));
+  if (!row?.photo) return res.status(404).json({ error: "Photo not found" });
+  res.json({ photo: row.photo });
 });
 
 // Driver's own truck info + parts due.
@@ -144,11 +188,11 @@ export const myTruck = route(requireRole(["driver"]), async (req, res) => {
   const vid = await truckOf(req.user);
   if (!vid) return res.json({ vehicle: null, km: null, parts: [] });
   const vehicle = await db.prepare("SELECT * FROM vehicles WHERE id=?").get(vid);
-  const kmRow = await db.prepare("SELECT * FROM driver_vehicle_km WHERE vehicle_id=? ORDER BY reading_date DESC, id DESC LIMIT 1").get(vid);
+  const kmRow = await lastKm(vid);
   const parts = await db.prepare("SELECT * FROM maintenance_parts ORDER BY sort_order").all();
   // Latest change per part for this vehicle.
   const changeRows = await db.prepare(`
-    SELECT DISTINCT ON (part_id) * FROM driver_maintenance_log WHERE vehicle_id=? ORDER BY part_id, changed_date DESC, id DESC
+    SELECT DISTINCT ON (part_id) part_id, km_at_change, changed_date, tyre_no FROM driver_maintenance_log WHERE vehicle_id=? ORDER BY part_id, changed_date DESC, id DESC
   `).all(vid);
   const lastChange = Object.fromEntries(changeRows.map((r) => [r.part_id, r]));
   const partsOut = parts.map((p) => {

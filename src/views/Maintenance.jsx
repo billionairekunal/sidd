@@ -2,8 +2,10 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Search, X, ChevronDown, Wrench, Truck as TruckIcon, Check, AlertTriangle, Camera } from "lucide-react";
+import { Plus, Search, X, ChevronDown, Wrench, Truck as TruckIcon, Check, AlertTriangle, Camera, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
+import OfficeHeader from "../components/OfficeHeader";
+import { askConfirm } from "../components/confirm";
 
 const PILL = {
   due: "bg-[#fdecec] text-[#b91c1c] border-[#f5c2c2]",
@@ -152,9 +154,18 @@ function VehicleDetail({ vehicle, onClose, onChanged }) {
   const [history, setHistory] = useState(null);
   const [tab, setTab] = useState("parts");
 
-  useEffect(() => {
-    api.maintenance.vehicleDetail(vehicle.id).then(setHistory).catch(() => setHistory(null));
-  }, [vehicle.id]);
+  const [error, setError] = useState("");
+  const load = () => api.maintenance.vehicleDetail(vehicle.id).then(setHistory).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [vehicle.id]);
+
+  async function removeKm(r) {
+    if (!(await askConfirm(`Delete the reading ${r.km_reading.toLocaleString("en-IN")} km (${r.reading_date})? This can't be undone.`))) return;
+    setError("");
+    try {
+      await api.maintenance.removeKm(r.id);
+      await Promise.all([load(), onChanged()]);
+    } catch (e) { setError(e.message); }
+  }
 
   return (
     <div className="fixed inset-0 z-50">
@@ -177,9 +188,10 @@ function VehicleDetail({ vehicle, onClose, onChanged }) {
           </nav>
         </div>
         <div className="flex-1 overflow-y-auto p-5 space-y-3">
-          {tab === "parts" && history && (
+          {error && <p className="text-error text-sm">{error}</p>}
+          {tab === "parts" && (
             <ul className="space-y-2">
-              {history.parts.map((p) => (
+              {vehicle.parts.map((p) => (
                 <li key={p.id} className={`rounded-lg border border-hairline p-3 flex items-center justify-between gap-3 ${p.status === "due" ? "border-[#f5c2c2] bg-[#fdf3f3]" : p.status === "soon" ? "border-[#f3df9c] bg-[#fffbec]" : "bg-white"}`}>
                   <div>
                     <p className="text-[14px] font-semibold text-ink-secondary">{p.name}</p>
@@ -200,6 +212,7 @@ function VehicleDetail({ vehicle, onClose, onChanged }) {
                     <p className="text-[14px] font-semibold text-ink-secondary">{r.km_reading?.toLocaleString("en-IN")} km</p>
                     <p className="text-[11.5px] text-ink-mute">{r.reading_date}</p>
                   </div>
+                  <button onClick={() => removeKm(r)} aria-label="Delete reading" className="w-9 h-9 flex items-center justify-center rounded-md text-error hover:bg-error-container"><Trash2 className="w-4 h-4" /></button>
                 </li>
               ))}
             </ul>

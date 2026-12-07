@@ -6,6 +6,9 @@ import { ArrowLeft, Camera, CheckCircle2, X, AlertTriangle } from "lucide-react"
 import { api } from "../lib/api";
 import { compressPhoto } from "../lib/image";
 import { todayIST } from "../lib/papers";
+import { askConfirm } from "../components/confirm";
+
+const BIG_JUMP = 2000; // km since the last reading: probably a misread photo, so ask first
 
 export default function DriverKm() {
   const router = useRouter();
@@ -18,6 +21,10 @@ export default function DriverKm() {
   const camRef = useRef(null);
   const [f, setF] = useState({ km_reading: "", reading_date: todayIST() });
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  const [last, setLast] = useState(null); // the truck's last reading
+  useEffect(() => { api.driver.me().then((d) => setLast(d.km)).catch(() => {}); }, [done]);
+  const tooLow = !!last && f.km_reading !== "" && Number(f.km_reading) <= last.km_reading;
 
   async function loadPhoto(file) {
     setError("");
@@ -36,6 +43,8 @@ export default function DriverKm() {
   }
 
   async function save() {
+    const added = last ? Number(f.km_reading) - last.km_reading : 0;
+    if (added > BIG_JUMP && !(await askConfirm(`This is ${added.toLocaleString("en-IN")} km more than the last reading. Is ${Number(f.km_reading).toLocaleString("en-IN")} km correct?`, { okLabel: "Yes, save" }))) return;
     setSaving(true);
     setError("");
     try {
@@ -75,14 +84,20 @@ export default function DriverKm() {
                   <span className="block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute mb-0.5">KM Reading *</span>
                   <input inputMode="numeric" className="input text-[28px] font-extrabold" value={f.km_reading} onChange={set("km_reading")} placeholder="0" />
                   {scan?.kmReading && <p className="text-[11px] text-emerald-600 mt-0.5">Read from photo: {Number(scan.kmReading).toLocaleString("en-IN")} km</p>}
+                  {last && (
+                    <p className={`text-[12.5px] mt-1 font-semibold ${tooLow ? "text-[#b91c1c]" : "text-ink-mute"}`}>
+                      {tooLow ? "KM must be more than the last reading: " : "Last reading: "}
+                      {last.km_reading.toLocaleString("en-IN")} km
+                    </p>
+                  )}
                 </label>
                 <label className="rounded-2xl bg-white border border-hairline px-3.5 py-2.5">
                   <span className="block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-mute mb-0.5">Date</span>
-                  <input type="date" className="input" value={f.reading_date} onChange={set("reading_date")} />
+                  <input type="date" className="input" min={last?.reading_date} max={todayIST()} value={f.reading_date} onChange={set("reading_date")} />
                 </label>
               </div>
               <div className="flex justify-end">
-                <button onClick={save} disabled={saving || !f.km_reading} className="w-full sm:w-auto h-14 px-8 rounded-2xl bg-gradient-to-r from-teal-500 to-teal-600 text-white text-[16px] font-bold shadow-lg disabled:opacity-50">
+                <button onClick={save} disabled={saving || scanning || !f.km_reading || tooLow} className="w-full sm:w-auto h-14 px-8 rounded-2xl bg-gradient-to-r from-teal-500 to-teal-600 text-white text-[16px] font-bold shadow-lg disabled:opacity-50">
                   {saving ? "Saving…" : "Save KM"}
                 </button>
               </div>
