@@ -40,6 +40,64 @@ export function guessVehicle(text = "", vehicles = []) {
 export const rupees = (n) =>
   `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
+// One colour per category (chips, bars, truck split).
+export const CAT_COLOR = {
+  "Diesel & Fuel": "#ea580c",
+  "Mathadi & Loading": "#7c3aed",
+  "Driver Payment": "#2563eb",
+  "Trip Payment": "#0d9488",
+  "Maintenance & Repairs": "#0891b2",
+  "FASTag & Toll": "#16a34a",
+  "RTO & Papers": "#db2777",
+  Salary: "#ca8a04",
+  "GPS & Office": "#475569",
+  "Personal & Owner": "#9333ea",
+  Other: "#94a3b8",
+};
+export const catColor = (c) => CAT_COLOR[c] || CAT_COLOR.Other;
+
+export const sumAmount = (list) => list.reduce((s, r) => s + r.amount, 0);
+export const groupSum = (rows, keyOf) => {
+  const map = new Map();
+  for (const r of rows) {
+    const k = keyOf(r);
+    const g = map.get(k) || { key: k, total: 0, count: 0, last: "", cats: {} };
+    g.total += r.amount;
+    g.count += 1;
+    if (r.exp_date > g.last) g.last = r.exp_date;
+    g.cats[r.category] = (g.cats[r.category] || 0) + r.amount;
+    map.set(k, g);
+  }
+  return [...map.values()].sort((a, b) => b.total - a.total);
+};
+
+// Payments the owner should ask about: [{ key, title, why, rows }], only the kinds that have some.
+// They are hints, not proof. Bills are asked for from BILL_FROM rupees.
+const BILL_FROM = 2000;
+const plain = (s) => (s || "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+const VAGUE = /^(|(other )?(exp|expense|expenses|expences)|others?|misc|payment|cash|maint[a-z]*( bill)?)$/;
+
+export function expenseChecks(rows) {
+  // Same day, amount and reason: to the same name, or (big sums only) to two names.
+  const same = new Map();
+  for (const r of rows) {
+    const keys = [`${r.exp_date}|${r.amount}|${plain(r.reason)}|${plain(r.paid_to)}`];
+    if (r.amount >= BILL_FROM && plain(r.reason)) keys.push(`${r.exp_date}|${r.amount}|${plain(r.reason)}`);
+    for (const k of keys) same.set(k, [...(same.get(k) || []), r]);
+  }
+  const twice = new Set([...same.values()].filter((l) => l.length > 1).flat());
+  const first = (s) => plain(s).split(" ")[0];
+  return [
+    { key: "twice", title: "May be written twice", why: "Same day, same amount, same reason", rows: rows.filter((r) => twice.has(r)) },
+    { key: "self", title: "Paid to themselves?", why: "The payer and the receiver have the same first name", rows: rows.filter((r) => first(r.paid_to) && first(r.paid_to) === first(r.paid_by)) },
+    { key: "vague", title: "No clear reason", why: "The reason is empty or does not say what it was for", rows: rows.filter((r) => VAGUE.test(plain(r.reason))) },
+    { key: "truck", title: "Which truck?", why: "Fuel, repair or toll with no truck chosen", rows: rows.filter((r) => !r.vehicle_id && ["Diesel & Fuel", "Maintenance & Repairs", "FASTag & Toll"].includes(r.category)) },
+    { key: "bill", title: "No bill or screenshot", why: `${rupees(BILL_FROM)} or more, with no photo saved`, rows: rows.filter((r) => r.amount >= BILL_FROM && !r.has_photo && !r.has_payment_photo) },
+  ]
+    .map((c) => ({ ...c, rows: [...c.rows].sort((a, b) => (c.key === "twice" ? b.amount - a.amount || a.exp_date.localeCompare(b.exp_date) : b.amount - a.amount)) }))
+    .filter((c) => c.rows.length);
+}
+
 // Self-check: node src/lib/expenses.js
 if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("expenses.js")) {
   const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -60,6 +118,17 @@ if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("expenses.js")
   assert(guessVehicle("vishal 1238", vs)?.vehicle_no === "MH-14-LX-1238", "1238");
   assert(guessVehicle("0752 rto", vs) === null, "ambiguous");
   assert(guessVehicle("paid 50000", vs) === null, "5 digits ignored");
+  const row = (id, paid_by, paid_to, reason, amount, o) => ({ id, exp_date: "2026-11-24", paid_by, paid_to, reason, amount, category: "Other", vehicle_id: null, has_photo: true, ...o });
+  const found = Object.fromEntries(expenseChecks([
+    row(1, "A Mam", "B", "Driver payment", 12666), row(2, "C Mam", "D", "driver payment", 12666), // two names, big
+    row(3, "A Mam", "E", "mathadi", 550), row(4, "A Mam", "E", "Mathadi", 550), // same name
+    row(5, "A Mam", "F", "tea", 100), row(6, "A Mam", "G", "tea", 100), // two names, small: fine
+    row(7, "Rohini Mam", "rohini nehre", "office work", 15000, { has_photo: false }),
+    row(8, "A Mam", "H", "other exp", 900), row(9, "A Mam", "I", "माथाडी", 50),
+    row(10, "A Mam", "J", "5189 fastag", 500, { category: "FASTag & Toll" }), row(11, "A Mam", "J", "5189 fastag x", 500, { category: "FASTag & Toll", vehicle_id: 2 }),
+  ]).map((c) => [c.key, c.rows.map((r) => r.id).sort((a, b) => a - b).join()]));
+  assert(JSON.stringify(found) === JSON.stringify({ twice: "1,2,3,4", self: "7", vague: "8", truck: "10", bill: "7" }), "checks " + JSON.stringify(found));
+  assert(expenseChecks([]).length === 0, "no checks");
   console.log("expenses.js ok");
 }
 

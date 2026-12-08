@@ -3,34 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Download,
-  Pencil, Plus, ScanLine, Search, Trash2, Truck, Users, List, PieChart, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
+  Pencil, Plus, ScanLine, Search, Trash2, Truck, Users, List, PieChart, Sparkles, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
-import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expenses";
+import { CATEGORY_KEYS, catColor, groupSum, guessCategory, guessVehicle, rupees, sumAmount } from "../lib/expenses";
 import { todayIST } from "../lib/papers";
 import { Modal, Plate } from "./Fleet";
+import OwnerExpenses from "../components/OwnerExpenses";
 import BillPhotos from "../components/BillPhotos";
 import { compressPhoto, droppedPhotos, typedPhoto } from "../lib/image";
 import { askConfirm } from "../components/confirm";
-
-// One colour per category (chips, bars, truck split).
-const CAT_COLOR = {
-  "Diesel & Fuel": "#ea580c",
-  "Mathadi & Loading": "#7c3aed",
-  "Driver Payment": "#2563eb",
-  "Trip Payment": "#0d9488",
-  "Maintenance & Repairs": "#0891b2",
-  "FASTag & Toll": "#16a34a",
-  "RTO & Papers": "#db2777",
-  Salary: "#ca8a04",
-  "GPS & Office": "#475569",
-  "Personal & Owner": "#9333ea",
-  Other: "#94a3b8",
-};
-const catColor = (c) => CAT_COLOR[c] || CAT_COLOR.Other;
 
 // ---- Dates (YYYY-MM-DD strings, worked in UTC so no timezone drift) ----
 const D = (s) => new Date(`${s}T00:00:00Z`);
@@ -70,20 +55,7 @@ function periodLabel(p) {
 }
 
 const norm = (s) => (s || "").toLowerCase();
-const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
-const groupSum = (rows, keyOf) => {
-  const map = new Map();
-  for (const r of rows) {
-    const k = keyOf(r);
-    const g = map.get(k) || { key: k, total: 0, count: 0, last: "", cats: {} };
-    g.total += r.amount;
-    g.count += 1;
-    if (r.exp_date > g.last) g.last = r.exp_date;
-    g.cats[r.category] = (g.cats[r.category] || 0) + r.amount;
-    map.set(k, g);
-  }
-  return [...map.values()].sort((a, b) => b.total - a.total);
-};
+const sum = sumAmount;
 const lakh = (n) => (n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e7 ? 0 : 1)}L` : n >= 1e3 ? `₹${Math.round(n / 1e3)}k` : rupees(n));
 
 function CatChip({ cat }) {
@@ -109,6 +81,7 @@ function SplitBar({ cats, total }) {
 }
 
 const TABS = [
+  { key: "owner", label: "Owner view", icon: Sparkles },
   { key: "entries", label: "Entries", icon: List },
   { key: "trucks", label: "By truck", icon: Truck },
   { key: "people", label: "By person", icon: Users },
@@ -129,7 +102,7 @@ export default function Expenses() {
   const [data, setData] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("entries");
+  const [tab, setTab] = useState("owner");
   // Filters
   const [q, setQ] = useState("");
   const [payer, setPayer] = useState("all");
@@ -142,7 +115,12 @@ export default function Expenses() {
   const [viewing, setViewing] = useState(null); // { row, kind } whose photos are open
   const [limit, setLimit] = useState(PAGE);
 
+  // A period still running is compared with the same number of days of the one before.
+  const elapsed = Math.max(1, daysBetween(period.from, period.to < today ? period.to : today < period.from ? period.from : today));
   const prev = shiftPeriod(period, -1);
+  const running = today >= period.from && today < period.to;
+  if (running) prev.to = [prev.to, addDays(prev.from, elapsed - 1)].sort()[0];
+  const prevLabel = running ? "by this time before" : "before";
   const load = () =>
     api.expenses
       .list({ from: period.from, to: period.to, prev_from: prev.from, prev_to: prev.to })
@@ -198,7 +176,6 @@ export default function Expenses() {
   // KPIs
   const prevTotal = data?.prev?.total ?? null;
   const change = prevTotal ? ((total - prevTotal) / prevTotal) * 100 : null;
-  const elapsed = Math.max(1, daysBetween(period.from, period.to < today ? period.to : today < period.from ? period.from : today));
   const biggest = rows.reduce((b, r) => (!b || r.amount > b.amount ? r : b), null);
   const other = rows.filter((r) => r.category === "Other");
 
@@ -333,6 +310,23 @@ export default function Expenses() {
 
         {error && <p className="text-error text-sm">{error}</p>}
 
+        {/* Tabs */}
+        <nav className="flex gap-1 border-b border-hairline overflow-x-auto no-scrollbar">
+          {TABS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`h-10 px-3 inline-flex items-center gap-1.5 text-[13.5px] border-b-2 -mb-px whitespace-nowrap ${
+                tab === key ? "border-primary text-primary font-semibold" : "border-transparent text-ink-mute hover:text-ink-secondary"
+              }`}
+            >
+              <Icon className="w-4 h-4" /> {label}
+            </button>
+          ))}
+        </nav>
+
+        {tab !== "owner" && (
+          <>
         {/* KPIs */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Kpi label="Total spent" value={data ? rupees(total) : "—"}>
@@ -342,7 +336,7 @@ export default function Expenses() {
                 {Math.abs(change).toFixed(0)}%
               </span>
             )}{" "}
-            {prevTotal ? <>vs {rupees(prevTotal)} before</> : "Nothing in the period before"}
+            {prevTotal ? <>vs {rupees(prevTotal)} {prevLabel}</> : "Nothing in the period before"}
           </Kpi>
           <Kpi label="Entries" value={data ? rows.length : "—"}>
             avg {rupees(Math.round(total / elapsed))} / day
@@ -401,21 +395,6 @@ export default function Expenses() {
           </section>
         )}
 
-        {/* Tabs */}
-        <nav className="flex gap-1 border-b border-hairline overflow-x-auto no-scrollbar">
-          {TABS.map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`h-10 px-3 inline-flex items-center gap-1.5 text-[13.5px] border-b-2 -mb-px whitespace-nowrap ${
-                tab === key ? "border-primary text-primary font-semibold" : "border-transparent text-ink-mute hover:text-ink-secondary"
-              }`}
-            >
-              <Icon className="w-4 h-4" /> {label}
-            </button>
-          ))}
-        </nav>
-
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 h-9 px-2.5 rounded-md bg-white border border-hairline focus-within:border-primary flex-1 min-w-[200px] max-w-md">
@@ -453,9 +432,27 @@ export default function Expenses() {
             </>
           )}
         </div>
+          </>
+        )}
 
         {!data ? (
           <p className="text-ink-mute text-sm py-10 text-center">Loading expenses…</p>
+        ) : tab === "owner" ? (
+          <OwnerExpenses
+            key={period.from + period.to}
+            rows={rows}
+            label={periodLabel(period)}
+            prev={data.prev}
+            prevLabel={prevLabel}
+            months={data.months}
+            perDay={total / elapsed}
+            onCat={(c) => goEntries(() => { clearFilters(); setCat(c); })}
+            onTruck={(t) => goEntries(() => { clearFilters(); setTruck(t); })}
+            onPerson={(p) => goEntries(() => { clearFilters(); setPerson(p); })}
+            onPayer={(p) => goEntries(() => { clearFilters(); setPayer(p); })}
+            onMonth={(m) => setPeriod(periodOf("month", `${m}-01`))}
+            onEdit={(row) => setDialog({ mode: "edit", row })}
+          />
         ) : tab === "trucks" ? (
           <GroupTable
             groups={groupSum(rows.filter((r) => match(r, "truck")), (r) => r.vehicle_no || "")}

@@ -74,15 +74,17 @@ export const list = route(office, async (req, res) => {
     [from, to] = monthRange(/^\d{4}-\d{2}$/.test(month || "") ? month : todayIST().slice(0, 7));
   }
   const hasPrev = isDate(prev_from) && isDate(prev_to);
-  const [rows, prev, months, payers, payees] = await Promise.all([
+  const [rows, prevCats, months, payers, payees] = await Promise.all([
     db.prepare(`${ROW_SQL} WHERE e.exp_date BETWEEN ? AND ? ORDER BY e.exp_date DESC, e.id DESC`).all(from, to),
     hasPrev
-      ? db.prepare("SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM expenses WHERE exp_date BETWEEN ? AND ?").get(prev_from, prev_to)
+      ? db.prepare("SELECT category, SUM(amount) AS total, COUNT(*) AS count FROM expenses WHERE exp_date BETWEEN ? AND ? GROUP BY category").all(prev_from, prev_to)
       : null,
     db.prepare("SELECT substr(exp_date, 1, 7) AS month, SUM(amount) AS total, COUNT(*) AS count FROM expenses GROUP BY 1 ORDER BY 1").all(),
     db.prepare("SELECT paid_by AS name FROM expenses GROUP BY paid_by ORDER BY COUNT(*) DESC").all(),
     db.prepare(PAYEES_SQL).all(),
   ]);
+  const add = (k) => prevCats.reduce((s, c) => s + c[k], 0);
+  const prev = prevCats && { total: add("total"), count: add("count"), cats: prevCats };
   res.json({ from, to, rows, prev, months, payers: payers.map((p) => p.name), payees });
 });
 
