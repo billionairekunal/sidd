@@ -27,6 +27,10 @@ export const login = route({ auth: false }, async (req, res) => {
   if (user.role === "driver" && !(await db.prepare("SELECT 1 FROM payees WHERE user_id = ? AND active AND kind <> 'staff'").get(user.id))) {
     return res.status(403).json({ error: "This driver login is switched off. Please call the office." });
   }
+  // An attendance-only login belongs to active office staff.
+  if (user.role === "staff" && !(await db.prepare("SELECT 1 FROM payees WHERE user_id = ? AND active AND kind = 'staff'").get(user.id))) {
+    return res.status(403).json({ error: "This login is switched off. Please tell the office." });
+  }
   if (user.role === "security") {
     return res.status(403).json({ error: "Security logins are no longer used — gate-out has been removed." });
   }
@@ -34,9 +38,9 @@ export const login = route({ auth: false }, async (req, res) => {
   const token = jwt.sign(
     { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role, transporterId: user.transporter_id ?? undefined },
     JWT_SECRET,
-    // LR Creator and transporter logins sit on drivers' phones: log in once, stay logged in.
+    // LR Creator, transporter and attendance logins sit on people's phones: log in once, stay logged in.
     // ponytail: a 1-year token can't be revoked early; switching a transporter off still blocks new LRs.
-    { expiresIn: ["creator", "transporter"].includes(user.role) ? "365d" : "12h" }
+    { expiresIn: ["creator", "transporter", "staff"].includes(user.role) ? "365d" : "12h" }
   );
 
   res.json({

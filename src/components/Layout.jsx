@@ -26,6 +26,7 @@ import {
   Wrench,
   Fuel,
   Milestone,
+  UserCheck,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -59,6 +60,13 @@ const NAV_BY_ROLE = {
         { to: "/payments", label: "Payments", icon: Wallet },
         { to: "/payouts", label: "Salaries & Trips", icon: HandCoins },
         { to: "/expenses", label: "Expenses", icon: Receipt },
+      ],
+    },
+    {
+      section: "Staff",
+      items: [
+        { to: "/attendance", label: "Attendance", icon: UserCheck },
+        { to: "/my-attendance", label: "My Attendance", icon: ClipboardCheck, role: "dispatcher" },
       ],
     },
     {
@@ -118,6 +126,8 @@ const NAV_BY_ROLE = {
   ],
 };
 
+// Office staff with an attendance-only login.
+NAV_BY_ROLE.staff = [{ section: "Work", items: [{ to: "/my-attendance", label: "My Attendance", icon: UserCheck }] }];
 NAV_BY_ROLE.transporter = NAV_BY_ROLE.creator; // a transporter's login: its own LRs only
 
 const ROLE_LABEL = {
@@ -127,6 +137,7 @@ const ROLE_LABEL = {
   dispatcher: "Office Staff",
   receiver: "Receiving / Warehouse",
   driver: "Driver",
+  staff: "Office Staff",
 };
 
 const Logo = () => <BrandLogo size={34} />;
@@ -155,6 +166,7 @@ const BOTTOM_TABS = {
     { to: "/inspections", label: "Inspections", icon: ClipboardCheck, match: (p) => p.startsWith("/inspections") },
     { to: "/reconciliation", label: "Payments", icon: Wallet },
   ],
+  staff: [{ to: "/my-attendance", label: "Attendance", icon: UserCheck }],
   driver: [
     { to: "/driver", label: "Home", icon: LayoutDashboard },
     { to: "/driver/trips", label: "Trips", icon: Truck },
@@ -245,7 +257,7 @@ export default function Layout({ children }) {
               {group.section}
             </p>
             <ul className="space-y-0.5">
-              {group.items.map((item) => {
+              {group.items.filter((item) => !item.role || item.role === user?.role).map((item) => {
                 const { to, label, icon: Icon } = item;
                 const active = isActive(item);
                 return (

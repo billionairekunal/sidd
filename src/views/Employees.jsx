@@ -652,6 +652,7 @@ function LoginForm({ e, onChanged }) {
   const [password, setPassword] = useState("");
   const driver = isDriver(e);
   const [vehicleId, setVehicleId] = useState(e.vehicle_id ?? "");
+  const [access, setAccess] = useState(e.login_role === "dispatcher" ? "dispatcher" : "staff");
   const [trucks, setTrucks] = useState([]);
   useEffect(() => {
     if (driver) api.vehicles.list().then(setTrucks).catch((err) => setError(err.message));
@@ -666,7 +667,7 @@ function LoginForm({ e, onChanged }) {
     setError("");
     setMsg("");
     try {
-      await api.employees.setLogin(e.id, driver ? { loginId, password, vehicleId } : { loginId, password });
+      await api.employees.setLogin(e.id, driver ? { loginId, password, vehicleId } : { loginId, password, access });
       await onChanged();
       setPassword("");
       setMsg(e.login_id ? "Login updated" : "Login created");
@@ -686,9 +687,9 @@ function LoginForm({ e, onChanged }) {
           {driver ? (
             "Signs in on the Driver Login tab. Sees only the truck picked here: its trips, KM, fuel and part changes."
           ) : e.login_id ? (
-            <>Signs in on the <b>Office</b> tab with ID <b className="font-mono text-ink-secondary">{e.login_id}</b>. Office Staff can use every office screen.</>
+            <>Signs in on the <b>Office</b> tab with ID <b className="font-mono text-ink-secondary">{e.login_id}</b>.</>
           ) : (
-            "Create a login so this person can sign in on the Office tab. Office Staff can use every office screen."
+            "Create a login so this person can sign in on the Office tab."
           )}
         </p>
       </div>
@@ -696,6 +697,17 @@ function LoginForm({ e, onChanged }) {
         <Field label="Truck *">
           <Select value={vehicleId} onChange={setVehicleId} placeholder="Pick the truck" options={trucks.map((v) => ({ value: v.id, label: v.vehicle_no }))} />
         </Field>
+      )}
+      {!driver && (
+        <fieldset className="space-y-2">
+          <legend className="text-[13px] font-semibold text-ink-secondary mb-1.5">What can this person use?</legend>
+          {[["staff", "Attendance only", "Check in and check out. No bills, payments or other office screens."], ["dispatcher", "Full office", "Every office screen, and own attendance."]].map(([k, label, hint]) => (
+            <label key={k} className={`flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer ${access === k ? "border-primary bg-primary-container" : "border-hairline bg-white"}`}>
+              <input type="radio" name="access" checked={access === k} onChange={() => setAccess(k)} className="mt-1" />
+              <span><span className="block text-[14px] font-semibold text-ink-secondary">{label}</span><span className="block text-[12.5px] text-ink-mute">{hint}</span></span>
+            </label>
+          ))}
+        </fieldset>
       )}
       <Field label="Login ID">
         <input className="input font-mono" value={loginId} onChange={(ev) => setLoginId(ev.target.value)} required autoCapitalize="none" />

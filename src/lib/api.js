@@ -189,6 +189,14 @@ export const api = {
     submitClaim: (payload) => request("/driver/claims", { method: "POST", body: payload }),
     cancelClaim: (id) => request(`/driver/claims/${id}`, { method: "DELETE" }),
   },
+  attendance: {
+    mine: (month) => request(`/attendance/me?month=${month}`),
+    check: (payload) => request("/attendance/me", { method: "POST", body: payload }),
+    list: (month) => request(`/attendance?month=${month}`),
+    mark: (payload) => request("/attendance", { method: "POST", body: payload }),
+    photo: (which, id) => request(`/attendance/photo?which=${which}&id=${id}`),
+    saveRules: (payload) => request("/attendance/rules", { method: "POST", body: payload }),
+  },
   diesel: {
     list: () => request("/diesel"),
     act: (payload) => request("/diesel", { method: "POST", body: payload }),

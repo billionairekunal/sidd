@@ -23,7 +23,7 @@ import BrandLogo from "../components/BrandLogo";
 const MODES = {
   office: {
     label: "Office",
-    hint: "Dashboard & billing",
+    hint: "Office work & attendance",
     icon: Building2,
     idLabel: "Employee ID",
     placeholder: "Ex: EMP-4920",
@@ -64,6 +64,7 @@ const HOME_BY_ROLE = {
   transporter: "/lrs/new",
   receiver: "/delivery",
   driver: "/driver",
+  staff: "/my-attendance",
 };
 
 const LAST_MODE = "login_mode"; // the phone opens on the role used last time

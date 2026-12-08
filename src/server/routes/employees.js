@@ -14,7 +14,7 @@ const DATE_COLS = new Set(["dob", "dl_valid_nt", "dl_valid_tr"]);
 
 // One query for the whole list; photos are left out (big), only which kinds exist.
 const LIST_SQL = `
-  SELECT p.id, p.kind, p.active, p.vehicle_id, v.vehicle_no, u.employee_id AS login_id, p.avatar,
+  SELECT p.id, p.kind, p.active, p.vehicle_id, v.vehicle_no, u.employee_id AS login_id, u.role AS login_role, p.avatar,
          ${DETAIL_COLS.map((c) => `p.${c}`).join(", ")},
          COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind) ORDER BY d.id)
                      FROM payee_docs d WHERE d.payee_id = p.id), '[]') AS docs
@@ -117,7 +117,7 @@ export const removeDoc = route(office, async (req, res) => {
 
 // ---------- Login ----------
 // Creates the login, or changes the ID / password of the existing one. Office staff get the office
-// screens; drivers get the driver app for their truck (vehicleId).
+// screens, or with access "staff" only their own attendance; drivers get the driver app for their truck (vehicleId).
 
 export const setLogin = route(office, async (req, res) => {
   const loginId = String(req.body?.loginId ?? "").trim().toLowerCase();
@@ -126,6 +126,7 @@ export const setLogin = route(office, async (req, res) => {
   const p = await db.prepare("SELECT id, kind, name, user_id FROM payees WHERE id = ?").get(req.params.id);
   if (!p) return res.status(404).json({ error: "Employee not found" });
   const isDriver = p.kind !== "staff";
+  const access = req.body?.access === "staff" ? "staff" : req.body?.access === "dispatcher" ? "dispatcher" : null;
   const vehicleId = Number(req.body?.vehicleId) || null;
   if (isDriver && !vehicleId) return res.status(400).json({ error: "Pick the driver's truck" });
   if (isDriver && !(await db.prepare("SELECT 1 FROM vehicles WHERE id = ? AND transporter_id IS NULL").get(vehicleId)))
@@ -142,13 +143,13 @@ export const setLogin = route(office, async (req, res) => {
     if (p.user_id) {
       // Follows the person's kind, so a driver never keeps office access (and the other way round).
       if (isDriver) await db.prepare("UPDATE users SET role = 'driver' WHERE id = ?").run(p.user_id);
-      else await db.prepare("UPDATE users SET role = 'dispatcher' WHERE id = ? AND role = 'driver'").run(p.user_id);
+      else await db.prepare(`UPDATE users SET role = ? WHERE id = ? AND role IN ('driver'${access ? ", 'dispatcher', 'staff'" : ""})`).run(access || "dispatcher", p.user_id);
       await db.prepare("UPDATE users SET employee_id = ?, name = ? WHERE id = ?").run(loginId, p.name, p.user_id);
       if (password) await db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(bcrypt.hashSync(password, 10), p.user_id);
     } else {
       const u = await db
         .prepare("INSERT INTO users (employee_id, name, role, password_hash) VALUES (?, ?, ?, ?)")
-        .run(loginId, p.name, isDriver ? "driver" : "dispatcher", bcrypt.hashSync(password, 10));
+        .run(loginId, p.name, isDriver ? "driver" : access || "dispatcher", bcrypt.hashSync(password, 10));
       await db.prepare("UPDATE payees SET user_id = ? WHERE id = ?").run(u.lastInsertRowid, p.id);
     }
   });
