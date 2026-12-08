@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, LocateFixed, TriangleAlert, X } from "lucide-react";
+import { CheckCircle2, LocateFixed, SwitchCamera, TriangleAlert, X } from "lucide-react";
 import { compressPhoto } from "../lib/image";
 import { MAX_ACCURACY } from "../lib/claims";
+import useFaceCheck from "./useFaceCheck";
 
 const CAM_ERROR = {
   NotAllowedError: "Camera is blocked. Open phone Settings → this app (or Chrome) → Permissions → allow Camera. Then tap Try again.",
@@ -15,7 +16,9 @@ const CAM_ERROR = {
 // The app's own camera: the photo can only be clicked here (no gallery), and only once the phone knows
 // where it is. Place, time and truck are written on the photo. onShot({ photo, lat, lng, accuracy })
 // selfie: front camera and a small photo, for attendance. judge(spot) → { ok, wait, text }: whether this place is fine.
-export default function LiveCamera({ label, onShot, onClose, selfie = false, judge, title = "Click live photo", hint = "Show the work and the truck clearly" }) {
+// face: no button; it takes the photo itself after a face check, and adds `face` to onShot. place=false: no location
+// (the office saving someone's face), with a button to switch cameras.
+export default function LiveCamera({ label, onShot, onClose, selfie = false, front: startFront = selfie, face = false, place = true, judge, title = "Click live photo", hint = "Show the work and the truck clearly" }) {
   const videoRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [camError, setCamError] = useState("");
@@ -23,6 +26,7 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, jud
   const [gpsError, setGpsError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tries, setTries] = useState(0);
+  const [front, setFront] = useState(startFront);
 
   useEffect(() => {
     let off = false;
@@ -34,7 +38,7 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, jud
     if (!media?.getUserMedia) setCamError("This phone can't open the camera here. Please open the app in Chrome (or Safari on iPhone).");
     else
       media
-        .getUserMedia({ audio: false, video: { facingMode: { ideal: selfie ? "user" : "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+        .getUserMedia({ audio: false, video: { facingMode: { ideal: front ? "user" : "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
         .then((s) => {
           if (off) return s.getTracks().forEach((t) => t.stop());
           stream = s;
@@ -44,7 +48,8 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, jud
         .catch((e) => !off && setCamError(CAM_ERROR[e.name] || "Couldn't open the camera. Tap Try again."));
 
     let watch;
-    if (!navigator.geolocation) setGpsError("This phone can't give its location.");
+    if (!place) setSpot(null);
+    else if (!navigator.geolocation) setGpsError("This phone can't give its location.");
     else
       watch = navigator.geolocation.watchPosition(
         ({ coords }) => {
@@ -64,28 +69,31 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, jud
       stream?.getTracks().forEach((t) => t.stop());
       if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     };
-  }, [tries, selfie]);
+  }, [tries, front, place]);
 
   const verdict = spot && judge?.(spot);
   const vague = spot && (verdict ? !!verdict.wait : spot.accuracy > MAX_ACCURACY);
-  const ok = ready && spot && !vague && !gpsError && (!verdict || verdict.ok);
+  const ok = ready && (!place || (spot && !vague && !gpsError && (!verdict || verdict.ok)));
   const wrongPlace = verdict && !verdict.ok && !verdict.wait;
 
-  async function shoot() {
+  const check = useFaceCheck(videoRef, face, face && !!ok && !camError && !busy, ({ face: samples, canvas }) => shoot(canvas, samples));
+
+  // from: the camera, or the very picture the face check passed.
+  async function shoot(from, samples) {
     setBusy(true);
     const at = spot;
     try {
-      const v = videoRef.current;
-      const scale = Math.min(1, (selfie ? 640 : 1600) / Math.max(v.videoWidth, v.videoHeight));
+      const [w, h] = [from.videoWidth || from.width, from.videoHeight || from.height];
+      const scale = Math.min(1, (selfie ? 640 : 1600) / Math.max(w, h));
       const c = document.createElement("canvas");
-      c.width = Math.round(v.videoWidth * scale);
-      c.height = Math.round(v.videoHeight * scale);
+      c.width = Math.round(w * scale);
+      c.height = Math.round(h * scale);
       const x = c.getContext("2d");
-      x.drawImage(v, 0, 0, c.width, c.height);
+      x.drawImage(from, 0, 0, c.width, c.height);
       const size = Math.round(Math.min(c.width, c.height) / 24);
       const lines = [
         `${label || ""}  ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}`.trim(),
-        `GPS ${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}  (within ${at.accuracy} m)`,
+        at ? `GPS ${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}  (within ${at.accuracy} m)` : "",
       ];
       x.fillStyle = "rgba(0,0,0,0.62)";
       x.fillRect(0, c.height - size * 3.6, c.width, size * 3.6);
@@ -94,25 +102,30 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, jud
       lines.forEach((l, i) => x.fillText(l, size * 0.7, c.height - size * (2.2 - i * 1.45), c.width - size * 1.4));
       const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
       const photo = await compressPhoto(new File([blob], "live.jpg", { type: "image/jpeg" }), selfie ? { maxSide: 640, maxBytes: 45_000 } : { maxSide: 1600, maxBytes: 340_000 });
-      onShot({ photo, ...at });
+      onShot({ photo, ...at, ...(samples && { face: samples }) });
     } catch {
       setCamError("Couldn't take the photo. Tap Try again.");
       setBusy(false);
     }
   }
 
-  const error = camError || gpsError;
+  const error = camError || (place && gpsError) || check.error;
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Camera" className="fixed inset-0 z-[80] bg-black text-white flex flex-col font-sans">
       <div className="flex items-center gap-3 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3">
         <p className="flex-1 text-[16px] font-bold">{title}</p>
+        {!place && (
+          <button type="button" onClick={() => setFront(!front)} aria-label="Switch camera" className="w-11 h-11 rounded-[999px] bg-white/15 flex items-center justify-center">
+            <SwitchCamera className="w-5 h-5" />
+          </button>
+        )}
         <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 rounded-[999px] bg-white/15 flex items-center justify-center">
           <X className="w-5 h-5" />
         </button>
       </div>
       <div className="relative flex-1 min-h-0">
-        <video ref={videoRef} autoPlay playsInline muted onLoadedMetadata={() => setReady(true)} className={`w-full h-full object-contain ${selfie ? "-scale-x-100" : ""}`} />
-        {!error && (
+        <video ref={videoRef} autoPlay playsInline muted onLoadedMetadata={() => setReady(true)} className={`w-full h-full object-contain ${selfie && front ? "-scale-x-100" : ""}`} />
+        {!error && place && (
           <p className={`absolute top-2 left-1/2 -translate-x-1/2 h-9 px-4 rounded-[999px] text-[13px] font-semibold whitespace-nowrap flex items-center gap-2 ${ok ? "bg-emerald-600" : wrongPlace ? "bg-red-600" : "bg-black/70"}`}>
             {ok ? <CheckCircle2 className="w-4 h-4" /> : wrongPlace ? <TriangleAlert className="w-4 h-4" /> : <LocateFixed className="w-4 h-4 animate-pulse" />}
             {!spot ? "Finding your location…" : verdict ? verdict.text : vague ? "Getting exact location…" : `Location found (${spot.accuracy} m)`}
@@ -129,9 +142,17 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, jud
         )}
       </div>
       <div className="flex flex-col items-center gap-2 pt-4 pb-[max(20px,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={shoot} disabled={!ok || busy || !!error} aria-label="Click photo" className="w-[76px] h-[76px] rounded-[999px] border-4 border-white p-1.5 disabled:opacity-35">
+        {face && (
+          <>
+            <p role="status" aria-live="polite" className="min-h-[64px] px-6 flex items-center text-center text-[23px] font-extrabold leading-tight">{busy ? "Saving…" : ok ? check.say : "Please wait…"}</p>
+            <div className="flex gap-2" aria-hidden="true">
+              {[0, 1, 2].map((i) => <span key={i} className={`w-12 h-2 rounded-[999px] ${check.stage > i ? "bg-emerald-500" : "bg-white/25"}`} />)}
+            </div>
+          </>
+        )}
+        {!face && <button type="button" onClick={() => shoot(videoRef.current)} disabled={!ok || busy || !!error} aria-label="Click photo" className="w-[76px] h-[76px] rounded-[999px] border-4 border-white p-1.5 disabled:opacity-35">
           <span className={`block w-full h-full rounded-[999px] bg-white ${busy ? "animate-pulse" : ""}`} />
-        </button>
+        </button>}
         <p className="text-[12.5px] text-white/75 px-6 text-center">
           {busy ? "Saving photo…" : vague ? "Turn on precise location if this takes long" : hint}
         </p>

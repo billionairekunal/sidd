@@ -135,7 +135,9 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 - **Attendance** (`src/lib/attendance.js` = rules, check `node src/lib/attendance.check.mjs`; `src/server/routes/attendance.js`): office
   staff check in / out with a live selfie (`LiveCamera selfie`) inside an office circle; the server judges place and time. Staff screen
   `/my-attendance`; office `/attendance` (Day, Month, Settings). Role `staff` = attendance-only login (Employees → Login); `dispatcher`
-  staff check in too but can't change their own days; only `owner` edits the circle and rules. Only shown: never changes salary.
+  staff check in too but can't change their own days; only `owner` edits the circle and rules.
+  Face check (`src/lib/face.js`, `useFaceCheck.js`, face-api + models in `public/face`): office saves a face in the Faces tab → that person's
+  check-in needs it. The phone makes 128 numbers; the server compares (`MATCH`) and logs misses in `attendance_tries`. Only shown: never changes salary.
 - **Diesel saving** (`src/lib/diesel.js` = the rules, check `node src/lib/diesel.check.mjs`; `src/server/routes/diesel.js`; office `/diesel`):
   each line LR from 1 Dec 2026 gets litres (own `diesel_trips.litres` → trip sheet → `trip_norms`); all are round trips, return loads add
   nothing. Every Diesel receipt (`driver_fuel_log.lr_id`, set by the server) is taken off; driver sees it on Home (`DieselCard.jsx`).

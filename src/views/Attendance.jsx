@@ -8,6 +8,8 @@ import { clock, hoursText, MARKS, MAX_ACCURACY, minutesIn, monthOf, STATUS } fro
 import { fmtDate, todayIST } from "../lib/papers";
 import { monthLabel } from "../lib/payroll";
 import AttendanceMonth, { StatusBadge, Stepper, Totals } from "../components/AttendanceMonth";
+import { askConfirm } from "../components/confirm";
+import LiveCamera from "../components/LiveCamera";
 import LogPhoto from "../components/LogPhoto";
 import OfficeHeader from "../components/OfficeHeader";
 import { Modal } from "./Fleet";
@@ -53,7 +55,7 @@ export default function Attendance() {
           <p className="text-[14px] text-ink-mute">Office staff check in from their phone, only at the office. Salary is not changed.</p>
         </header>
         <nav className="flex gap-6 border-b border-hairline">
-          {[["day", "Day"], ["month", "Month"], ["rules", "Settings"]].map(([k, label]) => (
+          {[["day", "Day"], ["month", "Month"], ["faces", "Faces"], ["rules", "Settings"]].map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`h-11 -mb-px border-b-2 text-[14.5px] font-semibold ${tab === k ? "border-primary text-ink-secondary" : "border-transparent text-ink-mute"}`}>{label}</button>
           ))}
         </nav>
@@ -68,6 +70,8 @@ export default function Attendance() {
 
         {tab === "rules" ? (
           data ? <Settings rules={data.rules} owner={owner} onSaved={() => setTick((n) => n + 1)} /> : <Loading error={error} />
+        ) : tab === "faces" ? (
+          data ? <Faces people={data.people.filter((p) => p.active)} onChanged={() => setTick((n) => n + 1)} /> : <Loading error={error} />
         ) : (
           <div className="max-w-3xl space-y-4">
             {tab === "day" ? (
@@ -85,7 +89,7 @@ export default function Attendance() {
               <p className="rounded-lg border border-dashed border-hairline bg-white py-6 px-4 text-center text-[13px] text-ink-mute">No office staff yet. Add them in Employees.</p>
             ) : tab === "day" ? (
               <>
-                <DayList people={people} day={day} onFix={(person) => setFix({ person, day })} />
+                <DayList people={people} day={day} tries={data.tries.filter((t) => t.day === day)} onFix={(person) => setFix({ person, day })} />
                 {toFix.length > 0 && (
                   <section className="space-y-2">
                     <h2 className="text-[16px] font-bold text-ink-secondary">Forgot to check out ({toFix.length})</h2>
@@ -162,6 +166,7 @@ function Times({ row }) {
             {min != null && ` · ${hoursText(min)}`}
             {row.late && <span className="font-bold text-amber-800"> · Late</span>}
             <span className="text-ink-mute"> · {row.in_metres} m from {row.in_place}</span>
+            {row.in_face != null && <span className="font-semibold text-emerald-700"> · Face matched</span>}
           </p>
           <div className="flex flex-wrap gap-2">
             <LogPhoto kind="in" id={row.id} label="In selfie" load={api.attendance.photo} />
@@ -174,7 +179,7 @@ function Times({ row }) {
   );
 }
 
-function DayList({ people, day, onFix }) {
+function DayList({ people, day, tries, onFix }) {
   const list = people.map((p) => ({ p, ...p.days.find((d) => d.day === day) }));
   const count = (...s) => list.filter((x) => s.includes(x.status)).length;
   const tiles = [
@@ -202,7 +207,14 @@ function DayList({ people, day, onFix }) {
               <StatusBadge status={status} />
             </div>
             <div className="flex flex-wrap items-end justify-between gap-2 sm:pl-14">
-              <div className="flex-1 min-w-[200px]"><Times row={row} /></div>
+              <div className="flex-1 min-w-[200px] space-y-2">
+                <Times row={row} />
+                {tries.filter((t) => t.payee_id === p.id).map((t) => (
+                  <div key={t.id} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-red-800">
+                    Face did not match, {clock(t.at)} <LogPhoto kind="try" id={t.id} label="Photo" load={api.attendance.photo} />
+                  </div>
+                ))}
+              </div>
               <button onClick={() => onFix(p)} className={small}>Change</button>
             </div>
           </li>
@@ -249,6 +261,71 @@ function FixDay({ person, day, info, onClose, onSaved }) {
         {row?.mark && <button type="button" disabled={busy} onClick={() => save(null)} className={`${small} w-full !h-11`}>Remove this change</button>}
       </form>
     </Modal>
+  );
+}
+
+// ---------- Faces ----------
+
+// Each person's face is saved once; from then on only that face can check them in.
+function Faces({ people, onChanged }) {
+  const [ask, setAsk] = useState(null); // person: asking for agreement
+  const [agreed, setAgreed] = useState(false);
+  const [camera, setCamera] = useState(null); // person in front of the camera
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null); // { ok, text }
+
+  async function run(fn, text) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await fn();
+      setMsg({ ok: true, text });
+      onChanged();
+    } catch (e) {
+      setMsg({ text: e.message });
+    }
+    setBusy(false);
+  }
+  function shot({ photo, face }) {
+    const p = camera;
+    setCamera(null);
+    run(() => api.attendance.saveFace({ payee_id: p.id, face, photo, agreed: true }), `${p.name}'s face is saved`);
+  }
+
+  return (
+    <div className="max-w-3xl space-y-4">
+      <p className="text-[14px] text-[#46525c]">Save each person's face once, in good light. After that, only that face can check them in or out. People without a saved face use a normal selfie.</p>
+      {msg && <p role="status" className={`rounded-xl border p-3 text-[14px] font-semibold ${msg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-red-50 border-red-200 text-red-800"}`}>{msg.text}</p>}
+      {!people.length && <p className="text-[13px] text-ink-mute">No office staff yet. Add them in Employees.</p>}
+      <ul className="bg-white rounded-xl border border-hairline px-4 divide-y divide-hairline">
+        {people.map((p) => (
+          <li key={p.id} className="py-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <Person p={p} />
+              {p.face_on ? <span className="text-right text-[12.5px] font-bold text-emerald-700">Face saved<span className="block font-normal text-ink-mute">{fmtDate(p.face_on)}</span></span> : <span className="text-[12.5px] font-semibold text-[#b45309] whitespace-nowrap">Not saved</span>}
+            </div>
+            <div className="flex flex-wrap gap-2 sm:pl-14">
+              <button disabled={busy} onClick={() => (setAgreed(false), setMsg(null), setAsk(p))} className={p.face_on ? small : primary}>{p.face_on ? "Save again" : "Save face"}</button>
+              {p.face_on && <LogPhoto key={p.face_on} kind="face" id={p.id} label="Photo" load={api.attendance.photo} />}
+              {p.face_on && <button disabled={busy} onClick={async () => (await askConfirm(`Remove ${p.name}'s saved face? They will check in with a normal selfie.`, { okLabel: "Remove" })) && run(() => api.attendance.removeFace(p.id), "Face removed")} className={small}>Remove</button>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {ask && (
+        <Modal title={`Save ${ask.name}'s face`} onClose={() => setAsk(null)}>
+          <div className="space-y-4">
+            <p className="text-[14px] text-[#46525c]">{ask.name} stands in front of the camera, looks straight, turns the head when asked, and looks straight again. The photo is taken by itself.</p>
+            <label className="flex items-start gap-3 text-[14px] font-semibold text-ink-secondary">
+              <input type="checkbox" className="mt-1 w-5 h-5" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              {ask.name} agrees that the face is saved and used only for attendance.
+            </label>
+            <button disabled={!agreed} onClick={() => (setCamera(ask), setAsk(null))} className={`${primary} w-full !h-12`}>Open camera</button>
+          </div>
+        </Modal>
+      )}
+      {camera && <LiveCamera selfie face front={false} place={false} title={camera.name} hint="Good light, no mask or sunglasses" label={camera.name} onShot={shot} onClose={() => setCamera(null)} />}
+    </div>
   );
 }
 

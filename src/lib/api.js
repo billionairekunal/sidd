@@ -195,6 +195,8 @@ export const api = {
     list: (month) => request(`/attendance?month=${month}`),
     mark: (payload) => request("/attendance", { method: "POST", body: payload }),
     photo: (which, id) => request(`/attendance/photo?which=${which}&id=${id}`),
+    saveFace: (payload) => request("/attendance/face", { method: "POST", body: payload }),
+    removeFace: (id) => request(`/attendance/face?payee_id=${id}`, { method: "DELETE" }),
     saveRules: (payload) => request("/attendance/rules", { method: "POST", body: payload }),
   },
   diesel: {

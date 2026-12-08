@@ -10,6 +10,7 @@ import { monthLabel } from "../lib/payroll";
 import { askConfirm } from "../components/confirm";
 import AttendanceMonth, { Stepper, Totals } from "../components/AttendanceMonth";
 import LiveCamera from "../components/LiveCamera";
+import { loadFace } from "../components/useFaceCheck";
 import OfficeHeader from "../components/OfficeHeader";
 
 export const shiftMonth = (month, by) => {
@@ -44,6 +45,12 @@ export default function MyAttendance() {
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
   }, []);
+
+  // Face check files load while the person reads the screen.
+  const hasFace = !!data?.person.face_on;
+  useEffect(() => {
+    if (hasFace) loadFace().catch(() => {});
+  }, [hasFace]);
 
   async function checkOut() {
     const { end } = data.rules;
@@ -110,7 +117,7 @@ export default function MyAttendance() {
             {!places.length && <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[14px] text-amber-900">The office location is not set yet. Please tell the Office Admin.</p>}
             {problem && <p role="alert" className="rounded-xl bg-red-50 border border-red-200 p-3 text-[14px] font-semibold text-red-800">Not saved. {problem}</p>}
             {places.length > 0 && !row?.out_at && (
-              <p className="text-[13px] text-ink-mute flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0" /> Be at the office, keep location on, and take a selfie.</p>
+              <p className="text-[13px] text-ink-mute flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0" /> Be at the office, keep location on, and {hasFace ? "show your face." : "take a selfie."}</p>
             )}
 
             <section className="bg-white rounded-2xl border border-hairline p-4 space-y-4">
@@ -129,7 +136,8 @@ export default function MyAttendance() {
       {camera && (
         <LiveCamera
           selfie
-          title={camera === "in" ? "Check in: take a selfie" : "Check out: take a selfie"}
+          face={hasFace}
+          title={`${camera === "in" ? "Check in" : "Check out"}: ${hasFace ? "show your face" : "take a selfie"}`}
           hint="Show your face clearly"
           label={user?.name}
           judge={(spot) => judge(spot, places)}

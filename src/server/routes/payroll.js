@@ -280,6 +280,7 @@ export const updatePerson = route(office, async (req, res) => {
   await withTransaction(async () => {
     await db.prepare(`UPDATE payees SET ${PERSON_COLS.map((k) => `${k} = ?`)} WHERE id = ?`).run(...PERSON_COLS.map((k) => v[k]), req.params.id);
     await writeRates(Number(req.params.id), v.rates);
+    if (!v.active) await db.prepare("DELETE FROM attendance_faces WHERE payee_id = ?").run(req.params.id); // left: wipe the saved face
   });
   res.json((await peopleWithRates("p.id = ?", req.params.id))[0]);
 });
@@ -289,6 +290,7 @@ export const removePerson = route(office, async (req, res) => {
   const paid = await db.prepare("SELECT 1 FROM payroll WHERE payee_id = ? AND paid_on IS NOT NULL UNION ALL SELECT 1 FROM driver_claims WHERE payee_id = ? UNION ALL SELECT 1 FROM diesel_trips WHERE payee_id = ? UNION ALL SELECT 1 FROM attendance WHERE payee_id = ? LIMIT 1").get(req.params.id, req.params.id, req.params.id, req.params.id);
   if (paid) {
     await db.prepare("UPDATE payees SET active = false WHERE id = ?").run(req.params.id);
+    await db.prepare("DELETE FROM attendance_faces WHERE payee_id = ?").run(req.params.id);
     return res.json({ ok: true, kept: true });
   }
   await db.prepare("DELETE FROM payees WHERE id = ?").run(req.params.id);
