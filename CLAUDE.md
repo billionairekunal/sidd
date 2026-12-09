@@ -75,6 +75,9 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 - **Scan LR photo** (New LR): browser shrinks the photo → `POST /api/lrs/scan` → Gemini with a JSON
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
   (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.
+- **Webcam / live camera** (`src/components/DocCamera.jsx`, in ScanLR): the app's own camera for invoices: lists all cameras, opens a USB
+  webcam first, remembers the pick (`localStorage.doc_camera`), falls back to the back camera if unplugged. `/camera-test` checks a device:
+  cameras seen, picture size, AI read. Android tablets often don't show USB webcams to Chrome: then a small native tablet app is needed (planned).
 - **Vehicles & Clients** (`/settings`): Papers badge (expired / due in 30 days / valid).
 - **Billing** (`/billing`, Office only) — modelled on Kalyani's real Excel tax invoices (Nov 2026).
   Fortnights 1–15 / 16–month end per client. Rate card `rate_routes` (rate per trip, `axle` MXL=multi /

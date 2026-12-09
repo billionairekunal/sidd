@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Camera, ImageUp, Loader2, ScanText, Plus, X } from "lucide-react";
+import { Camera, ImageUp, Loader2, ScanText, Plus, Video, X } from "lucide-react";
 import { api } from "../lib/api";
+import DocCamera from "./DocCamera";
 
 const MAX_SIDE = 1600; // px — plenty for handwriting, keeps uploads small and fast
 
@@ -41,10 +42,15 @@ export default function ScanLR({ onResult }) {
   const [previews, setPreviews] = useState([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [live, setLive] = useState(false); // the app's own camera: phone, laptop or USB webcam
 
   async function handleFile(e) {
     const files = [...(e.target.files || [])];
     e.target.value = ""; // allow picking the same file again
+    readPhotos(files);
+  }
+
+  async function readPhotos(files) {
     if (!files.length) return;
     setError("");
     let index = previews.length;
@@ -99,7 +105,7 @@ export default function ScanLR({ onResult }) {
           {error && <p className="text-[13px] font-medium text-[#b91c1c] mt-1.5">{error}</p>}
         </div>
 
-        <div className="grid grid-cols-2 sm:flex gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 shrink-0">
           <button
             type="button"
             onClick={() => pick(cameraRef)}
@@ -117,6 +123,14 @@ export default function ScanLR({ onResult }) {
           >
             <ImageUp className="w-4 h-4" /> {preview ? "Upload more" : "Upload"}
           </button>
+          <button
+            type="button"
+            onClick={() => !busy && setLive(true)}
+            disabled={!!busy}
+            className="h-11 px-4 col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 rounded-md border border-primary/60 bg-white text-primary hover:bg-primary-container text-[14px] font-semibold disabled:opacity-60"
+          >
+            <Video className="w-4 h-4" /> Webcam / live camera
+          </button>
           {preview && !busy && (
             <button
               type="button"
@@ -130,6 +144,15 @@ export default function ScanLR({ onResult }) {
         </div>
       </div>
 
+      {live && (
+        <DocCamera
+          onClose={() => setLive(false)}
+          onShot={(file) => {
+            setLive(false);
+            readPhotos([file]);
+          }}
+        />
+      )}
       {/* capture="environment" opens the back camera on phones; on computers it acts like Upload */}
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
       <input ref={uploadRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFile} />
