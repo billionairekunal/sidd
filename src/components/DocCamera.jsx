@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Camera, SwitchCamera, TriangleAlert, X } from "lucide-react";
+import { Camera, Download, SwitchCamera, TriangleAlert, X } from "lucide-react";
 
 const SAVED = "doc_camera"; // the camera picked last time on this phone / tablet
 const CAM_ERROR = {
@@ -13,6 +13,31 @@ const CAM_ERROR = {
 };
 // A camera that is not the phone's own front / back one: a USB webcam.
 export const isWebcam = (d) => /usb|uvc|webcam|external|hd camera|\b(2k|4k|1080p)\b/i.test(d.label) || (!!d.label && !/front|back|rear|facing|integrated|built-in|facetime/i.test(d.label));
+
+// Inside our Android tablet app (tablet-app/): window.SiddUsb opens a USB webcam that Chrome can't see.
+export const tabletUsb = () => typeof window !== "undefined" && !!window.SiddUsb?.hasCamera?.();
+export function shootTabletUsb(onShot) {
+  window.onSiddUsbPhoto = async (ok) => {
+    const b64 = ok && window.SiddUsb.photo();
+    if (!b64) return;
+    const blob = await (await fetch("data:image/jpeg;base64," + b64)).blob();
+    onShot(new File([blob], "webcam.jpg", { type: "image/jpeg" }));
+  };
+  window.SiddUsb.open();
+}
+
+// LR Creator on an Android browser (not already in the app): install the tablet app (public/tablet.apk).
+export function TabletAppBanner() {
+  const [show, setShow] = useState(false);
+  useEffect(() => setShow(/Android/i.test(navigator.userAgent) && !window.SiddUsb), []);
+  if (!show) return null;
+  return (
+    <a href="/tablet.apk" download className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary-container px-4 py-3 text-primary">
+      <Download className="w-5 h-5 shrink-0" />
+      <span className="flex-1 text-[14px] leading-snug"><b>Install tablet app</b> — for the USB webcam on the LR tablet. After download: open it → allow "Install unknown apps" → Install.</span>
+    </a>
+  );
+}
 
 /**
  * Full-screen camera for papers (tax invoice, LR): phone back camera, laptop camera or a USB webcam.

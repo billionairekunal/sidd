@@ -77,7 +77,13 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.
 - **Webcam / live camera** (`src/components/DocCamera.jsx`, in ScanLR): the app's own camera for invoices: lists all cameras, opens a USB
   webcam first, remembers the pick (`localStorage.doc_camera`), falls back to the back camera if unplugged. `/camera-test` checks a device:
-  cameras seen, picture size, AI read. Android tablets often don't show USB webcams to Chrome: then a small native tablet app is needed (planned).
+  cameras seen, picture size, AI read. Android tablets often don't show USB webcams to Chrome, so there is a tablet app:
+- **Tablet app** (`tablet-app/`, Java, APK served as `public/tablet.apk`): full-screen WebView of the live site (UA ends `SiddTablet/1`).
+  `window.SiddUsb`: `hasCamera()`, `open()` → `UsbCameraActivity` (UVCAndroid library, biggest MJPEG size) → `onSiddUsbPhoto(ok)` → `photo()`
+  base64; `print()` (window.print is replaced, Android print screen, A4). Only our host opens inside. LR Creator on Android sees an
+  "Install tablet app" banner on New LR. Website changes need no new APK. Rebuild: in `tablet-app/`, JAVA_HOME = Android Studio `jbr`,
+  Gradle 8.14 `assembleRelease`, copy `app/build/outputs/apk/release/app-release.apk` to `public/tablet.apk`, raise `versionCode`.
+  The signing key is OUTSIDE git (`E:/siddeshwar t/tablet-app-key/`, copy `keystore.properties` into `tablet-app/`): lose it = updates won't install.
 - **Vehicles & Clients** (`/settings`): Papers badge (expired / due in 30 days / valid).
 - **Billing** (`/billing`, Office only) — modelled on Kalyani's real Excel tax invoices (Nov 2026).
   Fortnights 1–15 / 16–month end per client. Rate card `rate_routes` (rate per trip, `axle` MXL=multi /

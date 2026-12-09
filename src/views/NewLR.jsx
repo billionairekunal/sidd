@@ -8,6 +8,7 @@ import OfficeHeader from "../components/OfficeHeader";
 import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
+import { TabletAppBanner } from "../components/DocCamera";
 import { LR_CATEGORIES, lrType } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
@@ -406,6 +407,8 @@ export default function NewLR() {
           Digital replacement for the Siddheshwer Transport carbon-copy LR.
         </p>
       </header>
+
+      {user?.role === "creator" && <TabletAppBanner />}
 
       {!form.category ? (
         <CategoryChooser onPick={setCategory} />

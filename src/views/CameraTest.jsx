@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2, ScanText, TriangleAlert, Video } from "lucide-react";
 import { api } from "../lib/api";
-import DocCamera from "../components/DocCamera";
+import DocCamera, { shootTabletUsb, tabletUsb } from "../components/DocCamera";
 import { toJpegBase64 } from "../components/ScanLR";
 
 // /camera-test: does this phone / tablet see the USB webcam, is the photo sharp, can the AI read it?
@@ -48,7 +48,14 @@ export default function CameraTest() {
         <p className="text-[13.5px] text-ink-mute mt-0.5">Plug the USB webcam in, tap the button, click a tax invoice. Nothing is saved.</p>
       </header>
 
-      <button onClick={() => setOpen(true)} className="h-12 px-5 inline-flex items-center gap-2 rounded-lg bg-primary hover:bg-primary-press text-white text-[15px] font-bold shadow-sm">
+      <button onClick={() => {
+        if (!tabletUsb()) return setOpen(true);
+        shootTabletUsb(async (file) => {
+          await take(file);
+          const img = await createImageBitmap(file);
+          setCam({ webcam: true, cameras: ["USB webcam (through the tablet app)"], using: "USB webcam (tablet app)", width: img.width, height: img.height });
+        });
+      }} className="h-12 px-5 inline-flex items-center gap-2 rounded-lg bg-primary hover:bg-primary-press text-white text-[15px] font-bold shadow-sm">
         <Video className="w-5 h-5" /> 1. Open camera
       </button>
 
@@ -57,7 +64,7 @@ export default function CameraTest() {
           <h2 className="text-[16px] font-bold text-ink-secondary">Cameras this device sees ({cam.cameras.length})</h2>
           <ul className="list-disc pl-5 text-ink-secondary">{cam.cameras.map((c, i) => <li key={i}>{c}</li>)}</ul>
           <p className="text-ink-secondary">Using: <b>{cam.using}</b> · picture {cam.width} × {cam.height}</p>
-          <Verdict ok={webcam}>{webcam ? "A USB webcam is connected and works here." : "No USB webcam seen. Plug it in and tap Open camera again. Still missing on a tablet? Then the tablet needs our own tablet app."}</Verdict>
+          <Verdict ok={webcam}>{webcam ? "A USB webcam is connected and works here." : "No USB webcam seen. Plug it in and tap Open camera again. Still missing on a tablet? Install the tablet app (button on the New LR screen) and open this page inside it."}</Verdict>
           <Verdict ok={sharpEnough}>{sharpEnough ? "The picture is big enough to read invoices." : "The picture is small. Tap the camera name of the webcam on the camera screen, or check its cable."}</Verdict>
         </section>
       )}

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Camera, ImageUp, Loader2, ScanText, Plus, Video, X } from "lucide-react";
 import { api } from "../lib/api";
-import DocCamera from "./DocCamera";
+import DocCamera, { shootTabletUsb, tabletUsb } from "./DocCamera";
 
 const MAX_SIDE = 1600; // px — plenty for handwriting, keeps uploads small and fast
 
@@ -125,7 +125,7 @@ export default function ScanLR({ onResult }) {
           </button>
           <button
             type="button"
-            onClick={() => !busy && setLive(true)}
+            onClick={() => !busy && (tabletUsb() ? shootTabletUsb((file) => readPhotos([file])) : setLive(true))}
             disabled={!!busy}
             className="h-11 px-4 col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 rounded-md border border-primary/60 bg-white text-primary hover:bg-primary-container text-[14px] font-semibold disabled:opacity-60"
           >
