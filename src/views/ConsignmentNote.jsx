@@ -12,7 +12,7 @@ const num = (v) => Number.parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 
 const COPY_TICKS = [
   ["Consignor Copy", "CONSIGNOR COPY"],
-  ["Truck Copy", "TRANSPORTER COPY"],
+  ["Truck Copy", "TRUCK COPY"],
   ["Consignee Copy", "CONSIGNEE COPY"],
 ];
 
