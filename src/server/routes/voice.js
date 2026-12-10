@@ -39,24 +39,26 @@ Return:
 - category: the best one from the list.
 - vehicle_no: the truck the speech is about, from the list only. Trucks are often named by their last 3-4 digits. "" if none is named.`;
 
-// POST /api/expenses/voice { audio (base64), mimeType, paidTo, amount } → { text, reason, category, vehicle_id }
+// POST /api/expenses/voice — three small calls so the screen can show each part as soon as it is ready:
+//   { warm: 1 }                         when the mic opens: wakes this server + the OpenAI connection while staff speak
+//   { audio (base64), mimeType, paidTo } → { text }                          (~1-1.5 s)
+//   { text, paidTo, amount }            → { reason, category, vehicle_id }  (~1-1.5 s)
+const trucks = () => db.prepare("SELECT id, vehicle_no, driver_name FROM vehicles WHERE status <> 'Sold' ORDER BY vehicle_no").all();
+
 export const voiceExpense = route({ roles: ["owner", "dispatcher"] }, async (req, res) => {
-  const { audio, mimeType = "", paidTo = "", amount = "" } = req.body || {};
-  if (typeof audio !== "string" || audio.length < 100) return res.status(400).json({ error: "Nothing was recorded. Try again." });
-  if (audio.length > MAX_AUDIO_CHARS) return res.status(413).json({ error: "Too long. Speak for less than a minute." });
+  const { warm, audio, text, mimeType = "", paidTo = "", amount = "" } = req.body || {};
   const key = await openaiKey();
   if (!key) return res.status(503).json({ error: "Voice isn't set up yet. Owner: add the OpenAI key in Settings → AI voice key." });
-
-  const [vehicles, reasons] = await Promise.all([
-    db.prepare("SELECT id, vehicle_no, driver_name FROM vehicles WHERE status <> 'Sold' ORDER BY vehicle_no").all(),
-    db.prepare(
-      `SELECT mode() WITHIN GROUP (ORDER BY btrim(reason)) AS reason, mode() WITHIN GROUP (ORDER BY category) AS category, COUNT(*) AS n
-       FROM expenses WHERE btrim(coalesce(reason, '')) <> '' GROUP BY lower(btrim(reason)) ORDER BY n DESC LIMIT 40`
-    ).all(),
-  ]);
-
+  if (warm) {
+    await fetch(`${OAI}/models/${TEXT_MODEL}`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => {}); // free; keeps the line open
+    return res.json({ ok: true });
+  }
   try {
-    // 1. Speech → text. Keywords help it spell truck numbers and trade words right.
+    if (typeof text === "string") return res.json(await analyse(key, text.slice(0, 2000), paidTo, amount));
+    if (typeof audio !== "string" || audio.length < 100) return res.status(400).json({ error: "Nothing was recorded. Try again." });
+    if (audio.length > MAX_AUDIO_CHARS) return res.status(413).json({ error: "Too long. Speak for less than a minute." });
+    // Speech → text. Keywords help it spell truck numbers and trade words right.
+    const vehicles = await trucks();
     const ext = /mp4|m4a|aac/.test(mimeType) ? "m4a" : /ogg/.test(mimeType) ? "ogg" : /wav/.test(mimeType) ? "wav" : "webm";
     const form = new FormData();
     form.append("model", STT_MODEL);
@@ -64,53 +66,62 @@ export const voiceExpense = route({ roles: ["owner", "dispatcher"] }, async (req
     for (const l of ["mr", "hi", "en"]) form.append("languages[]", l);
     const words = ["FASTag", "diesel", "AdBlue", "mathadi", "puncture", "RTO", "advance", paidTo, ...vehicles.map((v) => v.vehicle_no.replace(/\D/g, "").slice(-4))];
     for (const w of [...new Set(words.map((w) => String(w).replace(/[<>\r\n]/g, "").trim()).filter(Boolean))].slice(0, 60)) form.append("keywords[]", w);
-    const { text = "" } = await oai("/audio/transcriptions", key, { method: "POST", body: form });
-    if (!text.trim()) return res.json({ text: "", reason: "", category: "", vehicle_id: null });
-
-    // 2. Text → reason, category, truck (answer limited to our lists).
-    const truckList = vehicles.map((v) => v.vehicle_no + (v.driver_name ? ` (driver ${v.driver_name})` : "")).join(", ");
-    const past = reasons.map((r) => `${r.reason} (${r.category})`).join("; ");
-    const out = await oai("/chat/completions", key, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: TEXT_MODEL,
-        reasoning_effort: "none",
-        messages: [
-          { role: "system", content: ANALYSE },
-          { role: "user", content: `Speech: "${text}"\nPaid to: ${paidTo}\nAmount: ₹${amount}\nCategories: ${CATEGORY_KEYS.join(", ")}\nTrucks: ${truckList}\nPast reasons: ${past}` },
-        ],
-        response_format: {
-          type: "json_schema",
-          json_schema: {
-            name: "expense",
-            strict: true,
-            schema: {
-              type: "object",
-              additionalProperties: false,
-              required: ["reason", "category", "vehicle_no"],
-              properties: {
-                reason: { type: "string" },
-                category: { type: "string", enum: CATEGORY_KEYS },
-                vehicle_no: { type: "string", enum: ["", ...vehicles.map((v) => v.vehicle_no)] },
-              },
-            },
-          },
-        },
-      }),
-    });
-    const a = JSON.parse(out.choices?.[0]?.message?.content || "{}");
-    const truck = vehicles.find((v) => v.vehicle_no === a.vehicle_no);
-    res.json({
-      text: text.trim(),
-      reason: String(a.reason || "").trim().slice(0, 120),
-      category: CATEGORY_KEYS.includes(a.category) ? a.category : "Other",
-      vehicle_id: truck?.id || null,
-    });
+    const out = await oai("/audio/transcriptions", key, { method: "POST", body: form });
+    res.json({ text: String(out.text || "").trim() });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.status ? e.message : "Voice failed. Try again, or type the reason." });
   }
 });
+
+// Text → reason, category, truck (the answer can only be one of our lists).
+async function analyse(key, text, paidTo, amount) {
+  const [vehicles, reasons] = await Promise.all([
+    trucks(),
+    db.prepare(
+      `SELECT mode() WITHIN GROUP (ORDER BY btrim(reason)) AS reason, mode() WITHIN GROUP (ORDER BY category) AS category, COUNT(*) AS n
+       FROM expenses WHERE btrim(coalesce(reason, '')) <> '' GROUP BY lower(btrim(reason)) ORDER BY n DESC LIMIT 40`
+    ).all(),
+  ]);
+  const truckList = vehicles.map((v) => v.vehicle_no + (v.driver_name ? ` (driver ${v.driver_name})` : "")).join(", ");
+  const past = reasons.map((r) => `${r.reason} (${r.category})`).join("; ");
+  const out = await oai("/chat/completions", key, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: TEXT_MODEL,
+      reasoning_effort: "none",
+      max_completion_tokens: 80,
+      messages: [
+        { role: "system", content: `${ANALYSE}\nCategories: ${CATEGORY_KEYS.join(", ")}\nTrucks: ${truckList}\nPast reasons: ${past}` },
+        { role: "user", content: `Speech: "${text}"\nPaid to: ${paidTo}\nAmount: ₹${amount}` },
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "expense",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["reason", "category", "vehicle_no"],
+            properties: {
+              reason: { type: "string" },
+              category: { type: "string", enum: CATEGORY_KEYS },
+              vehicle_no: { type: "string", enum: ["", ...vehicles.map((v) => v.vehicle_no)] },
+            },
+          },
+        },
+      },
+    }),
+  });
+  const a = JSON.parse(out.choices?.[0]?.message?.content || "{}");
+  const truck = vehicles.find((v) => v.vehicle_no === a.vehicle_no);
+  return {
+    reason: String(a.reason || "").trim().slice(0, 120),
+    category: CATEGORY_KEYS.includes(a.category) ? a.category : "Other",
+    vehicle_id: truck?.id || null,
+  };
+}
 
 // Settings → AI voice key (owner only). The key itself never goes back to the browser.
 const owner = { roles: ["owner"] };

@@ -32,6 +32,7 @@ export default function VoiceReason({ paidTo, amount, vehicles, onUse }) {
   async function start() {
     setError("");
     setOut(null);
+    api.expenses.voice({ warm: 1 }).catch(() => {}); // wakes the server while they speak
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -53,10 +54,12 @@ export default function VoiceReason({ paidTo, amount, vehicles, onUse }) {
           fr.onload = () => ok(String(fr.result).split(",")[1]);
           fr.readAsDataURL(blob);
         });
-        const d = await api.expenses.voice({ audio, mimeType: blob.type, paidTo, amount });
-        if (!d.text) { setState("idle"); return setError("Couldn't make out the words. Try again in a quieter spot."); }
-        setOut(d);
+        const { text } = await api.expenses.voice({ audio, mimeType: blob.type, paidTo });
+        if (!text) { setState("idle"); return setError("Couldn't make out the words. Try again in a quieter spot."); }
+        setOut({ text }); // words show at once; reason / category / truck follow
         setState("done");
+        const a = await api.expenses.voice({ text, paidTo, amount });
+        setOut((o) => (o?.text === text ? { text, ...a } : o));
       } catch (e) {
         setState("idle");
         setError(e.message);
@@ -96,9 +99,15 @@ export default function VoiceReason({ paidTo, amount, vehicles, onUse }) {
           <p className="text-[12px] text-ink-mute">You said</p>
           <p className="text-[15px] font-semibold text-ink-secondary">“{out.text}”</p>
           <div className="rounded-xl bg-primary-container px-3 py-2 text-[13.5px] text-ink-secondary space-y-0.5">
-            <p><span className="text-ink-mute">Reason:</span> <b>{out.reason || "—"}</b></p>
-            <p><span className="text-ink-mute">Category:</span> <b>{out.category}</b></p>
-            <p><span className="text-ink-mute">Truck:</span> <b>{truck || "none said"}</b></p>
+            {out.category ? (
+              <>
+                <p><span className="text-ink-mute">Reason:</span> <b>{out.reason || "—"}</b></p>
+                <p><span className="text-ink-mute">Category:</span> <b>{out.category}</b></p>
+                <p><span className="text-ink-mute">Truck:</span> <b>{truck || "none said"}</b></p>
+              </>
+            ) : (
+              <p className="flex items-center gap-2 py-1.5 font-semibold text-primary"><Loader2 className="w-4 h-4 animate-spin" /> Finding category and truck…</p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button onClick={start} className="h-11 rounded-xl border-2 border-hairline text-ink-secondary text-[14px] font-semibold flex items-center justify-center gap-1.5">
@@ -106,7 +115,8 @@ export default function VoiceReason({ paidTo, amount, vehicles, onUse }) {
             </button>
             <button
               onClick={() => { onUse(out); setState("idle"); setOut(null); }}
-              className="h-11 rounded-xl bg-primary text-white text-[14px] font-bold flex items-center justify-center gap-1.5"
+              disabled={!out.category}
+              className="h-11 rounded-xl bg-primary text-white text-[14px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               <Check className="w-4 h-4" /> Use this
             </button>
