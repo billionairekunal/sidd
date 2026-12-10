@@ -73,6 +73,11 @@ async function send(path, { method = "GET", body, auth = true } = {}) {
 }
 
 export const api = {
+  aiKey: {
+    get: () => request("/settings/openai"),
+    save: (key) => request("/settings/openai", { method: "PUT", body: { key } }),
+    remove: () => request("/settings/openai", { method: "DELETE" }),
+  },
   login: (employeeId, password) =>
     request("/auth/login", { method: "POST", body: { employeeId, password }, auth: false }),
 
@@ -94,6 +99,7 @@ export const api = {
     photo: (id) => request(`/expenses/${id}/photo`),
     scan: (image, mimeType) => request("/expenses/scan", { method: "POST", body: { image, mimeType } }),
     suggest: () => request("/expenses/suggest"),
+    voice: (payload) => request("/expenses/voice", { method: "POST", body: payload }),
   },
 
   clients: {

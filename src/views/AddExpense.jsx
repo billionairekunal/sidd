@@ -14,6 +14,7 @@ import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expen
 import { compressPhoto } from "../lib/image";
 import { todayIST } from "../lib/papers";
 import BillPhotos, { readBills } from "../components/BillPhotos";
+import VoiceReason from "../components/VoiceReason";
 
 // Add Expense from a payment screenshot (shared from PhonePe / GPay, or picked): 1 Proof → 2 Paid to → 3 What for → Saved.
 
@@ -390,6 +391,16 @@ export default function AddExpense() {
           onAmount={(v) => set({ amount: v })}
           onNext={() => setStep(2)}
         >
+          <VoiceReason
+            paidTo={f.paid_to}
+            amount={f.amount}
+            vehicles={vehicles}
+            onUse={(v) => {
+              // What was said wins over the guesses; tapping a tile / truck later still changes it.
+              setPicked((p) => ({ category: true, vehicle_id: p.vehicle_id || !!v.vehicle_id }));
+              setF((x) => ({ ...x, reason: v.reason || x.reason, category: v.category || x.category, vehicle_id: v.vehicle_id ? String(v.vehicle_id) : x.vehicle_id }));
+            }}
+          />
           <ReasonBox
             f={f}
             reasons={reasons}

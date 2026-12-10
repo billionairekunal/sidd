@@ -138,6 +138,11 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   `txn_time`, `pay_app`; the same `txn_id` twice is refused (409). iPhone has no share target, so step 1
   has "Paste copied screenshot" (`navigator.clipboard.read`; Ctrl+V works too) → same scan. Guard sends
   logged-out users to `/login?next=…` and back.
+- **Voice reason** (Add Expense step 2, `src/components/VoiceReason.jsx`; `src/server/routes/voice.js`): mic → MediaRecorder (≤60 s) →
+  `POST /api/expenses/voice` → OpenAI `gpt-transcribe` (languages mr/hi/en, truck digits as keywords) → `gpt-6-luna` (reasoning none, JSON schema
+  limited to our categories + truck numbers) → card "You said …" → "Use this" fills reason / category / truck. ~₹0.1 per note. Key: Settings
+  (owner only) → `app_meta.openai_key`, else env `OPENAI_API_KEY`; checked free via `/v1/models`; never sent back to the browser.
+  `gpt-4o-*-transcribe` and `whisper-1` shut down 26 Feb 2027, so do not switch to them.
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a

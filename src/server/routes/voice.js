@@ -1,0 +1,137 @@
+import { db } from "../db.js";
+import { route } from "../auth.js";
+import { CATEGORY_KEYS } from "../../lib/expenses.js";
+
+// Voice note on Add Expense: office staff say why they paid (Marathi, Hindi or English) →
+// OpenAI writes it down → a small model picks reason / category / truck. Nothing is saved here.
+// Cost per note (Dec 2026 prices): ~15 s of speech ≈ $0.0011 + ~600 tokens ≈ $0.0001 → about ₹0.1.
+const OAI = "https://api.openai.com/v1";
+const STT_MODEL = process.env.OPENAI_STT_MODEL || "gpt-transcribe"; // $0.0045/min, many languages
+const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL || "gpt-6-luna"; // $0.10 in / $0.50 out per 1M tokens
+const MAX_AUDIO_CHARS = 3_000_000; // base64 ≈ 2.2 MB; the phone stops recording at 60 s (~0.3 MB)
+const KEY_ROW = "openai_key"; // app_meta row; set by the owner in Settings (OPENAI_API_KEY env is the fallback)
+
+export async function openaiKey() {
+  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(KEY_ROW);
+  return row?.value || process.env.OPENAI_API_KEY || "";
+}
+
+// OpenAI's error → a sentence the office understands.
+function oaiError(status) {
+  if (status === 401) return "The OpenAI key is wrong or was removed. Owner: change it in Settings → AI voice key.";
+  if (status === 429) return "OpenAI credits are finished (or too many tries). Owner: check billing at platform.openai.com.";
+  return "Voice service didn't answer. Try again, or type the reason.";
+}
+
+async function oai(path, key, init) {
+  const r = await fetch(`${OAI}${path}`, { ...init, headers: { Authorization: `Bearer ${key}`, ...init.headers } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.error("openai", path, r.status, data?.error?.message);
+    throw Object.assign(new Error(oaiError(r.status)), { status: r.status === 401 || r.status === 429 ? 503 : 502 });
+  }
+  return data;
+}
+
+const ANALYSE = `Office staff of an Indian truck company (Khed, Pune) said why they made a payment, in Marathi, Hindi or English.
+Return:
+- reason: a short English reason, 2-6 words, in the style of the past reasons (e.g. "tyre puncture", "1238 diesel", "fastag recharge").
+- category: the best one from the list.
+- vehicle_no: the truck the speech is about, from the list only. Trucks are often named by their last 3-4 digits. "" if none is named.`;
+
+// POST /api/expenses/voice { audio (base64), mimeType, paidTo, amount } → { text, reason, category, vehicle_id }
+export const voiceExpense = route({ roles: ["owner", "dispatcher"] }, async (req, res) => {
+  const { audio, mimeType = "", paidTo = "", amount = "" } = req.body || {};
+  if (typeof audio !== "string" || audio.length < 100) return res.status(400).json({ error: "Nothing was recorded. Try again." });
+  if (audio.length > MAX_AUDIO_CHARS) return res.status(413).json({ error: "Too long. Speak for less than a minute." });
+  const key = await openaiKey();
+  if (!key) return res.status(503).json({ error: "Voice isn't set up yet. Owner: add the OpenAI key in Settings → AI voice key." });
+
+  const [vehicles, reasons] = await Promise.all([
+    db.prepare("SELECT id, vehicle_no, driver_name FROM vehicles WHERE status <> 'Sold' ORDER BY vehicle_no").all(),
+    db.prepare(
+      `SELECT mode() WITHIN GROUP (ORDER BY btrim(reason)) AS reason, mode() WITHIN GROUP (ORDER BY category) AS category, COUNT(*) AS n
+       FROM expenses WHERE btrim(coalesce(reason, '')) <> '' GROUP BY lower(btrim(reason)) ORDER BY n DESC LIMIT 40`
+    ).all(),
+  ]);
+
+  try {
+    // 1. Speech → text. Keywords help it spell truck numbers and trade words right.
+    const ext = /mp4|m4a|aac/.test(mimeType) ? "m4a" : /ogg/.test(mimeType) ? "ogg" : /wav/.test(mimeType) ? "wav" : "webm";
+    const form = new FormData();
+    form.append("model", STT_MODEL);
+    form.append("file", new Blob([Buffer.from(audio, "base64")], { type: mimeType.split(";")[0] || "audio/webm" }), `voice.${ext}`);
+    for (const l of ["mr", "hi", "en"]) form.append("languages[]", l);
+    const words = ["FASTag", "diesel", "AdBlue", "mathadi", "puncture", "RTO", "advance", paidTo, ...vehicles.map((v) => v.vehicle_no.replace(/\D/g, "").slice(-4))];
+    for (const w of [...new Set(words.map((w) => String(w).replace(/[<>\r\n]/g, "").trim()).filter(Boolean))].slice(0, 60)) form.append("keywords[]", w);
+    const { text = "" } = await oai("/audio/transcriptions", key, { method: "POST", body: form });
+    if (!text.trim()) return res.json({ text: "", reason: "", category: "", vehicle_id: null });
+
+    // 2. Text → reason, category, truck (answer limited to our lists).
+    const truckList = vehicles.map((v) => v.vehicle_no + (v.driver_name ? ` (driver ${v.driver_name})` : "")).join(", ");
+    const past = reasons.map((r) => `${r.reason} (${r.category})`).join("; ");
+    const out = await oai("/chat/completions", key, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: TEXT_MODEL,
+        reasoning_effort: "none",
+        messages: [
+          { role: "system", content: ANALYSE },
+          { role: "user", content: `Speech: "${text}"\nPaid to: ${paidTo}\nAmount: ₹${amount}\nCategories: ${CATEGORY_KEYS.join(", ")}\nTrucks: ${truckList}\nPast reasons: ${past}` },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "expense",
+            strict: true,
+            schema: {
+              type: "object",
+              additionalProperties: false,
+              required: ["reason", "category", "vehicle_no"],
+              properties: {
+                reason: { type: "string" },
+                category: { type: "string", enum: CATEGORY_KEYS },
+                vehicle_no: { type: "string", enum: ["", ...vehicles.map((v) => v.vehicle_no)] },
+              },
+            },
+          },
+        },
+      }),
+    });
+    const a = JSON.parse(out.choices?.[0]?.message?.content || "{}");
+    const truck = vehicles.find((v) => v.vehicle_no === a.vehicle_no);
+    res.json({
+      text: text.trim(),
+      reason: String(a.reason || "").trim().slice(0, 120),
+      category: CATEGORY_KEYS.includes(a.category) ? a.category : "Other",
+      vehicle_id: truck?.id || null,
+    });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Voice failed. Try again, or type the reason." });
+  }
+});
+
+// Settings → AI voice key (owner only). The key itself never goes back to the browser.
+const owner = { roles: ["owner"] };
+
+export const getKey = route(owner, async (req, res) => {
+  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(KEY_ROW);
+  const k = row?.value || process.env.OPENAI_API_KEY || "";
+  res.json({ set: !!k, last4: k ? k.slice(-4) : "", from: row?.value ? "settings" : k ? "server" : "" });
+});
+
+export const saveKey = route(owner, async (req, res) => {
+  const k = String(req.body?.key || "").trim();
+  if (!/^sk-[\w-]{20,}$/.test(k)) return res.status(400).json({ error: "That doesn't look like an OpenAI key (it starts with sk-)." });
+  // Free check: listing models costs nothing and fails for a bad key.
+  const r = await fetch(`${OAI}/models`, { headers: { Authorization: `Bearer ${k}` } });
+  if (!r.ok) return res.status(400).json({ error: r.status === 401 ? "OpenAI says this key is wrong." : `OpenAI didn't accept the key (${r.status}).` });
+  await db.prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key").run(KEY_ROW, k);
+  res.json({ set: true, last4: k.slice(-4), from: "settings" });
+});
+
+export const removeKey = route(owner, async (req, res) => {
+  await db.prepare("DELETE FROM app_meta WHERE key = ?").run(KEY_ROW);
+  res.json({ ok: true });
+});

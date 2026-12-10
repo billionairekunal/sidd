@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import { askConfirm } from "../components/confirm";
+import { useAuth } from "../lib/AuthContext";
 
 // Vehicles moved to their own section: /fleet (Fleet & Renewals).
 export default function Settings() {
@@ -20,6 +21,7 @@ export default function Settings() {
         </p>
       </header>
       <ClientsPanel />
+      <AiKeyPanel />
       </div>
     </div>
   );
@@ -99,5 +101,71 @@ function ClientsPanel() {
         </table>
       </div>
     </div>
+  );
+}
+
+// Owner only: the OpenAI key for the voice note on Add Expense. The saved key is never shown again, only its end.
+function AiKeyPanel() {
+  const { user } = useAuth();
+  const [info, setInfo] = useState(null); // { set, last4, from }
+  const [key, setKey] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (user?.role === "owner") api.aiKey.get().then(setInfo).catch((e) => setMsg(e.message));
+  }, [user?.role]);
+  if (user?.role !== "owner") return null;
+
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
+    try {
+      setInfo(await api.aiKey.save(key.trim()));
+      setKey("");
+      setMsg("Saved. Voice notes use this key from now on.");
+    } catch (err) {
+      setMsg(err.message);
+    }
+    setBusy(false);
+  }
+
+  async function remove() {
+    if (!await askConfirm("Remove the AI voice key? The mic on Add Expense stops working until a new key is added.")) return;
+    await api.aiKey.remove();
+    setInfo(await api.aiKey.get());
+    setMsg("Removed.");
+  }
+
+  return (
+    <section className="bg-surface rounded-xl border border-hairline p-lg space-y-sm max-w-2xl">
+      <h2 className="text-xl font-semibold text-ink-secondary">AI voice key (OpenAI)</h2>
+      <p className="text-sm text-on-surface-variant">
+        Used by the mic on Add Expense (Marathi, Hindi, English). About ₹0.1 per voice note. Get or change a key at
+        platform.openai.com → API keys.
+      </p>
+      <p className="text-sm">
+        {info?.set
+          ? <>Key in use: <b>sk-…{info.last4}</b>{info.from === "server" ? " (from the server settings)" : ""}</>
+          : <b className="text-error">No key yet: the mic won't work.</b>}
+      </p>
+      <form onSubmit={save} className="flex flex-wrap gap-sm">
+        <input
+          className="input flex-1 min-w-[240px]"
+          type="password"
+          autoComplete="off"
+          placeholder={info?.set ? "Paste a new key to change it" : "Paste the key (sk-…)"}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <button disabled={busy || !key.trim()} className="px-lg py-sm rounded-full bg-primary text-on-primary font-medium disabled:opacity-50">
+          {busy ? "Checking…" : "Save key"}
+        </button>
+        {info?.from === "settings" && (
+          <button type="button" onClick={remove} className="px-md text-error text-sm">Remove</button>
+        )}
+      </form>
+      {msg && <p className="text-sm text-ink-secondary">{msg}</p>}
+    </section>
   );
 }
