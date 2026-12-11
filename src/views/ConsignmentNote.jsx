@@ -47,6 +47,9 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
   const value = lr.invoice_total ?? lr.invoice_value;
   const what = [...new Set(items.map((i) => i.said_to_contain).filter(Boolean))].join(", ");
   const pan = company.gstin ? company.gstin.slice(2, 12) : "";
+  const rs = (n) => `Rs.${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const tax = num(lr.invoice_tax);
+  const freight = num(lr.amount) || items.reduce((s, i) => s + num(i.freight_amount), 0);
 
   return (
     <article
@@ -86,6 +89,7 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
             <p>AT OWNER'S RISK</p>
             <p className="mt-1">
               <span className="font-bold">Freight :</span> <span className="uppercase">{lr.freight_terms}</span>
+              {freight > 0 && <span className="block">{rs(freight)}</span>}
             </p>
           </div>
         </header>
@@ -115,8 +119,8 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
             <KV k="Vehicle No :">{v.vehicle_no}</KV>
             <KV k="Vehicle Type :">{v.vehicle_type}</KV>
             <div>
-              <KV k="Driver Name :" className="pb-0">{v.driver_name}</KV>
-              <KV k="Mob No. :">{v.driver_phone}</KV>
+              <KV k="Driver Name :" className="pb-0">{lr.driver?.name || v.driver_name}</KV>
+              <KV k="Mob No. :">{lr.driver?.phone || v.driver_phone}</KV>
             </div>
             <KV k="Ref No. :">{lr.ref_no}</KV>
           </div>
@@ -138,9 +142,8 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
             </div>
             <div className={`border-t ${B}`}>
               <KV k="No. of Packages :" className="pb-0">{pkgs || ""}</KV>
-              <KV k="Invoice Value :">
-                {value != null ? `Rs.${Number(value).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ""}
-              </KV>
+              <KV k="Invoice Value :" className={tax ? "pb-0" : ""}>{value != null ? rs(value) : ""}</KV>
+              {tax > 0 && <KV k="incl. GST :">{rs(tax)}</KV>}
             </div>
           </div>
         </div>
@@ -171,6 +174,28 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
             <KV k="GST By" className={`border-t ${B}`}>CONSIGNOR / CONSIGNEE</KV>
           </div>
         </div>
+
+        {/* Goods, line by line (as filled on the LR) */}
+        {items.length > 0 && (
+          <table className={`w-full text-[11px] border-collapse border-b ${B}`}>
+            <thead>
+              <tr className={`border-b ${B} text-left`}>
+                {["Sr", "Said to Contain", "Pkgs", "Weight (Kg)", "Invoice No.", "Invoice Value", "Rate/Kg", "Freight", "Remarks"].map((h) => (
+                  <th key={h} className={`px-1.5 py-1 font-bold border-r ${B} last:border-r-0`}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i, n) => (
+                <tr key={i.id ?? n} className="border-b border-[#9ca3af] last:border-b-0 align-top">
+                  {[n + 1, i.said_to_contain, i.no_of_pkgs, i.weight_kg, i.invoice_no, i.invoice_value ? rs(i.invoice_value) : "", i.rate_per_kg, i.freight_amount ? rs(i.freight_amount) : "", i.remarks].map((c, k) => (
+                    <td key={k} className={`px-1.5 py-1 border-r ${B} last:border-r-0 break-words`}>{c}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
 
         {lr.remarks && (
           <KV k="Remarks :" className={`border-b ${B}`}>{lr.remarks}</KV>

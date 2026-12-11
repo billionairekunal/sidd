@@ -44,7 +44,8 @@ const LR_FULL = `
          (SELECT json_build_object('id', r.id, 'from_location', r.from_location, 'to_location', r.to_location, 'axle', r.axle)
             FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute",
          (SELECT json_build_object('id', t.id, 'name', t.name, 'owner_name', t.owner_name, 'kind', t.kind)
-            FROM transporters t WHERE t.id = l.transporter_id) AS transporter
+            FROM transporters t WHERE t.id = l.transporter_id) AS transporter,
+         (SELECT json_build_object('name', p.name, 'phone', p.phone) FROM payees p WHERE p.id = l.driver_id) AS driver
     FROM lrs l`;
 
 // Transporter LRs carry their trip rates. Only Office sees what the client pays us; a transporter

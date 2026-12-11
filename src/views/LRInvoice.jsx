@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
 import BrandLogo from "../components/BrandLogo";
-import { useDesign, DesignSwitch, CreativeWayBill } from "./CreativePrint";
+import { useDesign, DesignSwitch, CreativeWayBill, lrDetails } from "./CreativePrint";
 import ConsignmentNote from "./ConsignmentNote";
 
 const LR_DESIGNS = [
@@ -68,12 +68,13 @@ function Box({ label, children, className = "", big }) {
   );
 }
 
-function Party({ title, name, address }) {
+function Party({ title, name, address, gstin }) {
   return (
     <div className="px-3 py-2.5">
       <Label>{title}</Label>
       <Value big>{name}</Value>
       <p className="text-[10.5px] text-[#374151] mt-1 whitespace-pre-line leading-relaxed min-h-[28px]">{address}</p>
+      <p className="text-[10.5px] mt-1"><span className="font-semibold text-[#6b7280]">GSTIN:</span> <b className="uppercase">{gstin}</b></p>
     </div>
   );
 }
@@ -163,7 +164,7 @@ function WayBill({ lr, copyLabel, fit, last }) {
     freight: 0,
   });
   const total = num(lr.amount) || totals.freight;
-  const blankRows = Math.max(0, 16 - items.length);
+  const blankRows = Math.max(0, 11 - items.length);
   const td = `py-2 px-2.5 border-r ${RULE} last:border-r-0`;
 
   return (
@@ -210,8 +211,8 @@ function WayBill({ lr, copyLabel, fit, last }) {
 
       {/* Consignor / Consignee */}
       <div className={`border-x border-b ${RULE} grid grid-cols-2 divide-x divide-[#111827]`}>
-        <Party title="Consignor" name={lr.consignor_name} address={lr.consignor_address} />
-        <Party title="Consignee" name={lr.consignee_name} address={lr.consignee_address} />
+        <Party title="Consignor" name={lr.consignor_name} address={lr.consignor_address} gstin={lr.consignor_gstin} />
+        <Party title="Consignee" name={lr.consignee_name} address={lr.consignee_address} gstin={lr.consignee_gstin} />
       </div>
 
       {/* Trip */}
@@ -221,6 +222,9 @@ function WayBill({ lr, copyLabel, fit, last }) {
         <Box label="To">{lr.to_location}</Box>
         <Box label="Invoice No.">{lr.invoice_no}</Box>
         <Box label="Invoice Value">{lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
+      </div>
+      <div className={`border-x border-b ${RULE} grid grid-cols-5 [&>*]:border-[#111827] [&>*:not(:nth-child(5n))]:border-r [&>*:nth-child(n+6)]:border-t`}>
+        {lrDetails(lr).map(([k, val]) => <Box key={k} label={k} className="py-1.5">{val}</Box>)}
       </div>
 
       {/* Goods */}

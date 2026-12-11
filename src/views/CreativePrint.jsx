@@ -503,13 +503,31 @@ function TruckIcon() {
   );
 }
 
+// Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
+export function lrDetails(lr) {
+  const v = lr.vehicle || {};
+  const tax = Number.parseFloat(lr.invoice_tax) || 0;
+  return [
+    ["Vehicle Type", v.vehicle_type],
+    ["Driver", lr.driver?.name || v.driver_name],
+    ["Driver Mob.", lr.driver?.phone || v.driver_phone],
+    ["Invoice Date", lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
+    ["Taxes (GST)", tax ? `₹${tax.toLocaleString("en-IN")}` : ""],
+    ["E-way Bill No.", lr.eway_bill_no],
+    ["Ref No.", lr.ref_no],
+    ["Seal No.", lr.seal_no],
+    ["Packing", lr.packing],
+    ...(lr.transporter?.name ? [["Transporter", lr.transporter.name]] : []),
+  ];
+}
+
 export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
   const items = lr.items || [];
   const n = (v) => Number.parseFloat(v) || 0;
   const paid = lr.freight_terms === "Paid";
   const weight = items.reduce((s, i) => s + n(i.weight_kg), 0);
   const total = n(lr.amount) || items.reduce((s, i) => s + n(i.freight_amount), 0);
-  const blank = Math.max(0, 6 - items.length);
+  const blank = Math.max(0, 4 - items.length);
   const th = "py-2 px-2.5 text-[8.5px] font-bold uppercase tracking-[0.14em] text-white";
   const td = "py-2 px-2.5 align-top";
 
@@ -568,16 +586,26 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
         ))}
       </div>
 
+      <div className="mx-[14mm] mt-[2mm] grid grid-cols-5 gap-x-[3mm] gap-y-[1.5mm]">
+        {lrDetails(lr).filter(([k]) => k !== "E-way Bill No.").map(([k, v]) => (
+          <div key={k} className="px-3 py-1.5" style={{ boxShadow: `inset 0 0 0 1px ${C.line}` }}>
+            <Label>{k}</Label>
+            <p className="text-[10.5px] font-bold mt-0.5 break-all" style={{ color: C.ink }}>{v || "—"}</p>
+          </div>
+        ))}
+      </div>
+
       {/* Parties */}
       <div className="mx-[14mm] mt-[4mm] grid grid-cols-2 gap-[6mm]">
         {[
-          ["Consignor", lr.consignor_name, lr.consignor_address, C.amber],
-          ["Consignee", lr.consignee_name, lr.consignee_address, C.teal],
-        ].map(([k, name, addr, color]) => (
+          ["Consignor", lr.consignor_name, lr.consignor_address, C.amber, lr.consignor_gstin],
+          ["Consignee", lr.consignee_name, lr.consignee_address, C.teal, lr.consignee_gstin],
+        ].map(([k, name, addr, color, gstin]) => (
           <div key={k} className="pl-3 border-l-[3px]" style={{ borderColor: color }}>
             <Label>{k}</Label>
             <p className="text-[13px] font-extrabold mt-0.5 leading-tight" style={{ color: C.ink }}>{name}</p>
             <p className="text-[10px] text-[#374151] mt-1 whitespace-pre-line leading-snug min-h-[8mm]">{addr}</p>
+            <p className="text-[10px] mt-1"><span style={{ color: C.mute }}>GSTIN:</span> <b className="uppercase">{gstin || "—"}</b></p>
           </div>
         ))}
       </div>
