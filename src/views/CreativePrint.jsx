@@ -503,6 +503,10 @@ function TruckIcon() {
   );
 }
 
+// LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER.
+export const lrKind = (lr) =>
+  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : "";
+
 // Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
 export function lrDetails(lr) {
   const v = lr.vehicle || {};
@@ -541,6 +545,11 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
           <span className="inline-block mt-2.5 px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-white" style={{ background: C.teal }}>
             {copyLabel}
           </span>
+          {lrKind(lr) && (
+            <span className="inline-block mt-2.5 ml-2 px-2.5 py-[3px] text-[9.5px] font-extrabold uppercase tracking-[0.18em] border-2" style={{ borderColor: C.ink, color: C.ink }}>
+              {lrKind(lr)}
+            </span>
+          )}
         </div>
         <div className="text-right">
           <Label>LR No.</Label>

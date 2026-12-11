@@ -25,7 +25,14 @@ Rules:
 - Write names and places in English letters (transliterate Hindi/Marathi words).
 - lrDate: the document date as YYYY-MM-DD ("" if not clear). Indian dates are day/month/year.
 - consignor = sender / from party; consignee = receiver / to party.
-- fromLocation / toLocation: the city or place names of the route.
+- fromLocation = the town where the goods are LOADED: the consignor's / seller's factory or dispatch
+  address (on a tax invoice: the company printed at the top, or "Dispatch from"). Write the town itself,
+  NOT the taluka, district or state: "Gat No. 635, Kuruli Village, Chakan, Tal. Khed, Dist. Pune" -> "Chakan".
+- toLocation = the town / city where the goods are DELIVERED: the consignee / "Ship to" / "Deliver at"
+  address (not the Bill-to party when a separate ship-to is given). Big cities: the city name only,
+  e.g. "Kandivali (E), Mumbai-400101" -> "Mumbai". Never copy the from town into toLocation unless
+  the document really delivers in the same town.
+- Ignore our own transporter's details (e.g. a GSTIN written under "Mode of Transport"); they are not a party.
 - vehicleNo: truck number like MH-12-AB-1234, uppercase.
 - freightTerms: exactly one of "Paid", "To Pay", "To Be Billed", or "".
 - items: one entry per goods line / material. Numbers as plain digits without units or commas.
@@ -36,7 +43,9 @@ Rules:
 - totalValue: on a tax invoice, the grand total / invoice value after tax, digits only.
 - refNo: the customer's reference / PO / order no. ("Ref No."), if written.
 - invoiceDate: the tax invoice date as YYYY-MM-DD.
-- sealNo: the vehicle seal number. packing: the method of packing (e.g. loose, pallets, crates).
+- sealNo: the vehicle seal number. packing: the method of packing ONLY if written (e.g. loose, pallets,
+  crates, boxes) — a unit like NOS / PCS / KGS / EA is not packing.
+- ewayBillNo: "" when it is all zeros or blank.
 - consignorGstin / consigneeGstin: the 15-character GST numbers of the two parties.
 - legible: false only if the photo is too blurry/dark/cropped to read the main fields.
 - unclearFields: names of fields you saw but could not read with confidence.`;
@@ -119,11 +128,11 @@ function clean(raw) {
       toLocation: str(raw.toLocation),
       vehicleNo: str(raw.vehicleNo).toUpperCase(),
       invoiceNo: str(raw.invoiceNo),
-      ewayBillNo: str(raw.ewayBillNo).replace(/\s/g, ""),
+      ewayBillNo: /^[0\s-]*$/.test(str(raw.ewayBillNo)) ? "" : str(raw.ewayBillNo).replace(/\s/g, ""), // all zeros = no e-way bill
       refNo: str(raw.refNo),
       invoiceDate: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.invoiceDate)) ? str(raw.invoiceDate) : "",
       sealNo: str(raw.sealNo),
-      packing: str(raw.packing),
+      packing: /^(nos?|pcs?|pieces?|kgs?|ea|each|sets?|units?)\.?$/i.test(str(raw.packing)) ? "" : str(raw.packing), // a unit isn't packing
       consignorGstin: str(raw.consignorGstin).replace(/\s/g, "").toUpperCase(),
       consigneeGstin: str(raw.consigneeGstin).replace(/\s/g, "").toUpperCase(),
       freightTerms: terms,

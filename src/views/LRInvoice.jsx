@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
 import BrandLogo from "../components/BrandLogo";
-import { useDesign, DesignSwitch, CreativeWayBill, lrDetails } from "./CreativePrint";
+import { useDesign, DesignSwitch, CreativeWayBill, lrDetails, lrKind } from "./CreativePrint";
 import ConsignmentNote from "./ConsignmentNote";
 
 const LR_DESIGNS = [
@@ -177,7 +177,10 @@ function WayBill({ lr, copyLabel, fit, last }) {
       {/* Top line */}
       <div className="flex justify-between items-center text-[9px] uppercase tracking-[0.14em] text-[#4b5563] mb-2">
         <span>Subject to Pune Jurisdiction</span>
-        <span className={`border ${RULE} px-2 py-0.5 font-bold text-[#111827]`}>{copyLabel}</span>
+        <span className="flex gap-2">
+          {lrKind(lr) && <span className={`border-2 ${RULE} px-2 py-0.5 font-black text-[#111827]`}>{lrKind(lr)}</span>}
+          <span className={`border ${RULE} px-2 py-0.5 font-bold text-[#111827]`}>{copyLabel}</span>
+        </span>
       </div>
 
       {/* Header */}

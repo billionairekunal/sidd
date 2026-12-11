@@ -1,6 +1,7 @@
 "use client";
 
 import BrandLogo from "../components/BrandLogo";
+import { lrKind } from "./CreativePrint";
 
 // Consignment Note — laid out like the consignment notes Kalyani's other transporters give
 // (one boxed form: party blocks on the left, trip / invoice boxes on the right).
@@ -85,6 +86,7 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
                 {label}
               </p>
             ))}
+            {lrKind(lr) && <p className={`mt-1.5 inline-block border-2 ${B} px-2 font-black uppercase`}>{lrKind(lr)}</p>}
             <p className="font-bold mt-1.5">TRANSIT INSURANCE</p>
             <p>AT OWNER'S RISK</p>
             <p className="mt-1">
