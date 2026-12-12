@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Image as ImageIcon, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
+import { BadgeCheck, Image as ImageIcon, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
@@ -17,7 +17,7 @@ const sum = (list) => list.reduce((t, c) => t + claimValue(c), 0);
 
 // Office: what drivers paid themselves (grease, puncture, emergency). Check → pay when the trip ends.
 export default function DriverPayments({ claims, onChanged }) {
-  const [view, setView] = useState(null); // claim whose photos are open
+  const [view, setView] = useState(null); // { c, start }: claim whose photos are open, and which one first
   const [paying, setPaying] = useState(null); // group being paid
   const [error, setError] = useState("");
 
@@ -58,7 +58,7 @@ export default function DriverPayments({ claims, onChanged }) {
         {!pending.length && <Empty>Nothing to check. New requests from drivers come here.</Empty>}
         {pending.map((c) => (
           <div key={c.id} className="bg-white rounded-xl border border-hairline p-3">
-            <Claim c={c} full onPhotos={() => setView(c)} />
+            <Claim c={c} full onPhotos={(start = "photo") => setView({ c, start })} />
             {c.maintenance_given > 0 && (
               <p className="mt-2 flex gap-1.5 rounded-lg bg-[#fffbec] border border-[#f3df9c] px-2.5 py-1.5 text-[12px] text-[#854d0e]">
                 <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {rupees(c.maintenance_given)} for maintenance was already given for this trip. Check before you approve.
@@ -89,7 +89,7 @@ export default function DriverPayments({ claims, onChanged }) {
             <ul className="mt-2 border-t border-hairline divide-y divide-hairline">
               {g.list.map((c) => (
                 <li key={c.id} className="pt-2.5 pb-0.5">
-                  <Claim c={c} onPhotos={() => setView(c)} />
+                  <Claim c={c} onPhotos={(start = "photo") => setView({ c, start })} />
                   <button onClick={() => reopen(c)} className={link}>Check again</button>
                 </li>
               ))}
@@ -104,7 +104,7 @@ export default function DriverPayments({ claims, onChanged }) {
           <ul className="bg-white rounded-xl border border-hairline px-4 divide-y divide-hairline">
             {closed.map((c) => (
               <li key={c.id} className="pt-2.5 pb-0.5">
-                <Claim c={c} full onPhotos={() => setView(c)} />
+                <Claim c={c} full onPhotos={(start = "photo") => setView({ c, start })} />
                 <button onClick={() => (c.paid_on ? undo(c) : reopen(c))} className={link}>{c.paid_on ? "Undo payment" : "Check again"}</button>
               </li>
             ))}
@@ -112,7 +112,7 @@ export default function DriverPayments({ claims, onChanged }) {
         </section>
       )}
 
-      {view && <Photos c={view} onClose={() => setView(null)} />}
+      {view && <Photos c={view.c} start={view.start} onClose={() => setView(null)} />}
       {paying && (
         <Pay
           g={paying}
@@ -147,7 +147,8 @@ function Claim({ c, full, onPhotos }) {
           {full && c.vehicle_no && <Plate no={c.vehicle_no} small />}
           <span>{fmtDate(c.spent_on)}{full && (c.lr_no ? ` · ${c.lr_no} to ${c.to_location}` : " · No trip")}</span>
           <span className={`font-semibold ${tone}`}>{state}</span>
-          <button onClick={onPhotos} className={link}><ImageIcon className="w-3.5 h-3.5" /> {c.has_receipt ? "Photo + receipt" : "Photo"}</button>
+          <button onClick={() => onPhotos()} className={link}><ImageIcon className="w-3.5 h-3.5" /> {c.has_receipt ? "Photo + receipt" : "Photo"}</button>
+          {c.has_pay_proof && <button onClick={() => onPhotos("pay")} className={`${link} !text-emerald-700`}><BadgeCheck className="w-3.5 h-3.5" /> Payment SS</button>}
           <a href={mapLink(c)} target="_blank" rel="noreferrer" className={link}><MapPin className="w-3.5 h-3.5" /> Map</a>
         </p>
         {c.status === "approved" && c.approved_amount < c.amount && <p className="text-[12px] text-[#a16207]">Driver asked {rupees(c.amount)}</p>}
@@ -375,15 +376,16 @@ function PayFields({ f, setF, ask }) {
   );
 }
 
-function Photos({ c, onClose }) {
+// start: which picture opens first ("pay" = our UPI payment screenshot, once paid).
+function Photos({ c, start = "photo", onClose }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
-  const [pick, setPick] = useState("photo");
+  const [pick, setPick] = useState(start);
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     api.claims.photos(c.id).then(setD).catch((e) => setError(e.message));
   }, [c.id]);
-  const shots = d ? [["photo", "Live photo", d.photo], ["receipt", "Receipt", d.receipt]] : [];
+  const shots = d ? [["photo", "Live photo", d.photo], ["receipt", "Receipt", d.receipt], ...(c.paid_on ? [["pay", "Our payment", d.pay_proof]] : [])] : [];
   const [, name, src] = shots.find(([k]) => k === pick) || [];
   return (
     <Modal title={`${claimLabel(c.kind)} · ${c.driver}`} onClose={onClose} wide>
@@ -391,7 +393,7 @@ function Photos({ c, onClose }) {
         <p className="py-10 text-center text-sm text-ink-mute">{error || "Loading…"}</p>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-container" role="tablist">
+          <div className={`grid ${shots.length > 2 ? "grid-cols-3" : "grid-cols-2"} gap-1 p-1 rounded-lg bg-surface-container`} role="tablist">
             {shots.map(([k, label, s]) => (
               <button key={k} role="tab" aria-selected={pick === k} disabled={!s} onClick={() => { setPick(k); setZoom(false); }}
                 className={`h-11 rounded-md text-[14px] font-semibold disabled:opacity-40 ${pick === k ? "bg-white text-ink-secondary shadow-sm" : "text-ink-mute"}`}>

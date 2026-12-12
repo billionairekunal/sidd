@@ -15,9 +15,10 @@ const CLAIM_SQL = `
   SELECT c.id, c.payee_id, c.lr_id, c.kind, c.amount, c.approved_amount, c.note, c.status, c.office_note, c.spent_on, c.created_at,
          c.paid_on, c.paid_by, c.mode, c.lat, c.lng, c.accuracy, c.receipt IS NOT NULL AS has_receipt,
          p.name AS driver, v.vehicle_no, l.lr_no, l.from_location, l.to_location, l.status AS trip_status,
-         CASE WHEN s.given_on IS NOT NULL THEN s.maintenance ELSE 0 END AS maintenance_given
+         CASE WHEN s.given_on IS NOT NULL THEN s.maintenance ELSE 0 END AS maintenance_given,
+         e.payment_photo IS NOT NULL AS has_pay_proof, e.txn_id
     FROM driver_claims c JOIN payees p ON p.id = c.payee_id LEFT JOIN vehicles v ON v.id = c.vehicle_id
-    LEFT JOIN lrs l ON l.id = c.lr_id LEFT JOIN trip_sheets s ON s.lr_id = c.lr_id`;
+    LEFT JOIN lrs l ON l.id = c.lr_id LEFT JOIN trip_sheets s ON s.lr_id = c.lr_id LEFT JOIN expenses e ON e.id = c.expense_id`;
 
 // Trips a driver can put a spend on: his own (or his truck's, when the LR has no driver) of the last 30 days.
 const recentTrips = (p) =>
@@ -96,7 +97,8 @@ export const openClaims = () =>
 export const list = route(office, async (_req, res) => res.json(await openClaims()));
 
 export const photos = route(office, async (req, res) => {
-  const r = await db.prepare("SELECT photo, receipt FROM driver_claims WHERE id = ?").get(req.params.id);
+  // pay_proof: our own UPI screenshot, kept on the expense the payment made.
+  const r = await db.prepare("SELECT c.photo, c.receipt, e.payment_photo AS pay_proof FROM driver_claims c LEFT JOIN expenses e ON e.id = c.expense_id WHERE c.id = ?").get(req.params.id);
   if (!r) return res.status(404).json({ error: "Not found" });
   res.json(r);
 });
