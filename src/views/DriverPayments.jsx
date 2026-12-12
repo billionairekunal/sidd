@@ -192,7 +192,7 @@ function Decide({ c, onDone }) {
 
 const usePayForm = () => {
   const { user } = useAuth();
-  return useState({ paid_on: todayIST(), paid_by: user?.name || "", mode: "Cash", proof: null });
+  return useState({ paid_on: todayIST(), paid_by: user?.name || "", mode: "UPI", proof: null });
 };
 
 // Approve, then pay now or keep it for later (grease is usually paid later, with the trip money).
@@ -268,7 +268,7 @@ function Approve({ c, onClose, onDone }) {
   );
 }
 
-// Date, who paid, how, and our payment screenshot (pick a file or paste it).
+// Date, who paid and our UPI payment screenshot (pick a file or paste it). All driver payments are UPI.
 function PayFields({ f, setF }) {
   const fileRef = useRef(null);
   const [error, setError] = useState("");
@@ -301,16 +301,7 @@ function PayFields({ f, setF }) {
         </label>
       </div>
       <div>
-        <span className={label}>How</span>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-container">
-          {["Cash", "UPI", "Bank"].map((m) => (
-            <button key={m} type="button" onClick={() => set("mode", m)} aria-pressed={f.mode === m}
-              className={`h-9 rounded-md text-[13px] font-semibold ${f.mode === m ? "bg-white text-ink-secondary shadow-sm" : "text-ink-mute"}`}>{m}</button>
-          ))}
-        </div>
-      </div>
-      <div>
-        <span className={label}>Payment screenshot {f.mode === "Cash" ? "(optional)" : "(UPI / bank proof)"}</span>
+        <span className={label}>UPI payment screenshot</span>
         {f.proof ? (
           <div className="flex items-center gap-3 rounded-lg border-2 border-emerald-400/70 p-2">
             <img src={f.proof} alt="Payment screenshot" className="w-12 h-12 rounded-md object-cover" />
