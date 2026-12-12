@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, Fuel, HandCoins, Hourglass, Phone, RefreshCw, Search, TriangleAlert, Truck } from "lucide-react";
+import { BadgeCheck, Fuel, HandCoins, Hourglass, Phone, RefreshCw, Search, TriangleAlert, Truck, X } from "lucide-react";
 import { api } from "../lib/api";
 import { claimValue } from "../lib/claims";
 import { rupees } from "../lib/expenses";
@@ -78,7 +78,7 @@ export default function InTransit() {
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
               <Stat icon={Hourglass} tone={s.pending ? "red" : "green"} label="Waiting for your OK" value={s.pending} hint={s.pending ? `Drivers asked ${rupees(s.asked)}` : "All checked"} />
               <Stat icon={HandCoins} tone={s.payCount ? "amber" : "green"} label="Ready to pay" value={rupees(s.payDue)} hint={s.payCount ? `${s.payCount} payment${s.payCount > 1 ? "s" : ""}` : "Nothing to pay"} />
-              <Stat icon={Truck} tone="blue" label="Trucks on the road" value={data.onRoad.length} hint={`${s.line} line · ${s.local} local`} />
+              <Stat icon={Truck} tone="blue" label="Trucks on the road" value={new Set(data.onRoad.map((l) => l.vehicle_id)).size} hint={`${s.line} line · ${s.local} local · ${data.idle.length} standing idle`} />
               <Stat icon={BadgeCheck} tone="teal" label="Paid to drivers this month" value={rupees(data.paid.total)}
                 hint={`Advance ${rupees(data.paid.advance)} · Spends ${rupees(data.paid.claims)} · Diesel ${rupees(data.paid.diesel)}`} />
             </div>
@@ -106,7 +106,7 @@ export default function InTransit() {
                   </section>
                 )}
               </div>
-              <OnRoad trips={data.onRoad} claims={data.claims} today={data.today} />
+              <Trucks onRoad={data.onRoad} idle={data.idle} claims={data.claims} today={data.today} />
             </div>
           </>
         )}
@@ -127,66 +127,140 @@ export default function InTransit() {
   );
 }
 
-// Trucks on the road, the ones with a problem first.
-function OnRoad({ trips, claims, today }) {
+// A trip "on the road" longer than this looks like a wrong LR date, not a real trip.
+const WRONG_DATE = 60;
+// A truck standing longer than this many days gets a warning.
+const IDLE_WARN = 3;
+const SHOW = [["road", "On the road"], ["idle", "Standing idle"], ["all", "All trucks"]];
+const compactKey = (s) => (s || "").toLowerCase().replace(/[\s-]/g, "");
+
+// Own trucks: on the road (with advance, spends, diesel) and standing idle (with their last trip). Problems first.
+function Trucks({ onRoad, idle, claims, today }) {
+  const [show, setShow] = useState("road");
+  const [view, setView] = useState("detailed");
+  const [driver, setDriver] = useState("");
   const [q, setQ] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
-  const rows = useMemo(
-    () =>
-      trips
-        .map((t) => {
-          const mine = claims.filter((c) => c.lr_id === t.id && c.status !== "rejected");
-          const days = daysOn(t.lr_date, today);
-          const issues = [
-            t.category === "line" && !t.given_on && "Advance not given",
-            t.diesel?.left < 0 && `Diesel over by ${litres(-t.diesel.left)}`,
-            days > LONG[t.category] && `${days} days on the road`,
-            mine.some((c) => c.status === "pending") && "Spend to check",
-          ].filter(Boolean);
-          return { ...t, days, issues, spends: mine.reduce((s, c) => s + claimValue(c), 0) };
-        })
-        .sort((a, b) => b.issues.length - a.issues.length || b.days - a.days),
-    [trips, claims, today]
-  );
-  const needle = q.trim().toLowerCase().replace(/[\s-]/g, "");
-  const shown = rows.filter(
+  useEffect(() => {
+    const v = localStorage.getItem("transit_view");
+    if (v === "compact") setView(v);
+  }, []);
+  const pickView = (v) => {
+    setView(v);
+    localStorage.setItem("transit_view", v);
+  };
+
+  const all = useMemo(() => {
+    const road = onRoad.map((t) => {
+      const mine = claims.filter((c) => c.lr_id === t.id && c.status !== "rejected");
+      const days = daysOn(t.lr_date, today);
+      const issues = [
+        t.category === "line" && !t.given_on && "Advance not given",
+        t.diesel?.left < 0 && `Diesel over by ${litres(-t.diesel.left)}`,
+        days > WRONG_DATE ? "LR date looks wrong, check it" : days > LONG[t.category] && `${days} days on the road`,
+        mine.some((c) => c.status === "pending") && "Spend to check",
+      ].filter(Boolean);
+      return { ...t, key: `r${t.id}`, road: true, days, issues, spends: mine.reduce((s, c) => s + claimValue(c), 0) };
+    });
+    const stand = idle.map((v) => {
+      const days = v.last_date ? daysOn(v.last_date, today) - 1 : null;
+      const issues = [
+        days == null ? "No trip yet" : days > IDLE_WARN && `Standing ${days} days`,
+        v.vehicle_status === "Maintenance" && "In maintenance",
+        !v.driver && "No driver set",
+      ].filter(Boolean);
+      return { ...v, key: `i${v.vehicle_id}`, road: false, days, issues };
+    });
+    const byIssues = (a, b) => b.issues.length - a.issues.length || (b.days ?? 1e9) - (a.days ?? 1e9);
+    return { road: road.sort(byIssues), idle: stand.sort(byIssues) };
+  }, [onRoad, idle, claims, today]);
+
+  const list = show === "road" ? all.road : show === "idle" ? all.idle : [...all.road, ...all.idle];
+  const drivers = [...new Set([...all.road, ...all.idle].map((t) => t.driver).filter(Boolean))].sort();
+  const needle = compactKey(q);
+  const shown = list.filter(
     (t) =>
       (!onlyIssues || t.issues.length) &&
-      (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.from_location].some((v) => (v || "").toLowerCase().replace(/[\s-]/g, "").includes(needle)))
+      (!driver || t.driver === driver) &&
+      (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.from_location, t.last_lr_no, t.last_to].some((v) => compactKey(v).includes(needle)))
   );
-  const withIssues = rows.filter((t) => t.issues.length).length;
+  const withIssues = list.filter((t) => t.issues.length).length;
+  const counts = { road: all.road.length, idle: all.idle.length, all: all.road.length + all.idle.length };
+  const select = "h-10 px-2.5 rounded-lg border border-hairline bg-white text-[13.5px] text-ink-secondary min-w-0";
 
   return (
     <section className="bg-white rounded-xl border border-hairline xl:sticky xl:top-4">
       <div className="p-4 border-b border-hairline space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[16px] font-bold text-ink-secondary">On the road now ({trips.length})</h2>
-          <button onClick={() => setOnlyIssues(!onlyIssues)} aria-pressed={onlyIssues}
-            className={`h-9 px-3 rounded-full text-[12.5px] font-semibold border ${onlyIssues ? "bg-[#b45309] border-[#b45309] text-white" : "border-hairline text-ink-secondary"}`}>
-            Needs attention {withIssues}
-          </button>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-container" role="tablist">
+          {SHOW.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={show === k} onClick={() => setShow(k)}
+              className={`h-9 rounded-md text-[12.5px] font-semibold ${show === k ? "bg-white text-ink-secondary shadow-sm" : "text-ink-mute"}`}>
+              {label} <span className="opacity-70">{counts[k]}</span>
+            </button>
+          ))}
         </div>
         <label className="flex items-center gap-2 h-10 px-3 rounded-lg border border-hairline focus-within:border-primary">
           <Search className="w-4 h-4 text-ink-mute" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Truck, driver, LR or place" className="flex-1 bg-transparent text-[14px] focus:outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Truck number, LR or place" className="flex-1 min-w-0 bg-transparent text-[14px] focus:outline-none" />
+          {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-ink-mute"><X className="w-4 h-4" /></button>}
         </label>
+        <div className="grid grid-cols-2 gap-2">
+          <select value={driver} onChange={(e) => setDriver(e.target.value)} aria-label="Driver" className={select}>
+            <option value="">All drivers</option>
+            {drivers.map((d) => <option key={d}>{d}</option>)}
+          </select>
+          <select value={view} onChange={(e) => pickView(e.target.value)} aria-label="View" className={select}>
+            <option value="detailed">Detailed view</option>
+            <option value="compact">Compact: numbers only</option>
+          </select>
+        </div>
+        <button onClick={() => setOnlyIssues(!onlyIssues)} aria-pressed={onlyIssues}
+          className={`h-9 px-3 rounded-full text-[12.5px] font-semibold border inline-flex items-center gap-1.5 ${onlyIssues ? "bg-[#b45309] border-[#b45309] text-white" : "border-hairline text-ink-secondary"}`}>
+          <TriangleAlert className="w-3.5 h-3.5" /> Only needs attention ({withIssues})
+        </button>
       </div>
       {!shown.length ? (
-        <p className="py-10 text-center text-[13px] text-ink-mute">{trips.length ? "No truck matches." : "No own truck is on the road."}</p>
-      ) : (
-        <ul className="divide-y divide-hairline xl:max-h-[calc(100dvh-220px)] xl:overflow-y-auto">
+        <p className="py-10 text-center text-[13px] text-ink-mute">{list.length ? "No truck matches." : show === "idle" ? "Every truck is on the road." : "No own truck is on the road."}</p>
+      ) : view === "compact" ? (
+        <div className="p-3 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-2 gap-2 xl:max-h-[calc(100dvh-300px)] xl:overflow-y-auto">
           {shown.map((t) => (
-            <li key={t.id} className="p-4 space-y-2.5">
+            <button key={t.key} onClick={() => { setQ(t.vehicle_no); pickView("detailed"); }} title={t.issues.join(", ") || "All fine"}
+              className={`relative text-left rounded-lg border p-2.5 ${t.issues.length ? "border-[#f3df9c] bg-[#fffbec]" : "border-hairline bg-white"}`}>
+              <span className={`absolute -top-1.5 -right-1.5 min-w-6 h-6 px-1.5 rounded-full text-[11.5px] font-bold flex items-center justify-center ${t.issues.length ? "bg-[#dc2626] text-white" : "bg-[#e8f7ee] text-[#16a34a]"}`}>
+                {t.issues.length || "✓"}
+              </span>
+              <span className="block text-[13.5px] font-bold text-ink-secondary tracking-wide">{t.vehicle_no}</span>
+              <span className="block text-[11.5px] text-ink-mute truncate">
+                {t.road ? `→ ${t.to_location} · day ${t.days}` : t.days == null ? "Idle · no trip" : `Idle ${t.days} d`}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <ul className="divide-y divide-hairline xl:max-h-[calc(100dvh-300px)] xl:overflow-y-auto">
+          {shown.map((t) => (
+            <li key={t.key} className="p-4 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Plate no={t.vehicle_no} small />
-                    <span className={`h-6 px-2 rounded-md text-[11px] font-bold uppercase flex items-center ${t.category === "line" ? "bg-[#e8f0fe] text-[#1d4ed8]" : "bg-[#f3e8ff] text-[#7e22ce]"}`}>{t.category}</span>
+                    {t.category && <span className={`h-6 px-2 rounded-md text-[11px] font-bold uppercase flex items-center ${t.category === "line" ? "bg-[#e8f0fe] text-[#1d4ed8]" : "bg-[#f3e8ff] text-[#7e22ce]"}`}>{t.category}</span>}
+                    {!t.road && <span className="h-6 px-2 rounded-md text-[11px] font-bold uppercase flex items-center bg-surface-container text-ink-mute">Idle</span>}
                   </div>
-                  <p className="text-[14.5px] font-semibold text-ink-secondary truncate">{t.from_location} → {t.to_location}</p>
-                  <p className="text-[12.5px] text-ink-mute">
-                    <Link href={`/lrs/${t.id}`} className="font-semibold text-primary">{t.lr_no}</Link> · since {fmtDate(t.lr_date)} · day {t.days}
-                  </p>
+                  {t.road ? (
+                    <>
+                      <p className="text-[14.5px] font-semibold text-ink-secondary truncate">{t.from_location} → {t.to_location}</p>
+                      <p className="text-[12.5px] text-ink-mute">
+                        <Link href={`/lrs/${t.id}`} className="font-semibold text-primary">{t.lr_no}</Link> · since {fmtDate(t.lr_date)} · day {t.days}
+                      </p>
+                    </>
+                  ) : t.last_id ? (
+                    <p className="text-[12.5px] text-ink-mute">
+                      Last trip <Link href={`/lrs/${t.last_id}`} className="font-semibold text-primary">{t.last_lr_no}</Link> · {t.last_from} → {t.last_to} · {fmtDate(t.last_date)} ({t.last_status})
+                    </p>
+                  ) : (
+                    <p className="text-[12.5px] text-ink-mute">No trip yet</p>
+                  )}
                 </div>
                 {t.driver_phone && (
                   <a href={`tel:${t.driver_phone}`} aria-label={`Call ${t.driver}`} className="w-10 h-10 rounded-full bg-[#e8f7ee] text-[#16a34a] flex items-center justify-center shrink-0">
@@ -195,10 +269,12 @@ function OnRoad({ trips, claims, today }) {
                 )}
               </div>
               <p className="text-[13px] text-ink-secondary">{t.driver || <span className="text-[#b45309]">No driver set</span>}</p>
-              <div className="grid grid-cols-2 gap-2 text-[12px]">
-                <Money label="Trip advance" value={t.given_on ? rupees((t.advance || 0) + (t.maintenance || 0)) : t.category === "line" ? "Not given" : "—"} warn={t.category === "line" && !t.given_on} />
-                <Money label="Driver spends" value={rupees(t.spends)} />
-              </div>
+              {t.road && (
+                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                  <Money label="Trip advance" value={t.given_on ? rupees((t.advance || 0) + (t.maintenance || 0)) : t.category === "line" ? "Not given" : "—"} warn={t.category === "line" && !t.given_on} />
+                  <Money label="Driver spends" value={rupees(t.spends)} />
+                </div>
+              )}
               {t.diesel && (
                 <div className="space-y-1">
                   <DieselBar t={t.diesel} />
@@ -224,6 +300,7 @@ function OnRoad({ trips, claims, today }) {
     </section>
   );
 }
+
 
 const Money = ({ label, value, warn }) => (
   <div className="rounded-lg bg-surface-container px-2.5 py-1.5">
