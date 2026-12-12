@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, ClipboardPaste, Download, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
+import { BadgeCheck, ClipboardPaste, Download, Wallet, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
@@ -10,6 +10,7 @@ import { compressPhoto } from "../lib/image";
 import { fmtDate, todayIST } from "../lib/papers";
 import { askConfirm } from "../components/confirm";
 import { isPhone } from "../components/InstallPrompt";
+import { isIos, parseUpi, payLinks, readQr } from "../lib/upi";
 import { CLAIM_ICON, claimState } from "../components/ClaimLine";
 import { Modal, Plate } from "./Fleet";
 
@@ -260,7 +261,7 @@ function Approve({ c, onClose, onDone }) {
             </button>
           </div>
         </div>
-        {now && c.has_qr && <ShopQr c={c} />}
+        {now && c.has_qr && <ShopQr c={c} amount={value} />}
         {now && <PayFields f={pay} setF={setPay} ask={{ label: `${claimLabel(c.kind)} · ${c.driver}${c.vehicle_no ? ` · ${c.vehicle_no}` : ""}`, amount: value }} />}
         {approved && error && <p className="text-[12.5px] text-[#854d0e]">Approved. The payment was not saved, so it is in “To pay”.</p>}
         {error && <p className="text-error text-sm">{error}</p>}
@@ -437,7 +438,7 @@ function Photos({ c, start = "photo", onClose }) {
 
 // The shop's UPI QR the driver sent: the office pays the shop directly. Phone: Share → GPay / PhonePe scans it.
 // Computer: scan the QR on the screen with the phone.
-function ShopQr({ c }) {
+function ShopQr({ c, amount }) {
   const [qr, setQr] = useState(null);
   useEffect(() => {
     api.claims.photos(c.id).then((d) => setQr(d.qr)).catch(() => {});
@@ -447,7 +448,7 @@ function ShopQr({ c }) {
       {qr ? <img src={qr} alt="Shop QR" className="w-28 h-28 rounded-lg object-contain bg-white shrink-0" /> : <span className="w-28 h-28 rounded-lg bg-white shrink-0" />}
       <div className="flex-1 min-w-0 space-y-2">
         <p className="text-[13px] font-bold text-ink-secondary">Pay the shop by its QR{c.driver && ` · ${claimLabel(c.kind)} · ${c.driver}`}</p>
-        {qr && <ShareQr qr={qr} c={c} />}
+        {qr && <ShareQr qr={qr} c={c} amount={amount} />}
       </div>
     </div>
   );
@@ -461,32 +462,73 @@ function qrFile(qr) {
   return new File([bytes], `shop-qr.${type.split("/")[1] || "jpg"}`, { type });
 }
 
-function ShareQr({ qr, c }) {
+// Pay buttons from the QR (the app opens with the shop and amount filled in), plus Share / Save of the picture.
+// iPhone: one link per app (it has no UPI app chooser). Android: upi:// lists every UPI app. Computer: scan the QR.
+function ShareQr({ qr, c, amount = claimValue(c) }) {
   const [msg, setMsg] = useState("");
+  const [upi, setUpi] = useState(undefined); // undefined = reading, null = not a UPI QR
+  const [where, setWhere] = useState({ phone: false, ios: false });
+  useEffect(() => setWhere({ phone: isPhone(), ios: isIos() }), []);
+  useEffect(() => {
+    let live = true;
+    setUpi(undefined);
+    readQr(qr).then((t) => live && setUpi(parseUpi(t)), () => live && setUpi(null));
+    return () => { live = false; };
+  }, [qr]);
   const file = useMemo(() => qr && qrFile(qr), [qr]);
   const canShare = typeof navigator !== "undefined" && file && navigator.canShare?.({ files: [file] });
   async function share() {
     setMsg("");
     try {
-      await navigator.share({ files: [file], title: "Shop QR", text: `${claimLabel(c.kind)} · ${c.driver} · ${rupees(claimValue(c))}` });
+      await navigator.share({ files: [file], title: "Shop QR", text: `${claimLabel(c.kind)} · ${c.driver} · ${rupees(amount)}` });
     } catch (e) {
       if (e.name !== "AbortError") setMsg("Couldn't share. Save the QR and open it in GPay / PhonePe.");
     }
   }
   if (!file) return null;
+  const links = upi && payLinks(upi, amount, `${claimLabel(c.kind)} ${c.vehicle_no || ""}`.trim());
+  const app = "h-10 px-3 rounded-lg text-white text-[13.5px] font-bold inline-flex items-center gap-1.5";
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {canShare ? (
-        <button type="button" onClick={share} className="h-10 px-4 rounded-lg bg-[#7c3aed] text-white text-[13.5px] font-bold inline-flex items-center gap-1.5">
-          <Share2 className="w-4 h-4" /> Share to GPay / PhonePe
-        </button>
-      ) : (
-        <p className="text-[12.5px] text-ink-mute">Scan this QR from the screen with GPay / PhonePe on your phone.</p>
+    <div className="space-y-2">
+      {upi === undefined && <p className="text-[12.5px] text-ink-mute flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the QR…</p>}
+      {upi === null && <p className="text-[12.5px] text-[#b45309]">This QR can't be read as a UPI QR. Scan the picture in GPay / PhonePe, or ask the driver for a clearer photo.</p>}
+      {links && (
+        <>
+          <p className="text-[12.5px] text-ink-secondary break-all">Pays <b>{upi.pn || "the shop"}</b> · {upi.pa}</p>
+          {where.phone ? (
+            <div className="flex flex-wrap gap-2">
+              {where.ios ? (
+                <>
+                  <a href={links.gpay} className={`${app} bg-[#1a73e8]`}>Pay {rupees(amount)} in GPay</a>
+                  <a href={links.phonepe} className={`${app} bg-[#5f259f]`}>PhonePe</a>
+                  <a href={links.paytm} className={`${app} bg-[#00baf2]`}>Paytm</a>
+                </>
+              ) : (
+                <a href={links.upi} className={`${app} bg-emerald-600`}><Wallet className="w-4 h-4" /> Pay {rupees(amount)} in UPI app</a>
+              )}
+            </div>
+          ) : (
+            <p className="text-[12.5px] text-ink-mute">Scan this QR with GPay / PhonePe on your phone, or open this on the phone to pay with one tap.</p>
+          )}
+          {where.phone && (
+            <p className="text-[11.5px] text-ink-mute">
+              {links.amountSet ? `${rupees(links.amountSet)} is filled in.` : `Type ${rupees(amount)} in the app.`} If the app won't take the amount, type it yourself.
+            </p>
+          )}
+        </>
       )}
-      <a href={qr} download={file.name} className="h-10 px-3 rounded-lg border border-hairline text-[13px] font-semibold text-ink-secondary inline-flex items-center gap-1.5">
-        <Download className="w-4 h-4" /> Save
-      </a>
-      {msg && <p className="w-full text-[12px] text-error">{msg}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        {canShare && (
+          <button type="button" onClick={share} className="h-10 px-3 rounded-lg border border-[#ddd0fb] text-[#7c3aed] text-[13px] font-semibold inline-flex items-center gap-1.5">
+            <Share2 className="w-4 h-4" /> Share QR
+          </button>
+        )}
+        {upi === null && !where.phone && <span className="text-[12.5px] text-ink-mute">Scan this QR from the screen with your phone.</span>}
+        <a href={qr} download={file.name} className="h-10 px-3 rounded-lg border border-hairline text-[13px] font-semibold text-ink-secondary inline-flex items-center gap-1.5">
+          <Download className="w-4 h-4" /> Save
+        </a>
+      </div>
+      {msg && <p className="text-[12px] text-error">{msg}</p>}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Camera, CheckCircle2, MapPin, QrCode, ReceiptText, X } from "lucide-react";
 import { api } from "../lib/api";
 import { compressPhoto } from "../lib/image";
+import { parseUpi, readQr } from "../lib/upi";
 import { CLAIM_KINDS, claimLabel, mapLink } from "../lib/claims";
 import { rupees } from "../lib/expenses";
 import { fmtDate } from "../lib/papers";
@@ -23,6 +24,7 @@ export default function DriverClaim({ kind }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
+  const [shop, setShop] = useState(null); // the QR read: { pa, pn } | "reading" | "bad"
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const info = CLAIM_KINDS.find((k) => k.key === kind);
 
@@ -48,7 +50,13 @@ export default function DriverClaim({ kind }) {
     if (!file) return;
     setError("");
     try {
-      set({ [key]: await compressPhoto(file, key === "qr" ? { maxSide: 1400, maxBytes: 300_000 } : undefined) });
+      const url = await compressPhoto(file, key === "qr" ? { maxSide: 1400, maxBytes: 300_000 } : undefined);
+      set({ [key]: url });
+      if (key === "qr") {
+        setShop("reading");
+        // Read now, so the driver can take it again at the shop if it's blurry.
+        setShop(parseUpi(await readQr(url).catch(() => null)) || "bad");
+      }
     } catch (e) {
       setError(e.message);
     }
@@ -84,6 +92,7 @@ export default function DriverClaim({ kind }) {
           <button
             onClick={() => {
               setF({ ...blank(), lr_id: f.lr_id });
+              setShop(null);
               setDone(null);
             }}
             className="h-12 rounded-2xl bg-white border border-hairline text-ink-secondary font-bold"
@@ -138,7 +147,10 @@ export default function DriverClaim({ kind }) {
       <AddPhoto label="Receipt or payment proof (if you have it)" button="Add receipt" icon={ReceiptText} value={f.receipt}
         onPick={(file) => addPhoto("receipt", file)} onRemove={() => set({ receipt: null })} />
       <AddPhoto label="Shop's QR code (if the office should pay the shop)" button="Add shop QR" icon={QrCode} value={f.qr}
-        onPick={(file) => addPhoto("qr", file)} onRemove={() => set({ qr: null })} />
+        onPick={(file) => addPhoto("qr", file)} onRemove={() => { set({ qr: null }); setShop(null); }}
+        status={!f.qr ? null : shop === "reading" ? <span className="text-ink-mute">Reading QR…</span>
+          : shop === "bad" ? <span className="text-[#b45309]">QR not clear. Remove it and take a close, straight photo of the QR.</span>
+          : shop && <span className="text-emerald-700">{shop.pn || "Shop"} · {shop.pa}</span>} />
 
       <label className="block">
         <span className={label}>Amount you paid *</span>
@@ -197,7 +209,7 @@ export default function DriverClaim({ kind }) {
 }
 
 // Optional picture (camera or gallery): a button, then the picture with a remove cross.
-function AddPhoto({ label, button, icon: Icon, value, onPick, onRemove }) {
+function AddPhoto({ label, button, icon: Icon, value, onPick, onRemove, status }) {
   const ref = useRef(null);
   return (
     <div>
@@ -205,7 +217,9 @@ function AddPhoto({ label, button, icon: Icon, value, onPick, onRemove }) {
       {value ? (
         <div className="flex items-center gap-3 rounded-2xl bg-white border-2 border-emerald-400/70 p-2.5">
           <img src={value} alt={button} className="w-14 h-14 rounded-xl object-cover" />
-          <span className="flex-1 text-[14px] font-semibold text-ink-secondary">Added</span>
+          <span className="flex-1 min-w-0 text-[14px] font-semibold text-ink-secondary">
+            Added{status && <span className="block text-[12.5px] font-semibold break-all">{status}</span>}
+          </span>
           <button onClick={onRemove} aria-label="Remove" className="w-11 h-11 flex items-center justify-center text-ink-mute">
             <X className="w-5 h-5" />
           </button>
