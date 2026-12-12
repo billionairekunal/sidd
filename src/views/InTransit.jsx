@@ -9,6 +9,7 @@ import { rupees } from "../lib/expenses";
 import { fmtDate } from "../lib/papers";
 import { DieselBar, litres } from "../components/DieselCard";
 import OfficeHeader from "../components/OfficeHeader";
+import PhoneAlertsCard from "../components/PhoneAlerts";
 import DriverPayments from "./DriverPayments";
 import { Plate } from "./Fleet";
 import { PayDialog } from "./Payroll";
@@ -70,6 +71,7 @@ export default function InTransit() {
           </button>
         </header>
 
+        <PhoneAlertsCard />
         {error && <p className="text-error text-sm">{error}</p>}
         {!data ? (
           !error && <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>

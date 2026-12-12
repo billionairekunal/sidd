@@ -9,7 +9,7 @@ import { Check, Download, Share, SquarePlus, X } from "lucide-react";
 // iPhone: no install event exists, so it shows the two Safari steps instead.
 const DONE = "install_prompt_done";
 
-function isPhone() {
+export function isPhone() {
   const ua = navigator.userAgent || navigator.vendor || "";
   const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isAndroid = /android/i.test(ua);

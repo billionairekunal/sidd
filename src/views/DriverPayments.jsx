@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Image as ImageIcon, ImagePlus, MapPin, TriangleAlert, X } from "lucide-react";
+import { Image as ImageIcon, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
@@ -9,6 +9,7 @@ import { rupees } from "../lib/expenses";
 import { compressPhoto } from "../lib/image";
 import { fmtDate, todayIST } from "../lib/papers";
 import { askConfirm } from "../components/confirm";
+import { isPhone } from "../components/InstallPrompt";
 import { CLAIM_ICON, claimState } from "../components/ClaimLine";
 import { Modal, Plate } from "./Fleet";
 
@@ -257,7 +258,7 @@ function Approve({ c, onClose, onDone }) {
             </button>
           </div>
         </div>
-        {now && <PayFields f={pay} setF={setPay} />}
+        {now && <PayFields f={pay} setF={setPay} ask={{ label: `${claimLabel(c.kind)} · ${c.driver}${c.vehicle_no ? ` · ${c.vehicle_no}` : ""}`, amount: value }} />}
         {approved && error && <p className="text-[12.5px] text-[#854d0e]">Approved. The payment was not saved, so it is in “To pay”.</p>}
         {error && <p className="text-error text-sm">{error}</p>}
         <button disabled={busy || !(value >= 1) || (cut && !note.trim())} className={`w-full h-12 rounded-lg text-white font-semibold disabled:opacity-50 ${now ? "bg-emerald-600" : "bg-primary"}`}>
@@ -268,10 +269,38 @@ function Approve({ c, onClose, onDone }) {
   );
 }
 
-// Date, who paid and our UPI payment screenshot (pick a file or paste it). All driver payments are UPI.
-function PayFields({ f, setF }) {
+// Date, who paid and our UPI payment screenshot: pick a file, paste it, or "Send to my phone" (the phone of this
+// login gets an alert, pastes the screenshot, and it shows here by itself). All driver payments are UPI.
+// ask = { label, amount }: what the phone alert says.
+function PayFields({ f, setF, ask }) {
   const fileRef = useRef(null);
   const [error, setError] = useState("");
+  const [wait, setWait] = useState(null); // { id, phones } while waiting for the phone
+  const [fromPhone, setFromPhone] = useState(false);
+  const [onPhone, setOnPhone] = useState(true);
+  useEffect(() => setOnPhone(isPhone()), []);
+  useEffect(() => {
+    if (!wait) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await api.proof.get(wait.id);
+        if (r.photo) {
+          setF((x) => ({ ...x, proof: r.photo }));
+          setFromPhone(true);
+          setWait(null);
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(t);
+  }, [wait?.id]);
+  async function toPhone() {
+    setError("");
+    try {
+      setWait(await api.proof.ask(ask));
+    } catch (e) {
+      setError(e.message);
+    }
+  }
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   async function add(file) {
     if (!file) return;
@@ -305,13 +334,38 @@ function PayFields({ f, setF }) {
         {f.proof ? (
           <div className="flex items-center gap-3 rounded-lg border-2 border-emerald-400/70 p-2">
             <img src={f.proof} alt="Payment screenshot" className="w-12 h-12 rounded-md object-cover" />
-            <span className="flex-1 text-[13px] font-semibold text-ink-secondary">Screenshot added</span>
-            <button type="button" onClick={() => set("proof", null)} aria-label="Remove screenshot" className="w-9 h-9 flex items-center justify-center text-ink-mute"><X className="w-4 h-4" /></button>
+            <span className="flex-1 text-[13px] font-semibold text-ink-secondary">Screenshot added{fromPhone && " from your phone"}</span>
+            <button type="button" onClick={() => { set("proof", null); setFromPhone(false); }} aria-label="Remove screenshot" className="w-9 h-9 flex items-center justify-center text-ink-mute"><X className="w-4 h-4" /></button>
+          </div>
+        ) : wait ? (
+          <div className="rounded-lg border-2 border-primary/40 bg-[#eef6f9] p-3 space-y-2">
+            <p className="flex items-center gap-2 text-[13.5px] font-bold text-ink-secondary">
+              <Loader2 className="w-4 h-4 animate-spin text-primary" /> Waiting for your phone…
+            </p>
+            {wait.phones ? (
+              <p className="text-[12.5px] text-ink-secondary">Alert sent to {wait.phones === 1 ? "your phone" : `${wait.phones} phones`}. Pay in GPay / PhonePe, then tap the alert, paste the screenshot and send. It shows here by itself.</p>
+            ) : (
+              <p className="text-[12.5px] text-ink-secondary">
+                No phone gets alerts for this login yet. On the phone: open the app, log in, In-Transit &amp; Approvals → <b>Turn on</b>. For now, open this on the phone:{" "}
+                <span className="font-mono text-[11.5px] break-all select-all">{`${location.origin}/proof/${wait.id}`}</span>
+              </p>
+            )}
+            <div className="flex gap-3 text-[12.5px] font-semibold">
+              <button type="button" onClick={toPhone} className="text-primary underline">Send again</button>
+              <button type="button" onClick={() => setWait(null)} className="text-ink-mute underline">Cancel</button>
+            </div>
           </div>
         ) : (
-          <button type="button" onClick={() => fileRef.current?.click()} className="w-full h-11 rounded-lg border-2 border-dashed border-[#c9d7de] text-primary text-[13.5px] font-semibold flex items-center justify-center gap-2">
-            <ImagePlus className="w-4 h-4" /> Add screenshot <span className="font-normal text-ink-mute hidden sm:inline">or press Ctrl+V</span>
-          </button>
+          <div className={`grid gap-2 ${onPhone ? "" : "sm:grid-cols-2"}`}>
+            <button type="button" onClick={() => fileRef.current?.click()} className="h-11 rounded-lg border-2 border-dashed border-[#c9d7de] text-primary text-[13.5px] font-semibold flex items-center justify-center gap-2">
+              <ImagePlus className="w-4 h-4" /> Add screenshot <span className="font-normal text-ink-mute hidden lg:inline">or Ctrl+V</span>
+            </button>
+            {!onPhone && ask && (
+              <button type="button" onClick={toPhone} className="h-11 rounded-lg bg-primary text-white text-[13.5px] font-semibold flex items-center justify-center gap-2">
+                <Smartphone className="w-4 h-4" /> Send to my phone
+              </button>
+            )}
+          </div>
         )}
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { add(e.target.files[0]); e.target.value = ""; }} />
         {error && <p className="text-error text-[12.5px] mt-1">{error}</p>}
@@ -380,7 +434,7 @@ function Pay({ g, onClose, onDone }) {
     <Modal title={`Pay ${g.first.driver} ${total}`} onClose={onClose}>
       <form onSubmit={go} className="space-y-4">
         {!g.done && <p className="rounded-lg bg-[#fffbec] border border-[#f3df9c] px-3 py-2 text-[13px] text-[#854d0e]">This trip is not finished yet.</p>}
-        <PayFields f={f} setF={setF} />
+        <PayFields f={f} setF={setF} ask={{ label: `${g.list.map((c) => claimLabel(c.kind)).join(", ")} · ${g.first.driver}`, amount: sum(g.list) }} />
         {error && <p className="text-error text-sm">{error}</p>}
         <button disabled={busy} className="w-full h-12 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-60">{busy ? "Saving…" : `I have paid ${total}`}</button>
       </form>

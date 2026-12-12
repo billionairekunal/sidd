@@ -212,6 +212,17 @@ export const api = {
     photo: (id) => request(`/diesel/receipt?id=${id}`),
   },
   inTransit: () => request("/in-transit"),
+  push: {
+    info: () => send("/push"),
+    subscribe: (payload) => request("/push", { method: "POST", body: payload }),
+    unsubscribe: (endpoint) => request("/push", { method: "DELETE", body: { endpoint } }),
+  },
+  // "Send to my phone": get skips the 15 s memory, the computer checks it every 2 s.
+  proof: {
+    ask: (payload) => request("/proof", { method: "POST", body: payload }),
+    get: (id) => send(`/proof/${encodeURIComponent(id)}`),
+    answer: (id, photo) => request(`/proof/${encodeURIComponent(id)}`, { method: "POST", body: { photo } }),
+  },
   claims: {
     list: () => request("/claims"),
     photos: (id) => request(`/claims/${id}/photo`),
