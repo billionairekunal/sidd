@@ -216,6 +216,9 @@ export const api = {
     info: () => send("/push"),
     subscribe: (payload) => request("/push", { method: "POST", body: payload }),
     unsubscribe: (endpoint) => request("/push", { method: "DELETE", body: { endpoint } }),
+    // Who gets a phone alert when a driver asks to be paid.
+    alerts: () => send("/push/alerts"),
+    setAlerts: (ids) => request("/push/alerts", { method: "POST", body: { ids } }),
   },
   // "Send to my phone": get skips the 15 s memory, the computer checks it every 2 s.
   proof: {

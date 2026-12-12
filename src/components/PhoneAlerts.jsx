@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellRing, CheckCircle2 } from "lucide-react";
+import { BellRing, CheckCircle2, Smartphone } from "lucide-react";
+import { useAuth } from "../lib/AuthContext";
 import { api } from "../lib/api";
 import { isPhone } from "./InstallPrompt";
 
@@ -60,12 +61,81 @@ export default function PhoneAlertsCard() {
       <span className="w-10 h-10 rounded-full bg-white text-primary flex items-center justify-center shrink-0"><BellRing className="w-5 h-5" /></span>
       <div className="flex-1 min-w-[180px]">
         <p className="text-[14px] font-bold text-ink-secondary">Get payment requests on this phone</p>
-        <p className="text-[12.5px] text-ink-mute">When the computer asks for a UPI screenshot, this phone gets an alert: tap it, paste, send.</p>
+        <p className="text-[12.5px] text-ink-mute">Driver payment requests (if the owner picked you) and UPI screenshot requests from the computer come here as alerts.</p>
         {error && <p className="text-[12.5px] text-error mt-1">{error}</p>}
       </div>
       <button onClick={go} disabled={busy} className="h-10 px-4 rounded-lg bg-primary text-white text-[14px] font-semibold disabled:opacity-60 inline-flex items-center gap-1.5">
         <CheckCircle2 className="w-4 h-4" /> {busy ? "Turning on…" : "Turn on"}
       </button>
+    </div>
+  );
+}
+
+// Who gets a phone alert when a driver asks to be paid (name, truck, amount, reason). Owner picks; others see it.
+export function ClaimAlertsCard() {
+  const { user } = useAuth();
+  const [people, setPeople] = useState(null);
+  const [edit, setEdit] = useState(null); // Set of ids while changing
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = () => api.push.alerts().then(setPeople).catch((e) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.push.setAlerts([...edit]);
+      await load();
+      setEdit(null);
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy(false);
+  }
+  if (!people) return error ? <p className="text-error text-sm">{error}</p> : null;
+  const on = people.filter((p) => p.on);
+  const owner = user?.role === "owner";
+  const phones = (n) => (n ? `${n} phone${n === 1 ? "" : "s"}` : "no phone yet");
+  return (
+    <div className="rounded-xl border border-hairline bg-white p-3.5 space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="w-10 h-10 rounded-full bg-[#f5f0ff] text-[#7c3aed] flex items-center justify-center shrink-0"><BellRing className="w-5 h-5" /></span>
+        <div className="flex-1 min-w-[180px]">
+          <p className="text-[14px] font-bold text-ink-secondary">Driver payment alerts</p>
+          <p className="text-[12.5px] text-ink-mute">
+            {on.length ? <>Go to {on.map((p, i) => <span key={p.id}>{i > 0 && ", "}<b className="text-ink-secondary">{p.name}</b> ({phones(p.phones)})</span>)}</> : "Nobody gets them yet."}
+          </p>
+        </div>
+        {owner && !edit && (
+          <button onClick={() => setEdit(new Set(on.map((p) => p.id)))} className="h-9 px-3 rounded-lg border border-hairline text-[13px] font-semibold text-ink-secondary">
+            {on.length ? "Change" : "Choose who"}
+          </button>
+        )}
+      </div>
+      {on.some((p) => !p.phones) && !edit && (
+        <p className="text-[12px] text-[#b45309]">
+          {on.filter((p) => !p.phones).map((p) => p.name).join(", ")}: log in on the phone, open In-Transit &amp; Approvals, tap <b>Turn on</b>. Until then no alert reaches them.
+        </p>
+      )}
+      {edit && (
+        <div className="space-y-1.5 pt-1">
+          {people.map((p) => (
+            <label key={p.id} className="flex items-center gap-3 rounded-lg border border-hairline px-3 h-12">
+              <input type="checkbox" className="w-5 h-5 accent-[#7c3aed]" checked={edit.has(p.id)}
+                onChange={(e) => { const n = new Set(edit); e.target.checked ? n.add(p.id) : n.delete(p.id); setEdit(n); }} />
+              <span className="flex-1 min-w-0 truncate text-[14px] font-semibold text-ink-secondary">{p.name} <span className="font-normal text-ink-mute">· {p.employee_id}</span></span>
+              <span className={`text-[12px] inline-flex items-center gap-1 ${p.phones ? "text-emerald-700" : "text-ink-mute"}`}><Smartphone className="w-3.5 h-3.5" /> {phones(p.phones)}</span>
+            </label>
+          ))}
+          <div className="flex gap-2 pt-1">
+            <button onClick={save} disabled={busy} className="h-10 px-4 rounded-lg bg-[#7c3aed] text-white text-[14px] font-semibold disabled:opacity-60">{busy ? "Saving…" : "Save"}</button>
+            <button onClick={() => setEdit(null)} className="h-10 px-4 rounded-lg border border-hairline text-[14px] font-semibold text-ink-mute">Cancel</button>
+          </div>
+        </div>
+      )}
+      {error && <p className="text-[12.5px] text-error">{error}</p>}
     </div>
   );
 }

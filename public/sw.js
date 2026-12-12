@@ -37,7 +37,7 @@ self.addEventListener("push", (e) => {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       requireInteraction: true,
-      actions: [{ action: "open", title: "Paste screenshot" }],
+      actions: [{ action: "open", title: d.action || "Paste screenshot" }],
     })
   );
 });

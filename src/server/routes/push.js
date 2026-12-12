@@ -40,6 +40,57 @@ async function notifyPhones(userId, payload) {
   return sent.filter(Boolean).length;
 }
 
+// ---------- Driver payment requests ----------
+// Who gets a phone alert when a driver asks to be paid: office logins the owner picked (app_meta row). Nobody until picked.
+const ALERT_ROW = "claim_alerts";
+const alertIds = async () => {
+  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(ALERT_ROW);
+  try {
+    return row ? JSON.parse(row.value).filter(Number.isInteger) : [];
+  } catch {
+    return [];
+  }
+};
+
+// Called after a driver's spend is saved. Never throws: the driver's request is saved whatever happens here.
+export async function notifyClaim(c) {
+  try {
+    const ids = await alertIds();
+    const label = { grease: "Grease", puncture: "Puncture", emergency: "Emergency" }[c.kind] || c.kind;
+    const payload = {
+      title: `${c.driver} asks ₹${Number(c.amount).toLocaleString("en-IN")} · ${label}`,
+      body: [c.vehicle_no, c.lr_no && `${c.lr_no} to ${c.to_location}`, c.note && `“${c.note}”`].filter(Boolean).join(" · ") || "Tap to approve",
+      url: "/in-transit",
+      tag: `claim-${c.id}`,
+      action: "Open to approve",
+    };
+    await Promise.all(ids.map((id) => notifyPhones(id, payload)));
+  } catch (e) {
+    console.error("driver request alert", e);
+  }
+}
+
+// GET /api/push/alerts → office logins, which get driver request alerts, and their phones with alerts on.
+export const alertsList = route(office, async (_req, res) => {
+  const [ids, people] = await Promise.all([
+    alertIds(),
+    db.prepare(
+      `SELECT u.id, u.name, u.employee_id, u.role, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = u.id AND s.phone) AS phones
+         FROM users u WHERE u.role IN ('owner', 'dispatcher') ORDER BY u.name`
+    ).all(),
+  ]);
+  res.json(people.map((p) => ({ ...p, on: ids.includes(p.id) })));
+});
+
+// POST /api/push/alerts { ids } → only the owner chooses.
+export const alertsSet = route({ roles: ["owner"] }, async (req, res) => {
+  const want = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : [];
+  const ok = (await db.prepare("SELECT id FROM users WHERE role IN ('owner', 'dispatcher')").all()).map((u) => u.id);
+  const ids = [...new Set(want.filter((id) => ok.includes(id)))];
+  await db.prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key").run(ALERT_ROW, JSON.stringify(ids));
+  res.json({ ids });
+});
+
 // GET /api/push → { publicKey, phones: this login's phones }
 export const info = route(office, async (req, res) => {
   const [k, n] = await Promise.all([keys(), db.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ? AND phone").get(req.user.id)]);

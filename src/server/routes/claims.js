@@ -1,6 +1,8 @@
 import { db, withTransaction } from "../db.js";
 import { route } from "../auth.js";
+import { after } from "next/server";
 import { cleanPhoto } from "../photo.js";
+import { notifyClaim } from "./push.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { CLAIM_KINDS, MAX_ACCURACY, MAX_CLAIM, claimLabel, tripDone } from "../../lib/claims.js";
 
@@ -67,12 +69,14 @@ export const submitClaim = route(driver, async (req, res) => {
   if (b.kind === "emergency" && !note) return bad("Write what happened");
   const lrId = b.lr_id ? Number(b.lr_id) : null;
   if (lrId && !(await recentTrips(p)).some((t) => t.id === lrId)) return bad("That trip isn't yours. Choose the trip again");
-  await db.prepare(
+  const added = await db.prepare(
     `INSERT INTO driver_claims (client_id, payee_id, vehicle_id, lr_id, kind, amount, note, photo, receipt, qr, lat, lng, accuracy, spent_on)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING`
   ).run(b.client_id, p.id, p.vehicle_id, lrId, b.kind, amount, note, photo, receipt ?? null, qr ?? null, lat, lng, accuracy, todayIST());
   const row = await db.prepare(`${CLAIM_SQL} WHERE c.client_id = ? AND c.payee_id = ?`).get(b.client_id, p.id);
   if (!row) return bad("Please close the app and try again");
+  // Phone alert to the office people chosen for it, after the answer (a retry of the same form sends none).
+  if (added.changes) after(() => notifyClaim(row));
   res.status(201).json(row);
 });
 
