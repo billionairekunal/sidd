@@ -27,6 +27,7 @@ import {
   Fuel,
   Milestone,
   UserCheck,
+  BadgeCheck,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -38,6 +39,7 @@ const NAV_BY_ROLE = {
       section: "Main",
       items: [
         { to: "/", label: "Dashboard", icon: LayoutDashboard },
+        { to: "/in-transit", label: "In-Transit & Approvals", icon: BadgeCheck },
       ],
     },
     {

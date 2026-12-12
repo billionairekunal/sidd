@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Plus, Trash2, Pencil, ChevronDown, ChevronRight, AlertTriangle, Undo2, Wallet, Truck, Users, Route } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
@@ -52,8 +53,10 @@ function defaultMonth() {
 }
 
 export default function Payroll() {
-  const [tab, setTab] = useState("pay");
-  const [month, setMonth] = useState(defaultMonth);
+  // ?tab=line (from In-Transit "Give advance"): this month's line trips.
+  const fromLink = useSearchParams().get("tab") === "line";
+  const [tab, setTab] = useState(fromLink ? "line" : "pay");
+  const [month, setMonth] = useState(() => (fromLink ? todayIST().slice(0, 7) : defaultMonth()));
   return (
     <div className="flex-1 flex flex-col min-w-0">
       <OfficeHeader />

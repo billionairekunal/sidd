@@ -13,7 +13,7 @@ const FUEL_COLS = "f.id, f.vehicle_id, f.lr_id, f.litres, f.amount, f.station_na
 
 // Every round trip with its diesel, oldest first. driverId narrows it to one driver.
 // ponytail: reads 180 days of line LRs each time; store the trips if that gets slow.
-async function load(driverId) {
+export async function load(driverId) {
   const from = daysAgo(180) > DIESEL_START ? daysAgo(180) : DIESEL_START;
   const [lrs, norms, rows, sheets, receipts, people] = await Promise.all([
     db.prepare(`${LR_SQL} AND l.vehicle_id IS NOT NULL AND (l.category = 'line' OR EXISTS (SELECT 1 FROM diesel_trips d WHERE d.lr_id = l.id)) ORDER BY l.lr_date, l.id`).all(from, "2999-12-31"),

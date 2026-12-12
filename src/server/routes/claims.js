@@ -90,12 +90,10 @@ export async function claimPhoto(user, kind, id) {
 // ---------- Office ----------
 
 // GET /api/claims → everything still open, plus the last 60 days.
-export const list = route(office, async (_req, res) => {
-  res.json(
-    await db.prepare(`${CLAIM_SQL} WHERE c.status = 'pending' OR (c.status = 'approved' AND c.paid_on IS NULL) OR c.spent_on >= ? ORDER BY c.id DESC`)
-      .all(new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10))
-  );
-});
+export const openClaims = () =>
+  db.prepare(`${CLAIM_SQL} WHERE c.status = 'pending' OR (c.status = 'approved' AND c.paid_on IS NULL) OR c.spent_on >= ? ORDER BY c.id DESC`)
+    .all(new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10));
+export const list = route(office, async (_req, res) => res.json(await openClaims()));
 
 export const photos = route(office, async (req, res) => {
   const r = await db.prepare("SELECT photo, receipt FROM driver_claims WHERE id = ?").get(req.params.id);

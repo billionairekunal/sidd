@@ -1,0 +1,256 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { BadgeCheck, Fuel, HandCoins, Hourglass, Phone, RefreshCw, Search, TriangleAlert, Truck } from "lucide-react";
+import { api } from "../lib/api";
+import { claimValue } from "../lib/claims";
+import { rupees } from "../lib/expenses";
+import { fmtDate } from "../lib/papers";
+import { DieselBar, litres } from "../components/DieselCard";
+import OfficeHeader from "../components/OfficeHeader";
+import DriverPayments from "./DriverPayments";
+import { Plate } from "./Fleet";
+import { PayDialog } from "./Payroll";
+
+// A trip on the road longer than this many days gets a warning.
+const LONG = { line: 10, local: 2 };
+const daysOn = (from, today) => Math.max(1, Math.round((Date.parse(today) - Date.parse(from)) / 864e5) + 1);
+
+// Office: one page to run the drivers' money. Check and pay what drivers ask for, pay diesel savings,
+// and see every own truck on the road with its advance, spends and diesel.
+export default function InTransit() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [paying, setPaying] = useState(null); // diesel saving being paid
+
+  async function load() {
+    setBusy(true);
+    try {
+      setData(await api.inTransit());
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy(false);
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  const s = useMemo(() => {
+    if (!data) return null;
+    const pending = data.claims.filter((c) => c.status === "pending");
+    const toPay = data.claims.filter((c) => c.status === "approved" && !c.paid_on);
+    const sum = (list) => list.reduce((t, c) => t + claimValue(c), 0);
+    const dieselDue = data.dieselToPay.reduce((t, d) => t + d.amount, 0);
+    const line = data.onRoad.filter((l) => l.category === "line").length;
+    return {
+      pending: pending.length,
+      asked: sum(pending),
+      payCount: toPay.length + data.dieselToPay.length,
+      payDue: sum(toPay) + dieselDue,
+      line,
+      local: data.onRoad.length - line,
+    };
+  }, [data]);
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0">
+      <OfficeHeader />
+      <div className="p-4 md:px-xxl md:py-xl space-y-5">
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">In-Transit & Driver Approvals</h1>
+            <p className="text-[13.5px] text-ink-mute mt-0.5">Every truck on the road, and everything drivers ask to be paid for, on one page.</p>
+          </div>
+          <button onClick={load} disabled={busy} className="h-10 px-4 inline-flex items-center gap-2 rounded-md border border-hairline bg-white text-[14px] font-semibold text-ink-secondary disabled:opacity-60">
+            <RefreshCw className={`w-4 h-4 ${busy ? "animate-spin" : ""}`} /> Refresh
+          </button>
+        </header>
+
+        {error && <p className="text-error text-sm">{error}</p>}
+        {!data ? (
+          !error && <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+              <Stat icon={Hourglass} tone={s.pending ? "red" : "green"} label="Waiting for your OK" value={s.pending} hint={s.pending ? `Drivers asked ${rupees(s.asked)}` : "All checked"} />
+              <Stat icon={HandCoins} tone={s.payCount ? "amber" : "green"} label="Ready to pay" value={rupees(s.payDue)} hint={s.payCount ? `${s.payCount} payment${s.payCount > 1 ? "s" : ""}` : "Nothing to pay"} />
+              <Stat icon={Truck} tone="blue" label="Trucks on the road" value={data.onRoad.length} hint={`${s.line} line · ${s.local} local`} />
+              <Stat icon={BadgeCheck} tone="teal" label="Paid to drivers this month" value={rupees(data.paid.total)}
+                hint={`Advance ${rupees(data.paid.advance)} · Spends ${rupees(data.paid.claims)} · Diesel ${rupees(data.paid.diesel)}`} />
+            </div>
+
+            <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)] gap-6 items-start">
+              <div className="space-y-6 min-w-0">
+                <DriverPayments claims={data.claims} onChanged={load} />
+                {data.dieselToPay.length > 0 && (
+                  <section className="space-y-3 max-w-3xl">
+                    <h2 className="text-[16px] font-bold text-ink-secondary">Diesel saved, to pay ({rupees(data.dieselToPay.reduce((t, d) => t + d.amount, 0))})</h2>
+                    {data.dieselToPay.map((d) => (
+                      <div key={d.id} className="bg-white rounded-xl border border-hairline p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex gap-3 min-w-0">
+                          <span className="w-10 h-10 rounded-xl bg-[#e8f7ee] text-[#16a34a] flex items-center justify-center shrink-0"><Fuel className="w-5 h-5" /></span>
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-semibold text-ink-secondary">{d.driver || "No driver"} · {rupees(d.amount)}</p>
+                            <p className="text-[12.5px] text-ink-mute">
+                              {d.lr_no} to {d.to_location} · saved {litres(d.litres - d.used)} × ₹{d.rate} · finished {fmtDate(d.closed_on)}
+                            </p>
+                          </div>
+                        </div>
+                        <button onClick={() => setPaying(d)} className="h-11 px-5 rounded-lg bg-emerald-600 text-white text-[14px] font-semibold">Pay {rupees(d.amount)}</button>
+                      </div>
+                    ))}
+                  </section>
+                )}
+              </div>
+              <OnRoad trips={data.onRoad} claims={data.claims} today={data.today} />
+            </div>
+          </>
+        )}
+      </div>
+      {paying && (
+        <PayDialog
+          title={`Pay ${paying.driver || paying.vehicle_no}`}
+          amount={paying.amount}
+          onClose={() => setPaying(null)}
+          onConfirm={async (p) => {
+            await api.diesel.act({ lr_id: paying.id, action: "pay", ...p });
+            setPaying(null);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Trucks on the road, the ones with a problem first.
+function OnRoad({ trips, claims, today }) {
+  const [q, setQ] = useState("");
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const rows = useMemo(
+    () =>
+      trips
+        .map((t) => {
+          const mine = claims.filter((c) => c.lr_id === t.id && c.status !== "rejected");
+          const days = daysOn(t.lr_date, today);
+          const issues = [
+            t.category === "line" && !t.given_on && "Advance not given",
+            t.diesel?.left < 0 && `Diesel over by ${litres(-t.diesel.left)}`,
+            days > LONG[t.category] && `${days} days on the road`,
+            mine.some((c) => c.status === "pending") && "Spend to check",
+          ].filter(Boolean);
+          return { ...t, days, issues, spends: mine.reduce((s, c) => s + claimValue(c), 0) };
+        })
+        .sort((a, b) => b.issues.length - a.issues.length || b.days - a.days),
+    [trips, claims, today]
+  );
+  const needle = q.trim().toLowerCase().replace(/[\s-]/g, "");
+  const shown = rows.filter(
+    (t) =>
+      (!onlyIssues || t.issues.length) &&
+      (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.from_location].some((v) => (v || "").toLowerCase().replace(/[\s-]/g, "").includes(needle)))
+  );
+  const withIssues = rows.filter((t) => t.issues.length).length;
+
+  return (
+    <section className="bg-white rounded-xl border border-hairline xl:sticky xl:top-4">
+      <div className="p-4 border-b border-hairline space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[16px] font-bold text-ink-secondary">On the road now ({trips.length})</h2>
+          <button onClick={() => setOnlyIssues(!onlyIssues)} aria-pressed={onlyIssues}
+            className={`h-9 px-3 rounded-full text-[12.5px] font-semibold border ${onlyIssues ? "bg-[#b45309] border-[#b45309] text-white" : "border-hairline text-ink-secondary"}`}>
+            Needs attention {withIssues}
+          </button>
+        </div>
+        <label className="flex items-center gap-2 h-10 px-3 rounded-lg border border-hairline focus-within:border-primary">
+          <Search className="w-4 h-4 text-ink-mute" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Truck, driver, LR or place" className="flex-1 bg-transparent text-[14px] focus:outline-none" />
+        </label>
+      </div>
+      {!shown.length ? (
+        <p className="py-10 text-center text-[13px] text-ink-mute">{trips.length ? "No truck matches." : "No own truck is on the road."}</p>
+      ) : (
+        <ul className="divide-y divide-hairline xl:max-h-[calc(100dvh-220px)] xl:overflow-y-auto">
+          {shown.map((t) => (
+            <li key={t.id} className="p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Plate no={t.vehicle_no} small />
+                    <span className={`h-6 px-2 rounded-md text-[11px] font-bold uppercase flex items-center ${t.category === "line" ? "bg-[#e8f0fe] text-[#1d4ed8]" : "bg-[#f3e8ff] text-[#7e22ce]"}`}>{t.category}</span>
+                  </div>
+                  <p className="text-[14.5px] font-semibold text-ink-secondary truncate">{t.from_location} → {t.to_location}</p>
+                  <p className="text-[12.5px] text-ink-mute">
+                    <Link href={`/lrs/${t.id}`} className="font-semibold text-primary">{t.lr_no}</Link> · since {fmtDate(t.lr_date)} · day {t.days}
+                  </p>
+                </div>
+                {t.driver_phone && (
+                  <a href={`tel:${t.driver_phone}`} aria-label={`Call ${t.driver}`} className="w-10 h-10 rounded-full bg-[#e8f7ee] text-[#16a34a] flex items-center justify-center shrink-0">
+                    <Phone className="w-4 h-4" />
+                  </a>
+                )}
+              </div>
+              <p className="text-[13px] text-ink-secondary">{t.driver || <span className="text-[#b45309]">No driver set</span>}</p>
+              <div className="grid grid-cols-2 gap-2 text-[12px]">
+                <Money label="Trip advance" value={t.given_on ? rupees((t.advance || 0) + (t.maintenance || 0)) : t.category === "line" ? "Not given" : "—"} warn={t.category === "line" && !t.given_on} />
+                <Money label="Driver spends" value={rupees(t.spends)} />
+              </div>
+              {t.diesel && (
+                <div className="space-y-1">
+                  <DieselBar t={t.diesel} />
+                  <p className="text-[11.5px] text-ink-mute">Diesel {litres(t.diesel.used)} used of {litres(t.diesel.litres)}</p>
+                </div>
+              )}
+              {t.issues.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {t.issues.map((i) => (
+                    <span key={i} className="h-7 px-2.5 rounded-full bg-[#fffbec] border border-[#f3df9c] text-[#854d0e] text-[11.5px] font-semibold inline-flex items-center gap-1">
+                      <TriangleAlert className="w-3.5 h-3.5" /> {i}
+                    </span>
+                  ))}
+                  {t.issues.includes("Advance not given") && (
+                    <Link href="/payouts?tab=line" className="h-7 px-2.5 rounded-full bg-primary text-white text-[11.5px] font-semibold inline-flex items-center">Give advance</Link>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const Money = ({ label, value, warn }) => (
+  <div className="rounded-lg bg-surface-container px-2.5 py-1.5">
+    <p className="text-ink-mute">{label}</p>
+    <p className={`text-[14px] font-bold ${warn ? "text-[#b45309]" : "text-ink-secondary"}`}>{value}</p>
+  </div>
+);
+
+const TONES = {
+  blue: "bg-[#e8f0fe] text-[#2563eb]",
+  green: "bg-[#e8f7ee] text-[#16a34a]",
+  red: "bg-[#fdecec] text-[#dc2626]",
+  amber: "bg-[#fff4dc] text-[#b45309]",
+  teal: "bg-[#e3f2f6] text-[#13829f]",
+};
+
+function Stat({ icon: Icon, tone, label, value, hint }) {
+  return (
+    <div className="bg-surface rounded-lg border border-hairline shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-3.5 md:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4">
+      <div className={`w-10 h-10 md:w-12 md:h-12 rounded-lg flex items-center justify-center shrink-0 ${TONES[tone]}`}>
+        <Icon className="w-5 h-5 md:w-6 md:h-6" strokeWidth={1.8} />
+      </div>
+      <div className="min-w-0 w-full">
+        <p className="text-[13px] text-ink-mute">{label}</p>
+        <p className="text-[22px] md:text-[24px] leading-tight font-bold text-ink-secondary">{value}</p>
+        <p className="text-[11.5px] text-ink-mute truncate" title={hint}>{hint}</p>
+      </div>
+    </div>
+  );
+}

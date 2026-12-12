@@ -211,6 +211,7 @@ export const api = {
     receipt: (payload) => request("/diesel/receipt", { method: "POST", body: payload }),
     photo: (id) => request(`/diesel/receipt?id=${id}`),
   },
+  inTransit: () => request("/in-transit"),
   claims: {
     list: () => request("/claims"),
     photos: (id) => request(`/claims/${id}/photo`),
