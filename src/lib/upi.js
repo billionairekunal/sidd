@@ -31,14 +31,17 @@ export async function readQr(dataUrl) {
   return null;
 }
 
-// { pa, pn, params } from a UPI QR's text, or null when it isn't a UPI payment QR.
+// { pa, pn, merchant, params } from a UPI QR's text, or null when it isn't a UPI payment QR.
 export function parseUpi(text) {
   const m = /^upi:\/\/pay\?(.+)$/i.exec(String(text || "").trim());
   if (!m) return null;
   const params = new URLSearchParams(m[1]);
   const pa = params.get("pa") || "";
   if (!/^[\w.-]{1,256}@[a-z][a-z0-9.-]{1,63}$/i.test(pa)) return null;
-  return { pa, pn: params.get("pn") || "", params };
+  // merchant: a shop's business QR (merchant code). GPay refuses pay links to a person's UPI ID "for security reasons";
+  // that is GPay's own rule, so a personal QR is paid by UPI ID or by scanning instead.
+  const mc = params.get("mc") || "";
+  return { pa, pn: params.get("pn") || "", merchant: /^\d{4}$/.test(mc) && mc !== "0000", params };
 }
 
 // Pay links for one QR and amount. tn = note shown in the app. A signed QR (sign=) breaks if changed, so it is used as it is.

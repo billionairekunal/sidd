@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, ClipboardPaste, Download, Wallet, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
+import { BadgeCheck, ClipboardPaste, Copy, Download, Wallet, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
@@ -444,7 +444,7 @@ function ShopQr({ c, amount }) {
     api.claims.photos(c.id).then((d) => setQr(d.qr)).catch(() => {});
   }, [c.id]);
   return (
-    <div className="rounded-xl border-2 border-[#ddd0fb] bg-[#faf7ff] p-3 flex gap-3 items-center">
+    <div className="rounded-xl border-2 border-[#ddd0fb] bg-[#faf7ff] p-3 flex flex-col sm:flex-row gap-3 sm:items-center">
       {qr ? <img src={qr} alt="Shop QR" className="w-28 h-28 rounded-lg object-contain bg-white shrink-0" /> : <span className="w-28 h-28 rounded-lg bg-white shrink-0" />}
       <div className="flex-1 min-w-0 space-y-2">
         <p className="text-[13px] font-bold text-ink-secondary">Pay the shop by its QR{c.driver && ` · ${claimLabel(c.kind)} · ${c.driver}`}</p>
@@ -477,6 +477,16 @@ function ShareQr({ qr, c, amount = claimValue(c) }) {
   }, [qr]);
   const file = useMemo(() => qr && qrFile(qr), [qr]);
   const canShare = typeof navigator !== "undefined" && file && navigator.canShare?.({ files: [file] });
+  const [copied, setCopied] = useState(false);
+  async function copyId() {
+    setMsg("");
+    try {
+      await navigator.clipboard.writeText(upi.pa);
+      setCopied(true);
+    } catch {
+      setMsg(`Couldn't copy. The UPI ID is ${upi.pa}`);
+    }
+  }
   async function share() {
     setMsg("");
     try {
@@ -494,25 +504,31 @@ function ShareQr({ qr, c, amount = claimValue(c) }) {
       {upi === null && <p className="text-[12.5px] text-[#b45309]">This QR can't be read as a UPI QR. Scan the picture in GPay / PhonePe, or ask the driver for a clearer photo.</p>}
       {links && (
         <>
-          <p className="text-[12.5px] text-ink-secondary break-all">Pays <b>{upi.pn || "the shop"}</b> · {upi.pa}</p>
+          <p className="text-[12.5px] text-ink-secondary break-all">
+            Pays <b>{upi.pn || "the shop"}</b> · {upi.pa} · <span className={upi.merchant ? "text-emerald-700" : "text-[#b45309]"}>{upi.merchant ? "shop account" : "personal UPI ID"}</span>
+          </p>
           {where.phone ? (
             <div className="flex flex-wrap gap-2">
               {where.ios ? (
                 <>
-                  <a href={links.gpay} className={`${app} bg-[#1a73e8]`}>Pay {rupees(amount)} in GPay</a>
-                  <a href={links.phonepe} className={`${app} bg-[#5f259f]`}>PhonePe</a>
+                  {upi.merchant && <a href={links.gpay} className={`${app} bg-[#1a73e8]`}>Pay {rupees(amount)} in GPay</a>}
+                  <a href={links.phonepe} className={`${app} bg-[#5f259f]`}>{upi.merchant ? "PhonePe" : `Pay ${rupees(amount)} in PhonePe`}</a>
                   <a href={links.paytm} className={`${app} bg-[#00baf2]`}>Paytm</a>
                 </>
               ) : (
                 <a href={links.upi} className={`${app} bg-emerald-600`}><Wallet className="w-4 h-4" /> Pay {rupees(amount)} in UPI app</a>
               )}
+              <button type="button" onClick={copyId} className="h-10 px-3 rounded-lg border-2 border-[#1a73e8]/40 text-[#1a73e8] text-[13px] font-bold inline-flex items-center gap-1.5">
+                <Copy className="w-4 h-4" /> {copied ? "UPI ID copied" : "Copy UPI ID"}
+              </button>
             </div>
           ) : (
             <p className="text-[12.5px] text-ink-mute">Scan this QR with GPay / PhonePe on your phone, or open this on the phone to pay with one tap.</p>
           )}
           {where.phone && (
             <p className="text-[11.5px] text-ink-mute">
-              {links.amountSet ? `${rupees(links.amountSet)} is filled in.` : `Type ${rupees(amount)} in the app.`} If the app won't take the amount, type it yourself.
+              {links.amountSet ? `${rupees(links.amountSet)} is filled in.` : `Type ${rupees(amount)} in the app.`}{" "}
+              {upi.merchant ? "If GPay says “declined for security reasons”" : "GPay doesn't allow pay links to a personal UPI ID"}: tap <b>Copy UPI ID</b> → open GPay → <b>Pay UPI ID or number</b> → paste → type {rupees(amount)}.
             </p>
           )}
         </>
