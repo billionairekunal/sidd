@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Image as ImageIcon, MapPin, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Image as ImageIcon, ImagePlus, MapPin, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
 import { rupees } from "../lib/expenses";
+import { compressPhoto } from "../lib/image";
 import { fmtDate, todayIST } from "../lib/papers";
 import { askConfirm } from "../components/confirm";
 import { CLAIM_ICON, claimState } from "../components/ClaimLine";
@@ -156,38 +157,175 @@ function Claim({ c, full, onPhotos }) {
   );
 }
 
+// Reject right here (reason needed); Approve opens the approve box.
 function Decide({ c, onDone }) {
-  const [amount, setAmount] = useState(String(c.amount));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function go(action) {
+  const [open, setOpen] = useState(false);
+  async function reject() {
     setBusy(true);
     setError("");
     try {
-      await api.claims.decide(c.id, { action, amount: Number(amount), office_note: note });
+      await api.claims.decide(c.id, { action: "reject", office_note: note });
       await onDone();
     } catch (e) {
       setError(e.message);
     }
     setBusy(false);
   }
-  const box = "h-9 rounded-lg border border-hairline bg-white text-[13px] text-ink-secondary focus-within:border-primary focus:border-primary focus:outline-none";
   return (
     <div className="mt-2.5 pt-2.5 border-t border-hairline">
       <div className="flex flex-wrap items-center gap-2">
-        <label className={`${box} w-[104px] px-2 flex items-center gap-1`}>
-          <span className="text-ink-mute">₹</span>
-          <input inputMode="decimal" aria-label="Amount to approve" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
-            className="w-full min-w-0 bg-transparent font-semibold focus:outline-none" />
-        </label>
-        <input aria-label="Reason" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason to cut or reject (driver sees it)" className={`${box} px-2.5 flex-1 min-w-[180px]`} />
+        <input aria-label="Reason to reject" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason to reject (driver sees it)"
+          className="h-9 px-2.5 flex-1 min-w-[180px] rounded-lg border border-hairline bg-white text-[13px] text-ink-secondary focus:border-primary focus:outline-none" />
         <div className="flex gap-2 w-full sm:w-auto">
-          <button disabled={busy} onClick={() => go("reject")} className="h-9 px-3.5 flex-1 sm:flex-none rounded-lg border border-hairline text-error text-[13px] font-semibold disabled:opacity-60">Reject</button>
-          <button disabled={busy} onClick={() => go("approve")} className="h-9 px-4 flex-[2] sm:flex-none rounded-lg bg-primary text-white text-[13px] font-semibold disabled:opacity-60 whitespace-nowrap">Approve {rupees(amount)}</button>
+          <button disabled={busy} onClick={reject} className="h-9 px-3.5 flex-1 sm:flex-none rounded-lg border border-hairline text-error text-[13px] font-semibold disabled:opacity-60">Reject</button>
+          <button disabled={busy} onClick={() => setOpen(true)} className="h-9 px-4 flex-[2] sm:flex-none rounded-lg bg-primary text-white text-[13px] font-semibold disabled:opacity-60 whitespace-nowrap">Approve {rupees(c.amount)}…</button>
         </div>
       </div>
       {error && <p className="text-error text-[12.5px] mt-1.5">{error}</p>}
+      {open && <Approve c={c} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />}
+    </div>
+  );
+}
+
+const usePayForm = () => {
+  const { user } = useAuth();
+  return useState({ paid_on: todayIST(), paid_by: user?.name || "", mode: "Cash", proof: null });
+};
+
+// Approve, then pay now or keep it for later (grease is usually paid later, with the trip money).
+function Approve({ c, onClose, onDone }) {
+  const [amount, setAmount] = useState(String(c.amount));
+  const [note, setNote] = useState("");
+  const [now, setNow] = useState(c.kind !== "grease");
+  const [pay, setPay] = usePayForm();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [approved, setApproved] = useState(false); // approved, but the payment failed
+  const value = Number(amount) || 0;
+  const cut = value > 0 && value < c.amount;
+  async function go(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (!approved) await api.claims.decide(c.id, { action: "approve", amount: value, office_note: note });
+      setApproved(true);
+      if (now) await api.claims.pay({ ...pay, ids: [c.id], early: true });
+      onDone();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  const label = "block text-[12px] font-semibold text-ink-mute mb-1";
+  const choice = (on) => `text-left rounded-xl border-2 p-3 transition ${on ? "border-primary bg-[#eef6f9]" : "border-hairline bg-white"}`;
+  return (
+    <Modal title={`Approve ${claimLabel(c.kind).toLowerCase()} · ${c.driver}`} onClose={onClose}>
+      <form onSubmit={go} className="space-y-4">
+        <div className="rounded-xl bg-surface-container px-3 py-2.5 text-[13px] text-ink-secondary">
+          <p className="font-semibold">Driver asked {rupees(c.amount)} · {fmtDate(c.spent_on)}</p>
+          <p className="text-ink-mute">{c.lr_no ? `${c.lr_no} to ${c.to_location}` : "No trip"}{c.vehicle_no && ` · ${c.vehicle_no}`}</p>
+          {c.note && <p className="mt-0.5">“{c.note}”</p>}
+        </div>
+        <div className="grid grid-cols-[130px_1fr] gap-2">
+          <label>
+            <span className={label}>Amount to approve</span>
+            <span className="flex items-center gap-1 h-11 px-3 rounded-lg border border-hairline focus-within:border-primary">
+              <span className="text-ink-mute">₹</span>
+              <input inputMode="decimal" disabled={approved} value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+                className="w-full min-w-0 bg-transparent text-[16px] font-bold focus:outline-none" />
+            </span>
+          </label>
+          <label>
+            <span className={label}>{cut ? "Why less? (driver sees it) *" : "Note for driver (optional)"}</span>
+            <input className="input !h-11" disabled={approved} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </div>
+        <div>
+          <span className={label}>When will you pay?</span>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setNow(false)} aria-pressed={!now} className={choice(!now)}>
+              <span className="block text-[14px] font-bold text-ink-secondary">Pay later</span>
+              <span className="block text-[12px] text-ink-mute">Stays in “To pay”, pay with the trip money</span>
+            </button>
+            <button type="button" onClick={() => setNow(true)} aria-pressed={now} className={choice(now)}>
+              <span className="block text-[14px] font-bold text-ink-secondary">Pay now</span>
+              <span className="block text-[12px] text-ink-mute">Give the money now and save it</span>
+            </button>
+          </div>
+        </div>
+        {now && <PayFields f={pay} setF={setPay} />}
+        {approved && error && <p className="text-[12.5px] text-[#854d0e]">Approved. The payment was not saved, so it is in “To pay”.</p>}
+        {error && <p className="text-error text-sm">{error}</p>}
+        <button disabled={busy || !(value >= 1) || (cut && !note.trim())} className={`w-full h-12 rounded-lg text-white font-semibold disabled:opacity-50 ${now ? "bg-emerald-600" : "bg-primary"}`}>
+          {busy ? "Saving…" : now ? `Approve & I have paid ${rupees(value)}` : `Approve ${rupees(value)}, pay later`}
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
+// Date, who paid, how, and our payment screenshot (pick a file or paste it).
+function PayFields({ f, setF }) {
+  const fileRef = useRef(null);
+  const [error, setError] = useState("");
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  async function add(file) {
+    if (!file) return;
+    setError("");
+    try {
+      set("proof", await compressPhoto(file, { maxSide: 1600, maxBytes: 340_000 }));
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  useEffect(() => {
+    const onPaste = (e) => add([...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")));
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+  const label = "block text-[12px] font-semibold text-ink-mute mb-1";
+  return (
+    <div className="space-y-3 rounded-xl border border-hairline p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <label>
+          <span className={label}>Paid on</span>
+          <input type="date" className="input" value={f.paid_on} onChange={(e) => set("paid_on", e.target.value)} required />
+        </label>
+        <label>
+          <span className={label}>Paid by</span>
+          <input className="input" value={f.paid_by} onChange={(e) => set("paid_by", e.target.value)} required />
+        </label>
+      </div>
+      <div>
+        <span className={label}>How</span>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-container">
+          {["Cash", "UPI", "Bank"].map((m) => (
+            <button key={m} type="button" onClick={() => set("mode", m)} aria-pressed={f.mode === m}
+              className={`h-9 rounded-md text-[13px] font-semibold ${f.mode === m ? "bg-white text-ink-secondary shadow-sm" : "text-ink-mute"}`}>{m}</button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className={label}>Payment screenshot {f.mode === "Cash" ? "(optional)" : "(UPI / bank proof)"}</span>
+        {f.proof ? (
+          <div className="flex items-center gap-3 rounded-lg border-2 border-emerald-400/70 p-2">
+            <img src={f.proof} alt="Payment screenshot" className="w-12 h-12 rounded-md object-cover" />
+            <span className="flex-1 text-[13px] font-semibold text-ink-secondary">Screenshot added</span>
+            <button type="button" onClick={() => set("proof", null)} aria-label="Remove screenshot" className="w-9 h-9 flex items-center justify-center text-ink-mute"><X className="w-4 h-4" /></button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => fileRef.current?.click()} className="w-full h-11 rounded-lg border-2 border-dashed border-[#c9d7de] text-primary text-[13.5px] font-semibold flex items-center justify-center gap-2">
+            <ImagePlus className="w-4 h-4" /> Add screenshot <span className="font-normal text-ink-mute hidden sm:inline">or press Ctrl+V</span>
+          </button>
+        )}
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { add(e.target.files[0]); e.target.value = ""; }} />
+        {error && <p className="text-error text-[12.5px] mt-1">{error}</p>}
+      </div>
+      <p className="text-[12px] text-ink-mute">Give the money first, then save. It goes into Expenses by itself.</p>
     </div>
   );
 }
@@ -231,11 +369,9 @@ function Photos({ c, onClose }) {
 }
 
 function Pay({ g, onClose, onDone }) {
-  const { user } = useAuth();
-  const [f, setF] = useState({ paid_on: todayIST(), paid_by: user?.name || "", mode: "Cash" });
+  const [f, setF] = usePayForm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const total = rupees(sum(g.list));
   async function go(e) {
     e.preventDefault();
@@ -249,26 +385,11 @@ function Pay({ g, onClose, onDone }) {
       setBusy(false);
     }
   }
-  const label = "block text-[12px] font-semibold text-ink-mute mb-1";
   return (
     <Modal title={`Pay ${g.first.driver} ${total}`} onClose={onClose}>
       <form onSubmit={go} className="space-y-4">
         {!g.done && <p className="rounded-lg bg-[#fffbec] border border-[#f3df9c] px-3 py-2 text-[13px] text-[#854d0e]">This trip is not finished yet.</p>}
-        <label className="block">
-          <span className={label}>Paid on</span>
-          <input type="date" className="input" value={f.paid_on} onChange={set("paid_on")} required />
-        </label>
-        <label className="block">
-          <span className={label}>Paid by</span>
-          <input className="input" value={f.paid_by} onChange={set("paid_by")} required />
-        </label>
-        <label className="block">
-          <span className={label}>How</span>
-          <select className="input" value={f.mode} onChange={set("mode")}>
-            {["Cash", "UPI", "Bank"].map((m) => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-        <p className="text-[12.5px] text-ink-mute">Give the money first, then save. It is added to Expenses by itself.</p>
+        <PayFields f={f} setF={setF} />
         {error && <p className="text-error text-sm">{error}</p>}
         <button disabled={busy} className="w-full h-12 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-60">{busy ? "Saving…" : `I have paid ${total}`}</button>
       </form>

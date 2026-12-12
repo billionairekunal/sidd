@@ -138,6 +138,9 @@ export const pay = route(office, async (req, res) => {
   if (!ids.length) return res.status(400).json({ error: "Nothing to pay" });
   if (!isDate(b.paid_on)) return res.status(400).json({ error: "Paid date is required" });
   if (!text(b.paid_by, 80)) return res.status(400).json({ error: "Paid by is required" });
+  // proof: our own payment screenshot (UPI / bank), optional; kept on the expense entry.
+  const [proof, proofError] = cleanPhoto(b.proof);
+  if (proofError) return res.status(400).json({ error: `Payment screenshot: ${proofError}` });
   const error = await withTransaction(async () => {
     const marks = ids.map(() => "?").join(",");
     // Locked first, so two people pressing Pay together can't pay twice.
@@ -148,10 +151,10 @@ export const pay = route(office, async (req, res) => {
     if (!b.early && rows.some((c) => c.lr_id && !tripDone(c.trip_status))) return "The trip is not finished yet";
     for (const c of rows) {
       const e = await db.prepare(
-        `INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, created_by)
-         SELECT ?, ?, ?, ?, approved_amount, 'Maintenance & Repairs', vehicle_id, COALESCE(receipt, photo), ? FROM driver_claims WHERE id = ?`
+        `INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, created_by)
+         SELECT ?, ?, ?, ?, approved_amount, 'Maintenance & Repairs', vehicle_id, COALESCE(receipt, photo), ?, ? FROM driver_claims WHERE id = ?`
       ).run(b.paid_on, text(b.paid_by, 80), c.driver,
-        [`${claimLabel(c.kind)} paid by driver`, c.lr_no && `LR ${c.lr_no}`, c.note].filter(Boolean).join(", "), req.user.id, c.id);
+        [`${claimLabel(c.kind)} paid by driver`, c.lr_no && `LR ${c.lr_no}`, c.note].filter(Boolean).join(", "), proof ?? null, req.user.id, c.id);
       await db.prepare("UPDATE driver_claims SET paid_on = ?, paid_by = ?, mode = ?, expense_id = ? WHERE id = ?")
         .run(b.paid_on, text(b.paid_by, 80), text(b.mode, 30), e.lastInsertRowid, c.id);
     }
