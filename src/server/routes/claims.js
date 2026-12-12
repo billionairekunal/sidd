@@ -141,6 +141,13 @@ export const pay = route(office, async (req, res) => {
   // proof: our own payment screenshot (UPI / bank), optional; kept on the expense entry.
   const [proof, proofError] = cleanPhoto(b.proof);
   if (proofError) return res.status(400).json({ error: `Payment screenshot: ${proofError}` });
+  // From a shared GPay / PhonePe screenshot: its transaction id, time and app go on the expense, and one
+  // payment can't be saved twice (same check as Add Expense).
+  const txn = text(b.txn_id, 60);
+  if (txn) {
+    const dup = await db.prepare("SELECT exp_date, paid_to, amount FROM expenses WHERE txn_id = ? LIMIT 1").get(txn);
+    if (dup) return res.status(409).json({ error: `This payment is already saved: ₹${dup.amount} to ${dup.paid_to} on ${dup.exp_date}` });
+  }
   const error = await withTransaction(async () => {
     const marks = ids.map(() => "?").join(",");
     // Locked first, so two people pressing Pay together can't pay twice.
@@ -151,10 +158,10 @@ export const pay = route(office, async (req, res) => {
     if (!b.early && rows.some((c) => c.lr_id && !tripDone(c.trip_status))) return "The trip is not finished yet";
     for (const c of rows) {
       const e = await db.prepare(
-        `INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, created_by)
-         SELECT ?, ?, ?, ?, approved_amount, 'Maintenance & Repairs', vehicle_id, COALESCE(receipt, photo), ?, ? FROM driver_claims WHERE id = ?`
+        `INSERT INTO expenses (exp_date, paid_by, paid_to, reason, amount, category, vehicle_id, photo, payment_photo, txn_id, txn_time, pay_app, created_by)
+         SELECT ?, ?, ?, ?, approved_amount, 'Maintenance & Repairs', vehicle_id, COALESCE(receipt, photo), ?, ?, ?, ?, ? FROM driver_claims WHERE id = ?`
       ).run(b.paid_on, text(b.paid_by, 80), c.driver,
-        [`${claimLabel(c.kind)} paid by driver`, c.lr_no && `LR ${c.lr_no}`, c.note].filter(Boolean).join(", "), proof ?? null, req.user.id, c.id);
+        [`${claimLabel(c.kind)} paid by driver`, c.lr_no && `LR ${c.lr_no}`, c.note].filter(Boolean).join(", "), proof ?? null, txn, text(b.txn_time, 10), text(b.pay_app, 30), req.user.id, c.id);
       await db.prepare("UPDATE driver_claims SET paid_on = ?, paid_by = ?, mode = ?, expense_id = ? WHERE id = ?")
         .run(b.paid_on, text(b.paid_by, 80), text(b.mode, 30), e.lastInsertRowid, c.id);
     }

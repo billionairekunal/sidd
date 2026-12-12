@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft, ArrowRight, Building2, CalendarDays, Camera, Check, ChevronDown, ClipboardPaste, Clock, Ellipsis, FileText, Fuel, HandCoins,
   Hash, ImagePlus, Landmark, Lock, Milestone, PackageOpen, Receipt, ScanLine, Search, Smartphone, Sparkles,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
+import { claimLabel, tripDone } from "../lib/claims";
 import { CATEGORY_KEYS, guessCategory, guessVehicle, rupees } from "../lib/expenses";
 import { compressPhoto } from "../lib/image";
 import { todayIST } from "../lib/papers";
@@ -78,6 +80,8 @@ export default function AddExpense() {
   const blank = () => ({ amount: "", exp_date: todayIST(), txn_time: "", txn_id: "", pay_app: "", paid_to: "", category: "Other", vehicle_id: "", reason: "" });
   const [f, setF] = useState(blank);
   const [picked, setPicked] = useState({ category: false, vehicle_id: false });
+  const [toPay, setToPay] = useState([]); // driver spends the office approved and hasn't paid
+  const [driverPick, setDriverPick] = useState(false);
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
 
@@ -96,6 +100,8 @@ export default function AddExpense() {
         setPayeeReasons(m);
       })
       .catch(() => {});
+    const loadToPay = () => api.claims.list().then((l) => setToPay(l.filter((c) => c.status === "approved" && !c.paid_on))).catch(() => {});
+    loadToPay();
     // Our trucks (local / line) + the transporters' trucks, each tagged with its group for the truck dropdown.
     Promise.all([api.vehicles.list(true), api.transporters.list().catch(() => [])])
       .then(([own, transporters]) =>
@@ -225,7 +231,29 @@ export default function AddExpense() {
     }
   }
 
+  // A driver spend the office approved, paid with this screenshot: no new expense here, the spend's own
+  // payment writes it (one row per spend) with this proof and transaction id.
+  async function payDriver(g) {
+    await api.claims.pay({
+      ids: g.list.map((c) => c.id),
+      paid_on: f.exp_date,
+      paid_by: user.name,
+      mode: f.pay_app || "UPI",
+      proof: photo,
+      txn_id: f.txn_id,
+      txn_time: f.txn_time,
+      pay_app: f.pay_app,
+      early: !g.done,
+    });
+    setToPay((l) => l.filter((c) => !g.list.includes(c)));
+    setDriverPick(false);
+    setSaved({ driverPay: true, amount: g.total, paid_to: g.first.driver, category: g.list.map((c) => claimLabel(c.kind)).join(", "), vehicle_no: g.first.vehicle_no,
+      exp_date: f.exp_date, txn_time: f.txn_time, txn_id: f.txn_id, paid_by: user.name, has_payment_photo: true });
+    setStep(3);
+  }
+
   function again() {
+    api.claims.list().then((l) => setToPay(l.filter((c) => c.status === "approved" && !c.paid_on))).catch(() => {});
     setF(blank());
     setPicked({ category: false, vehicle_id: false });
     setPhoto(null);
@@ -365,11 +393,22 @@ export default function AddExpense() {
                       <b className="text-ink-secondary">Note on payment:</b> {scan.note}
                     </p>
                   )}
+                  {toPay.length > 0 && (
+                    <button onClick={() => setDriverPick(true)} className="w-full rounded-2xl bg-white border-2 border-[#ddd0fb] px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition">
+                      <span className="w-10 h-10 rounded-xl bg-[#f5f0ff] text-[#7c3aed] flex items-center justify-center shrink-0"><HandCoins className="w-5 h-5" /></span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[14px] font-bold text-ink-secondary">Paid a driver for an approved spend?</span>
+                        <span className="block text-[12px] text-ink-mute">Pick it ({toPay.length} approved, waiting for payment)</span>
+                      </span>
+                      <ArrowRight className="w-4 h-4 text-[#7c3aed]" />
+                    </button>
+                  )}
                 </>
               )}
             </div>
           )}
           {error && <Warn>{error}</Warn>}
+          {driverPick && <DriverPay claims={toPay} f={f} scan={scan} onClose={() => setDriverPick(false)} onPay={payDriver} />}
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && loadPhoto(e.target.files[0])} />
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.target.files[0] && loadPhoto(e.target.files[0])} />
         </Pane>
@@ -466,7 +505,7 @@ export default function AddExpense() {
               <Check className="w-12 h-12" strokeWidth={3} />
             </span>
           </div>
-          <p className="mt-6 text-[13px] font-bold uppercase tracking-[0.16em] text-emerald-600">Expense saved</p>
+          <p className="mt-6 text-[13px] font-bold uppercase tracking-[0.16em] text-emerald-600">{saved.driverPay ? "Driver paid · added to Expenses" : "Expense saved"}</p>
           <p className="mt-1 text-[40px] font-extrabold tracking-tight text-ink-secondary">{rupees(saved.amount)}</p>
           <p className="text-[15px] text-ink-mute">
             to <b className="text-ink-secondary">{saved.paid_to}</b> · {saved.category}
@@ -494,6 +533,100 @@ export default function AddExpense() {
     </Shell>
   );
 }
+
+// Approved driver spends waiting for payment, one row per driver + trip (as in "To pay"). The ones whose total is
+// the screenshot's amount, or whose driver is the screenshot's name, come first. Pick one → check → pay.
+function DriverPay({ claims, f, scan, onClose, onPay }) {
+  const [pick, setPick] = useState(null);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const amount = Number(f.amount) || 0;
+  const name = norm(f.paid_to);
+  const groups = Object.values(
+    claims.reduce((m, c) => {
+      const g = (m[`${c.payee_id}_${c.lr_id}`] ??= { first: c, list: [], total: 0, done: !c.lr_id || tripDone(c.trip_status) });
+      g.list.push(c);
+      g.total += c.approved_amount;
+      return m;
+    }, {})
+  ).map((g) => {
+    const first = norm(g.first.driver).split(" ")[0];
+    return { ...g, amountOk: Math.abs(g.total - amount) < 1, nameOk: !!first && first.length > 2 && name.split(" ").includes(first) };
+  }).sort((a, b) => b.amountOk + b.nameOk - (a.amountOk + a.nameOk) || b.amountOk - a.amountOk);
+  const failed = scan?.status === "failed";
+  const needSure = pick && (!pick.amountOk || failed);
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await onPay(pick);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  }
+  // Portal: the page's animated pane would otherwise keep it under the "Looks right" bar.
+  return createPortal(
+    <div className="fixed inset-0 z-[60] bg-black/45 flex items-end sm:items-center justify-center" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Pay an approved driver spend" onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-canvas-soft rounded-t-3xl sm:rounded-3xl p-5 pb-[max(20px,env(safe-area-inset-bottom))] space-y-3 anim-in">
+        <div className="flex items-center gap-2">
+          {pick && <button onClick={() => { setPick(null); setSure(false); setError(""); }} aria-label="Back" className="w-9 h-9 rounded-xl flex items-center justify-center text-ink-secondary"><ArrowLeft className="w-5 h-5" /></button>}
+          <p className="flex-1 text-[17px] font-extrabold text-ink-secondary">{pick ? "Pay with this screenshot" : "Approved driver spends"}</p>
+          <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-xl flex items-center justify-center text-ink-mute"><X className="w-5 h-5" /></button>
+        </div>
+        {!pick ? (
+          <>
+            <p className="text-[12.5px] text-ink-mute">Screenshot: <b className="text-ink-secondary">{rupees(amount)}</b>{f.paid_to && <> to <b className="text-ink-secondary">{f.paid_to}</b></>}. Only spends the office approved show here.</p>
+            {groups.map((g) => (
+              <button key={g.first.id} onClick={() => setPick(g)} className={`w-full text-left rounded-2xl bg-white border-2 p-3.5 active:scale-[0.99] transition ${g.amountOk ? "border-emerald-400" : "border-hairline"}`}>
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="text-[15px] font-bold text-ink-secondary truncate">{g.first.driver}</span>
+                  <span className="text-[16px] font-extrabold text-ink-secondary shrink-0">{rupees(g.total)}</span>
+                </span>
+                <span className="block text-[12.5px] text-ink-mute">
+                  {g.list.map((c) => claimLabel(c.kind)).join(", ")} · {g.first.vehicle_no || "No truck"} · {g.first.lr_id ? `${g.first.lr_no} to ${g.first.to_location}` : "No trip"}
+                </span>
+                <span className="flex flex-wrap gap-1.5 mt-1.5">
+                  {g.amountOk && <Tag tone="green">Amount matches</Tag>}
+                  {g.nameOk && <Tag tone="green">Name matches</Tag>}
+                  {!g.done && <Tag>Trip not finished</Tag>}
+                </span>
+              </button>
+            ))}
+          </>
+        ) : (
+          <>
+            <div className="rounded-2xl bg-white border border-hairline p-4 space-y-1">
+              <p className="text-[13px] text-ink-mute">Pay <b className="text-ink-secondary">{pick.first.driver}</b>{pick.first.vehicle_no && ` · ${pick.first.vehicle_no}`}</p>
+              <p className="text-[30px] font-extrabold text-ink-secondary leading-tight">{rupees(pick.total)}</p>
+              {pick.list.map((c) => (
+                <p key={c.id} className="text-[12.5px] text-ink-mute">{claimLabel(c.kind)} · {rupees(c.approved_amount)}{c.note ? ` · “${c.note}”` : ""}</p>
+              ))}
+              <p className="text-[12.5px] text-ink-mute">{pick.first.lr_id ? `${pick.first.lr_no} to ${pick.first.to_location}` : "No trip"} · paid on {f.exp_date}{f.txn_id && ` · ${f.txn_id}`}</p>
+            </div>
+            {!pick.amountOk && <Warn tone="amber">The screenshot shows {rupees(amount)}, but the approved amount is {rupees(pick.total)}. {rupees(pick.total)} will be saved.</Warn>}
+            {failed && <Warn>This payment shows as FAILED.</Warn>}
+            {!pick.done && <Warn tone="amber">This trip is not finished yet. You are paying early.</Warn>}
+            {needSure && (
+              <label className="flex items-center gap-3 rounded-2xl bg-white border border-hairline px-4 py-3 text-[13.5px] font-semibold text-ink-secondary">
+                <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="w-5 h-5 accent-[#13829f]" /> Yes, this screenshot is for this spend
+              </label>
+            )}
+            {error && <Warn>{error}</Warn>}
+            <Next onClick={go} disabled={busy || (needSure && !sure)} tone="save">{busy ? "Saving…" : `Pay ${rupees(pick.total)} with this screenshot`}</Next>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+const Tag = ({ tone, children }) => (
+  <span className={`h-6 px-2 rounded-[999px] text-[11px] font-bold flex items-center ${tone === "green" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{children}</span>
+);
 
 const Saved = ({ icon: Icon, children }) => (
   <span className="h-7 px-3 rounded-[999px] bg-emerald-50 text-emerald-700 text-[12px] font-semibold flex items-center gap-1.5">
