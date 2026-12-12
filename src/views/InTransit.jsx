@@ -132,23 +132,39 @@ const WRONG_DATE = 60;
 // A truck standing longer than this many days gets a warning.
 const IDLE_WARN = 3;
 const SHOW = [["road", "On the road"], ["idle", "Standing idle"], ["all", "All trucks"]];
+// How the trucks list is ordered; "driver" and "truck" also put that name first on each card.
+const SORTS = [["attention", "Needs attention first"], ["driver", "Driver name (A–Z)"], ["truck", "Truck number"], ["days", "Most days first"]];
+const abc = (a, b) => (a || "\uffff").localeCompare(b || "\uffff", "en", { numeric: true, sensitivity: "base" });
+const ORDER = {
+  attention: (a, b) => b.issues.length - a.issues.length || (b.days ?? 1e9) - (a.days ?? 1e9),
+  driver: (a, b) => abc(a.driver, b.driver) || abc(a.vehicle_no, b.vehicle_no),
+  truck: (a, b) => abc(a.vehicle_no, b.vehicle_no),
+  days: (a, b) => (b.days ?? 1e9) - (a.days ?? 1e9),
+};
 const compactKey = (s) => (s || "").toLowerCase().replace(/[\s-]/g, "");
 
-// Own trucks: on the road (with advance, spends, diesel) and standing idle (with their last trip). Problems first.
+// Own trucks: on the road (with advance, spends, diesel) and standing idle (with their last trip), in the order picked.
 function Trucks({ onRoad, idle, claims, today }) {
   const [show, setShow] = useState("road");
   const [view, setView] = useState("detailed");
-  const [driver, setDriver] = useState("");
+  const [sort, setSort] = useState("attention");
   const [q, setQ] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
   useEffect(() => {
     const v = localStorage.getItem("transit_view");
     if (v === "compact") setView(v);
+    const o = localStorage.getItem("transit_sort");
+    if (ORDER[o]) setSort(o);
   }, []);
   const pickView = (v) => {
     setView(v);
     localStorage.setItem("transit_view", v);
   };
+  const pickSort = (o) => {
+    setSort(o);
+    localStorage.setItem("transit_sort", o);
+  };
+  const byDriver = sort === "driver";
 
   const all = useMemo(() => {
     const road = onRoad.map((t) => {
@@ -171,19 +187,18 @@ function Trucks({ onRoad, idle, claims, today }) {
       ].filter(Boolean);
       return { ...v, key: `i${v.vehicle_id}`, road: false, days, issues };
     });
-    const byIssues = (a, b) => b.issues.length - a.issues.length || (b.days ?? 1e9) - (a.days ?? 1e9);
-    return { road: road.sort(byIssues), idle: stand.sort(byIssues) };
+    return { road, idle: stand };
   }, [onRoad, idle, claims, today]);
 
   const list = show === "road" ? all.road : show === "idle" ? all.idle : [...all.road, ...all.idle];
-  const drivers = [...new Set([...all.road, ...all.idle].map((t) => t.driver).filter(Boolean))].sort();
   const needle = compactKey(q);
-  const shown = list.filter(
-    (t) =>
-      (!onlyIssues || t.issues.length) &&
-      (!driver || t.driver === driver) &&
-      (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.from_location, t.last_lr_no, t.last_to].some((v) => compactKey(v).includes(needle)))
-  );
+  const shown = list
+    .filter(
+      (t) =>
+        (!onlyIssues || t.issues.length) &&
+        (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.from_location, t.last_lr_no, t.last_to].some((v) => compactKey(v).includes(needle)))
+    )
+    .sort(ORDER[sort]);
   const withIssues = list.filter((t) => t.issues.length).length;
   const counts = { road: all.road.length, idle: all.idle.length, all: all.road.length + all.idle.length };
   const select = "h-10 px-2.5 rounded-lg border border-hairline bg-white text-[13.5px] text-ink-secondary min-w-0";
@@ -201,13 +216,12 @@ function Trucks({ onRoad, idle, claims, today }) {
         </div>
         <label className="flex items-center gap-2 h-10 px-3 rounded-lg border border-hairline focus-within:border-primary">
           <Search className="w-4 h-4 text-ink-mute" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Truck number, LR or place" className="flex-1 min-w-0 bg-transparent text-[14px] focus:outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search truck, driver, LR or place" className="flex-1 min-w-0 bg-transparent text-[14px] focus:outline-none" />
           {q && <button onClick={() => setQ("")} aria-label="Clear search" className="text-ink-mute"><X className="w-4 h-4" /></button>}
         </label>
         <div className="grid grid-cols-2 gap-2">
-          <select value={driver} onChange={(e) => setDriver(e.target.value)} aria-label="Driver" className={select}>
-            <option value="">All drivers</option>
-            {drivers.map((d) => <option key={d}>{d}</option>)}
+          <select value={sort} onChange={(e) => pickSort(e.target.value)} aria-label="Sort by" className={select}>
+            {SORTS.map(([k, label]) => <option key={k} value={k}>Sort: {label}</option>)}
           </select>
           <select value={view} onChange={(e) => pickView(e.target.value)} aria-label="View" className={select}>
             <option value="detailed">Detailed view</option>
@@ -229,7 +243,10 @@ function Trucks({ onRoad, idle, claims, today }) {
               <span className={`absolute -top-1.5 -right-1.5 min-w-6 h-6 px-1.5 rounded-full text-[11.5px] font-bold flex items-center justify-center ${t.issues.length ? "bg-[#dc2626] text-white" : "bg-[#e8f7ee] text-[#16a34a]"}`}>
                 {t.issues.length || "✓"}
               </span>
-              <span className="block text-[13.5px] font-bold text-ink-secondary tracking-wide">{t.vehicle_no}</span>
+              <span className={`block text-[13.5px] font-bold truncate pr-3 ${byDriver && !t.driver ? "text-[#b45309]" : "text-ink-secondary"} ${byDriver ? "" : "tracking-wide"}`}>
+                {byDriver ? t.driver || "No driver" : t.vehicle_no}
+              </span>
+              <span className="block text-[11.5px] text-ink-secondary truncate">{byDriver ? t.vehicle_no : t.driver || "No driver"}</span>
               <span className="block text-[11.5px] text-ink-mute truncate">
                 {t.road ? `→ ${t.to_location} · day ${t.days}` : t.days == null ? "Idle · no trip" : `Idle ${t.days} d`}
               </span>
@@ -242,6 +259,7 @@ function Trucks({ onRoad, idle, claims, today }) {
             <li key={t.key} className="p-4 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
+                  {byDriver && <p className={`text-[16px] font-bold ${t.driver ? "text-ink-secondary" : "text-[#b45309]"}`}>{t.driver || "No driver set"}</p>}
                   <div className="flex items-center gap-2 flex-wrap">
                     <Plate no={t.vehicle_no} small />
                     {t.category && <span className={`h-6 px-2 rounded-md text-[11px] font-bold uppercase flex items-center ${t.category === "line" ? "bg-[#e8f0fe] text-[#1d4ed8]" : "bg-[#f3e8ff] text-[#7e22ce]"}`}>{t.category}</span>}
@@ -268,7 +286,7 @@ function Trucks({ onRoad, idle, claims, today }) {
                   </a>
                 )}
               </div>
-              <p className="text-[13px] text-ink-secondary">{t.driver || <span className="text-[#b45309]">No driver set</span>}</p>
+              {!byDriver && <p className="text-[13px] text-ink-secondary">{t.driver || <span className="text-[#b45309]">No driver set</span>}</p>}
               {t.road && (
                 <div className="grid grid-cols-2 gap-2 text-[12px]">
                   <Money label="Trip advance" value={t.given_on ? rupees((t.advance || 0) + (t.maintenance || 0)) : t.category === "line" ? "Not given" : "—"} warn={t.category === "line" && !t.given_on} />
