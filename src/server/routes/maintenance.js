@@ -192,7 +192,7 @@ export const myKmHistory = route(requireRole(["driver"]), async (req, res) => {
 // One photo of the driver's truck: ?kind=km|fuel|maintenance&id= (or of his own spend: claim|claim_receipt)
 const PHOTO_OF = { km: ["driver_vehicle_km", "photo"], fuel: ["driver_fuel_log", "receipt_photo"], maintenance: ["driver_maintenance_log", "photo"] };
 export const myPhoto = route(requireRole(["driver"]), async (req, res) => {
-  if (["claim", "claim_receipt"].includes(req.query.kind)) {
+  if (["claim", "claim_receipt", "claim_qr"].includes(req.query.kind)) {
     const c = await claimPhoto(req.user, req.query.kind, Number(req.query.id) || 0);
     return c?.photo ? res.json({ photo: c.photo }) : res.status(404).json({ error: "Photo not found" });
   }

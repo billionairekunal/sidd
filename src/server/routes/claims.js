@@ -13,7 +13,7 @@ const me = (user) => db.prepare("SELECT id, vehicle_id FROM payees WHERE user_id
 // No photos in lists (big): they load when tapped.
 const CLAIM_SQL = `
   SELECT c.id, c.payee_id, c.lr_id, c.kind, c.amount, c.approved_amount, c.note, c.status, c.office_note, c.spent_on, c.created_at,
-         c.paid_on, c.paid_by, c.mode, c.lat, c.lng, c.accuracy, c.receipt IS NOT NULL AS has_receipt,
+         c.paid_on, c.paid_by, c.mode, c.lat, c.lng, c.accuracy, c.receipt IS NOT NULL AS has_receipt, c.qr IS NOT NULL AS has_qr,
          p.name AS driver, v.vehicle_no, l.lr_no, l.from_location, l.to_location, l.status AS trip_status,
          CASE WHEN s.given_on IS NOT NULL THEN s.maintenance ELSE 0 END AS maintenance_given,
          e.payment_photo IS NOT NULL AS has_pay_proof, e.txn_id
@@ -58,6 +58,8 @@ export const submitClaim = route(driver, async (req, res) => {
   if (photoError || !photo) return bad(photoError || "Click a live photo");
   const [receipt, receiptError] = cleanPhoto(b.receipt);
   if (receiptError) return bad(`Receipt: ${receiptError}`);
+  const [qr, qrError] = cleanPhoto(b.qr);
+  if (qrError) return bad(`Shop QR: ${qrError}`);
   const { lat, lng, accuracy } = b;
   if (![lat, lng, accuracy].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || accuracy < 0) return bad("Location is needed. Turn on GPS and click the photo again");
   if (accuracy > MAX_ACCURACY) return bad("Location is not exact. Turn on precise location and click the photo again");
@@ -66,9 +68,9 @@ export const submitClaim = route(driver, async (req, res) => {
   const lrId = b.lr_id ? Number(b.lr_id) : null;
   if (lrId && !(await recentTrips(p)).some((t) => t.id === lrId)) return bad("That trip isn't yours. Choose the trip again");
   await db.prepare(
-    `INSERT INTO driver_claims (client_id, payee_id, vehicle_id, lr_id, kind, amount, note, photo, receipt, lat, lng, accuracy, spent_on)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING`
-  ).run(b.client_id, p.id, p.vehicle_id, lrId, b.kind, amount, note, photo, receipt ?? null, lat, lng, accuracy, todayIST());
+    `INSERT INTO driver_claims (client_id, payee_id, vehicle_id, lr_id, kind, amount, note, photo, receipt, qr, lat, lng, accuracy, spent_on)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING`
+  ).run(b.client_id, p.id, p.vehicle_id, lrId, b.kind, amount, note, photo, receipt ?? null, qr ?? null, lat, lng, accuracy, todayIST());
   const row = await db.prepare(`${CLAIM_SQL} WHERE c.client_id = ? AND c.payee_id = ?`).get(b.client_id, p.id);
   if (!row) return bad("Please close the app and try again");
   res.status(201).json(row);
@@ -82,10 +84,10 @@ export const cancelClaim = route(driver, async (req, res) => {
   res.status(204).end();
 });
 
-// One of his own photos (kind: claim | claim_receipt), for /api/driver/photo.
+// One of his own photos (kind: claim | claim_receipt | claim_qr), for /api/driver/photo.
 export async function claimPhoto(user, kind, id) {
   const p = await me(user);
-  return db.prepare(`SELECT ${kind === "claim" ? "photo" : "receipt"} AS photo FROM driver_claims WHERE id = ? AND payee_id = ?`).get(id, p?.id ?? 0);
+  return db.prepare(`SELECT ${{ claim: "photo", claim_qr: "qr" }[kind] || "receipt"} AS photo FROM driver_claims WHERE id = ? AND payee_id = ?`).get(id, p?.id ?? 0);
 }
 
 // ---------- Office ----------
@@ -98,7 +100,7 @@ export const list = route(office, async (_req, res) => res.json(await openClaims
 
 export const photos = route(office, async (req, res) => {
   // pay_proof: our own UPI screenshot, kept on the expense the payment made.
-  const r = await db.prepare("SELECT c.photo, c.receipt, e.payment_photo AS pay_proof FROM driver_claims c LEFT JOIN expenses e ON e.id = c.expense_id WHERE c.id = ?").get(req.params.id);
+  const r = await db.prepare("SELECT c.photo, c.receipt, c.qr, e.payment_photo AS pay_proof FROM driver_claims c LEFT JOIN expenses e ON e.id = c.expense_id WHERE c.id = ?").get(req.params.id);
   if (!r) return res.status(404).json({ error: "Not found" });
   res.json(r);
 });

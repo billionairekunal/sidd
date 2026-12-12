@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, Image as ImageIcon, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BadgeCheck, Download, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
@@ -148,6 +148,7 @@ function Claim({ c, full, onPhotos }) {
           <span>{fmtDate(c.spent_on)}{full && (c.lr_no ? ` · ${c.lr_no} to ${c.to_location}` : " · No trip")}</span>
           <span className={`font-semibold ${tone}`}>{state}</span>
           <button onClick={() => onPhotos()} className={link}><ImageIcon className="w-3.5 h-3.5" /> {c.has_receipt ? "Photo + receipt" : "Photo"}</button>
+          {c.has_qr && <button onClick={() => onPhotos("qr")} className={`${link} !text-[#7c3aed]`}><QrCode className="w-3.5 h-3.5" /> Shop QR</button>}
           {c.has_pay_proof && <button onClick={() => onPhotos("pay")} className={`${link} !text-emerald-700`}><BadgeCheck className="w-3.5 h-3.5" /> Payment SS</button>}
           <a href={mapLink(c)} target="_blank" rel="noreferrer" className={link}><MapPin className="w-3.5 h-3.5" /> Map</a>
         </p>
@@ -259,6 +260,7 @@ function Approve({ c, onClose, onDone }) {
             </button>
           </div>
         </div>
+        {now && c.has_qr && <ShopQr c={c} />}
         {now && <PayFields f={pay} setF={setPay} ask={{ label: `${claimLabel(c.kind)} · ${c.driver}${c.vehicle_no ? ` · ${c.vehicle_no}` : ""}`, amount: value }} />}
         {approved && error && <p className="text-[12.5px] text-[#854d0e]">Approved. The payment was not saved, so it is in “To pay”.</p>}
         {error && <p className="text-error text-sm">{error}</p>}
@@ -385,7 +387,7 @@ function Photos({ c, start = "photo", onClose }) {
   useEffect(() => {
     api.claims.photos(c.id).then(setD).catch((e) => setError(e.message));
   }, [c.id]);
-  const shots = d ? [["photo", "Live photo", d.photo], ["receipt", "Receipt", d.receipt], ...(c.paid_on ? [["pay", "Our payment", d.pay_proof]] : [])] : [];
+  const shots = d ? [["photo", "Live photo", d.photo], ["receipt", "Receipt", d.receipt], ...(c.has_qr ? [["qr", "Shop QR", d.qr]] : []), ...(c.paid_on ? [["pay", "Our payment", d.pay_proof]] : [])] : [];
   const [, name, src] = shots.find(([k]) => k === pick) || [];
   return (
     <Modal title={`${claimLabel(c.kind)} · ${c.driver}`} onClose={onClose} wide>
@@ -393,7 +395,7 @@ function Photos({ c, start = "photo", onClose }) {
         <p className="py-10 text-center text-sm text-ink-mute">{error || "Loading…"}</p>
       ) : (
         <div className="space-y-3">
-          <div className={`grid ${shots.length > 2 ? "grid-cols-3" : "grid-cols-2"} gap-1 p-1 rounded-lg bg-surface-container`} role="tablist">
+          <div className="grid gap-1 p-1 rounded-lg bg-surface-container" style={{ gridTemplateColumns: `repeat(${shots.length}, minmax(0, 1fr))` }} role="tablist">
             {shots.map(([k, label, s]) => (
               <button key={k} role="tab" aria-selected={pick === k} disabled={!s} onClick={() => { setPick(k); setZoom(false); }}
                 className={`h-11 rounded-md text-[14px] font-semibold disabled:opacity-40 ${pick === k ? "bg-white text-ink-secondary shadow-sm" : "text-ink-mute"}`}>
@@ -405,6 +407,7 @@ function Photos({ c, start = "photo", onClose }) {
             <img src={src} alt={name} onClick={() => setZoom(!zoom)}
               className={zoom ? "max-w-none w-[200%] cursor-zoom-out" : "w-full max-h-[70dvh] object-contain cursor-zoom-in"} />
           </div>
+          {pick === "qr" && <ShareQr qr={src} c={c} />}
           <p className="text-[12px] text-ink-mute">{zoom ? "Tap the picture again to fit it" : "Tap the picture to zoom in"}</p>
           <a href={mapLink(c)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-10 text-[14px] font-semibold text-primary">
             <MapPin className="w-4 h-4" /> See the place on the map (within {Math.round(c.accuracy)} m)
@@ -412,6 +415,62 @@ function Photos({ c, start = "photo", onClose }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+// The shop's UPI QR the driver sent: the office pays the shop directly. Phone: Share → GPay / PhonePe scans it.
+// Computer: scan the QR on the screen with the phone.
+function ShopQr({ c }) {
+  const [qr, setQr] = useState(null);
+  useEffect(() => {
+    api.claims.photos(c.id).then((d) => setQr(d.qr)).catch(() => {});
+  }, [c.id]);
+  return (
+    <div className="rounded-xl border-2 border-[#ddd0fb] bg-[#faf7ff] p-3 flex gap-3 items-center">
+      {qr ? <img src={qr} alt="Shop QR" className="w-28 h-28 rounded-lg object-contain bg-white shrink-0" /> : <span className="w-28 h-28 rounded-lg bg-white shrink-0" />}
+      <div className="flex-1 min-w-0 space-y-2">
+        <p className="text-[13px] font-bold text-ink-secondary">Pay the shop by its QR{c.driver && ` · ${claimLabel(c.kind)} · ${c.driver}`}</p>
+        {qr && <ShareQr qr={qr} c={c} />}
+      </div>
+    </div>
+  );
+}
+
+// dataURL → a file the share sheet can hand to GPay / PhonePe (made without waiting, so the tap still counts).
+function qrFile(qr) {
+  const [head, data] = qr.split(",");
+  const type = head.slice(5, head.indexOf(";"));
+  const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+  return new File([bytes], `shop-qr.${type.split("/")[1] || "jpg"}`, { type });
+}
+
+function ShareQr({ qr, c }) {
+  const [msg, setMsg] = useState("");
+  const file = useMemo(() => qr && qrFile(qr), [qr]);
+  const canShare = typeof navigator !== "undefined" && file && navigator.canShare?.({ files: [file] });
+  async function share() {
+    setMsg("");
+    try {
+      await navigator.share({ files: [file], title: "Shop QR", text: `${claimLabel(c.kind)} · ${c.driver} · ${rupees(claimValue(c))}` });
+    } catch (e) {
+      if (e.name !== "AbortError") setMsg("Couldn't share. Save the QR and open it in GPay / PhonePe.");
+    }
+  }
+  if (!file) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {canShare ? (
+        <button type="button" onClick={share} className="h-10 px-4 rounded-lg bg-[#7c3aed] text-white text-[13.5px] font-bold inline-flex items-center gap-1.5">
+          <Share2 className="w-4 h-4" /> Share to GPay / PhonePe
+        </button>
+      ) : (
+        <p className="text-[12.5px] text-ink-mute">Scan this QR from the screen with GPay / PhonePe on your phone.</p>
+      )}
+      <a href={qr} download={file.name} className="h-10 px-3 rounded-lg border border-hairline text-[13px] font-semibold text-ink-secondary inline-flex items-center gap-1.5">
+        <Download className="w-4 h-4" /> Save
+      </a>
+      {msg && <p className="w-full text-[12px] text-error">{msg}</p>}
+    </div>
   );
 }
 
@@ -436,6 +495,7 @@ function Pay({ g, onClose, onDone }) {
     <Modal title={`Pay ${g.first.driver} ${total}`} onClose={onClose}>
       <form onSubmit={go} className="space-y-4">
         {!g.done && <p className="rounded-lg bg-[#fffbec] border border-[#f3df9c] px-3 py-2 text-[13px] text-[#854d0e]">This trip is not finished yet.</p>}
+        {g.list.filter((c) => c.has_qr).map((c) => <ShopQr key={c.id} c={c} />)}
         <PayFields f={f} setF={setF} ask={{ label: `${g.list.map((c) => claimLabel(c.kind)).join(", ")} · ${g.first.driver}`, amount: sum(g.list) }} />
         {error && <p className="text-error text-sm">{error}</p>}
         <button disabled={busy} className="w-full h-12 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-60">{busy ? "Saving…" : `I have paid ${total}`}</button>

@@ -39,6 +39,7 @@ export default function ClaimLine({ c, onCancel }) {
         <div className="flex flex-wrap gap-2 mt-2">
           <LogPhoto kind="claim" id={c.id} />
           {c.has_receipt && <LogPhoto kind="claim_receipt" id={c.id} label="Receipt" />}
+          {c.has_qr && <LogPhoto kind="claim_qr" id={c.id} label="Shop QR" />}
           {onCancel && c.status === "pending" && (
             <button onClick={() => onCancel(c)} className="h-10 px-3 rounded-lg text-error text-[12.5px] font-semibold">
               Cancel

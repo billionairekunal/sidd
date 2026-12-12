@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, CheckCircle2, MapPin, ReceiptText, X } from "lucide-react";
+import { Camera, CheckCircle2, MapPin, QrCode, ReceiptText, X } from "lucide-react";
 import { api } from "../lib/api";
 import { compressPhoto } from "../lib/image";
 import { CLAIM_KINDS, claimLabel, mapLink } from "../lib/claims";
@@ -10,13 +10,12 @@ import { rupees } from "../lib/expenses";
 import { fmtDate } from "../lib/papers";
 import LiveCamera from "../components/LiveCamera";
 
-const blank = () => ({ client_id: crypto.randomUUID(), amount: "", note: "", lr_id: "", shot: null, receipt: null });
+const blank = () => ({ client_id: crypto.randomUUID(), amount: "", note: "", lr_id: "", shot: null, receipt: null, qr: null });
 
 // Grease / Puncture / Emergency: money the driver paid himself, to get back after the trip.
 // One form for all three, so changing the tab keeps what was filled.
 export default function DriverClaim({ kind }) {
   const router = useRouter();
-  const receiptRef = useRef(null);
   const [f, setF] = useState(blank);
   const [trips, setTrips] = useState([]);
   const [truck, setTruck] = useState("");
@@ -44,11 +43,12 @@ export default function DriverClaim({ kind }) {
     if (current) set({ lr_id: String(current.id) });
   }, [current?.id]);
 
-  async function addReceipt(file) {
+  // receipt or qr. The QR is kept bigger so GPay / PhonePe can still read it.
+  async function addPhoto(key, file) {
     if (!file) return;
     setError("");
     try {
-      set({ receipt: await compressPhoto(file) });
+      set({ [key]: await compressPhoto(file, key === "qr" ? { maxSide: 1400, maxBytes: 300_000 } : undefined) });
     } catch (e) {
       setError(e.message);
     }
@@ -135,32 +135,10 @@ export default function DriverClaim({ kind }) {
         )}
       </div>
 
-      <div>
-        <span className={label}>Receipt or payment proof (if you have it)</span>
-        {f.receipt ? (
-          <div className="flex items-center gap-3 rounded-2xl bg-white border-2 border-emerald-400/70 p-2.5">
-            <img src={f.receipt} alt="Receipt" className="w-14 h-14 rounded-xl object-cover" />
-            <span className="flex-1 text-[14px] font-semibold text-ink-secondary">Receipt added</span>
-            <button onClick={() => set({ receipt: null })} aria-label="Remove receipt" className="w-11 h-11 flex items-center justify-center text-ink-mute">
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        ) : (
-          <button onClick={() => receiptRef.current?.click()} className="w-full h-14 rounded-2xl bg-white border-2 border-dashed border-[#c9d7de] text-primary text-[14.5px] font-bold flex items-center justify-center gap-2">
-            <ReceiptText className="w-5 h-5" /> Add receipt
-          </button>
-        )}
-        <input
-          ref={receiptRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            addReceipt(e.target.files[0]);
-            e.target.value = "";
-          }}
-        />
-      </div>
+      <AddPhoto label="Receipt or payment proof (if you have it)" button="Add receipt" icon={ReceiptText} value={f.receipt}
+        onPick={(file) => addPhoto("receipt", file)} onRemove={() => set({ receipt: null })} />
+      <AddPhoto label="Shop's QR code (if the office should pay the shop)" button="Add shop QR" icon={QrCode} value={f.qr}
+        onPick={(file) => addPhoto("qr", file)} onRemove={() => set({ qr: null })} />
 
       <label className="block">
         <span className={label}>Amount you paid *</span>
@@ -214,6 +192,30 @@ export default function DriverClaim({ kind }) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+// Optional picture (camera or gallery): a button, then the picture with a remove cross.
+function AddPhoto({ label, button, icon: Icon, value, onPick, onRemove }) {
+  const ref = useRef(null);
+  return (
+    <div>
+      <span className="block text-[14px] font-bold text-ink-secondary mb-1.5">{label}</span>
+      {value ? (
+        <div className="flex items-center gap-3 rounded-2xl bg-white border-2 border-emerald-400/70 p-2.5">
+          <img src={value} alt={button} className="w-14 h-14 rounded-xl object-cover" />
+          <span className="flex-1 text-[14px] font-semibold text-ink-secondary">Added</span>
+          <button onClick={onRemove} aria-label="Remove" className="w-11 h-11 flex items-center justify-center text-ink-mute">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      ) : (
+        <button onClick={() => ref.current?.click()} className="w-full h-14 rounded-2xl bg-white border-2 border-dashed border-[#c9d7de] text-primary text-[14.5px] font-bold flex items-center justify-center gap-2">
+          <Icon className="w-5 h-5" /> {button}
+        </button>
+      )}
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { onPick(e.target.files[0]); e.target.value = ""; }} />
     </div>
   );
 }

@@ -591,6 +591,8 @@ CREATE TABLE IF NOT EXISTS driver_claims (
   created_at text NOT NULL DEFAULT ${NOW}
 );
 CREATE INDEX IF NOT EXISTS driver_claims_payee_id ON driver_claims (payee_id);
+-- Shop's UPI QR: the office often pays the shop directly instead of the driver.
+ALTER TABLE driver_claims ADD COLUMN IF NOT EXISTS qr text;
 ALTER TABLE driver_claims ENABLE ROW LEVEL SECURITY;
 -- Diesel of one round trip (src/lib/diesel.js): litres given, and once finished what was used and the saving paid to the driver.
 CREATE TABLE IF NOT EXISTS diesel_trips (
