@@ -46,20 +46,20 @@ export default function DriverPayments({ claims, onChanged }) {
     if (await askConfirm(`Undo this payment of ${rupees(claimValue(c))}? It is also removed from Expenses.`, { okLabel: "Undo payment" })) run(() => api.claims.pay({ undo: c.id }));
   }
 
-  const link = "mt-1 ml-[52px] h-9 text-[12.5px] font-semibold text-ink-mute underline";
+  const link = "ml-[42px] h-8 text-[12px] font-semibold text-ink-mute underline";
   return (
     <div className="space-y-6 max-w-3xl">
       {error && <p className="text-error text-sm">{error}</p>}
 
-      <section className="space-y-3">
-        <h2 className="text-[16px] font-bold text-ink-secondary">To check ({pending.length})</h2>
+      <section className="space-y-2">
+        <h2 className="text-[15px] font-bold text-ink-secondary">To check ({pending.length})</h2>
         {!pending.length && <Empty>Nothing to check. New requests from drivers come here.</Empty>}
         {pending.map((c) => (
-          <div key={c.id} className="bg-white rounded-xl border border-hairline p-4">
+          <div key={c.id} className="bg-white rounded-xl border border-hairline p-3">
             <Claim c={c} full onPhotos={() => setView(c)} />
             {c.maintenance_given > 0 && (
-              <p className="mt-3 flex gap-2 rounded-lg bg-[#fffbec] border border-[#f3df9c] px-3 py-2 text-[13px] text-[#854d0e]">
-                <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" /> {rupees(c.maintenance_given)} for maintenance was already given for this trip. Check before you approve.
+              <p className="mt-2 flex gap-1.5 rounded-lg bg-[#fffbec] border border-[#f3df9c] px-2.5 py-1.5 text-[12px] text-[#854d0e]">
+                <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {rupees(c.maintenance_given)} for maintenance was already given for this trip. Check before you approve.
               </p>
             )}
             <Decide c={c} onDone={onChanged} />
@@ -67,26 +67,26 @@ export default function DriverPayments({ claims, onChanged }) {
         ))}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-[16px] font-bold text-ink-secondary">To pay ({rupees(sum(toPay))})</h2>
+      <section className="space-y-2">
+        <h2 className="text-[15px] font-bold text-ink-secondary">To pay ({rupees(sum(toPay))})</h2>
         {!groups.length && <Empty>Nothing to pay.</Empty>}
         {groups.map((g) => (
-          <div key={g.first.id} className="bg-white rounded-xl border border-hairline p-4">
+          <div key={g.first.id} className="bg-white rounded-xl border border-hairline p-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[15px] font-bold text-ink-secondary">{g.first.driver} · {rupees(sum(g.list))}</p>
+                <p className="text-[14px] font-bold text-ink-secondary">{g.first.driver} · {rupees(sum(g.list))}</p>
                 <p className="text-[12.5px] text-ink-mute">
                   {g.first.lr_id ? `${g.first.lr_no} to ${g.first.to_location}` : "No trip"} ·{" "}
                   <span className={`font-semibold ${g.done ? "text-emerald-700" : "text-[#a16207]"}`}>{!g.first.lr_id ? "Ready to pay" : g.done ? "Trip finished" : "Trip not finished"}</span>
                 </p>
               </div>
-              <button onClick={() => setPaying(g)} className={`h-11 px-5 rounded-lg text-[14px] font-semibold ${g.done ? "bg-emerald-600 text-white" : "border border-hairline text-ink-secondary"}`}>
+              <button onClick={() => setPaying(g)} className={`h-9 px-4 rounded-lg text-[13px] font-semibold ${g.done ? "bg-emerald-600 text-white" : "border border-hairline text-ink-secondary"}`}>
                 {g.done ? `Pay ${rupees(sum(g.list))}` : "Pay early"}
               </button>
             </div>
-            <ul className="mt-3 border-t border-hairline divide-y divide-hairline">
+            <ul className="mt-2 border-t border-hairline divide-y divide-hairline">
               {g.list.map((c) => (
-                <li key={c.id} className="pt-3 pb-1">
+                <li key={c.id} className="pt-2.5 pb-0.5">
                   <Claim c={c} onPhotos={() => setView(c)} />
                   <button onClick={() => reopen(c)} className={link}>Check again</button>
                 </li>
@@ -97,11 +97,11 @@ export default function DriverPayments({ claims, onChanged }) {
       </section>
 
       {closed.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-[16px] font-bold text-ink-secondary">Done (last 60 days)</h2>
+        <section className="space-y-2">
+          <h2 className="text-[15px] font-bold text-ink-secondary">Done (last 60 days)</h2>
           <ul className="bg-white rounded-xl border border-hairline px-4 divide-y divide-hairline">
             {closed.map((c) => (
-              <li key={c.id} className="pt-3 pb-1">
+              <li key={c.id} className="pt-2.5 pb-0.5">
                 <Claim c={c} full onPhotos={() => setView(c)} />
                 <button onClick={() => (c.paid_on ? undo(c) : reopen(c))} className={link}>{c.paid_on ? "Undo payment" : "Check again"}</button>
               </li>
@@ -125,33 +125,32 @@ export default function DriverPayments({ claims, onChanged }) {
   );
 }
 
-// full: also the driver and truck (a payment group already says whose it is).
+// full: also the driver and truck (a payment group already says whose it is). Compact: two lines, links inline.
 function Claim({ c, full, onPhotos }) {
   const Icon = CLAIM_ICON[c.kind];
   const [state, tone] = claimState(c);
   const refused = c.status === "rejected";
-  const btn = "h-10 px-3 rounded-lg border border-hairline text-primary text-[13px] font-semibold inline-flex items-center gap-1.5";
+  const link = "inline-flex items-center gap-1 font-semibold text-primary hover:underline";
   return (
-    <div className="flex gap-3">
-      <span className="w-10 h-10 rounded-xl bg-surface-container text-ink-mute flex items-center justify-center shrink-0">
-        <Icon className="w-5 h-5" />
+    <div className="flex gap-2.5">
+      <span className="w-8 h-8 rounded-lg bg-surface-container text-ink-mute flex items-center justify-center shrink-0">
+        <Icon className="w-4 h-4" />
       </span>
       <div className="flex-1 min-w-0">
-        <div className="flex justify-between gap-3">
-          <p className="text-[15px] font-semibold text-ink-secondary">{claimLabel(c.kind)}{full && ` · ${c.driver}`}</p>
-          <p className={`text-[17px] font-bold ${refused ? "line-through text-ink-mute" : "text-ink-secondary"}`}>{rupees(refused ? c.amount : claimValue(c))}</p>
+        <div className="flex justify-between items-baseline gap-3">
+          <p className="text-[14px] font-semibold text-ink-secondary truncate">{claimLabel(c.kind)}{full && ` · ${c.driver}`}</p>
+          <p className={`text-[15px] font-bold shrink-0 ${refused ? "line-through text-ink-mute" : "text-ink-secondary"}`}>{rupees(refused ? c.amount : claimValue(c))}</p>
         </div>
-        <p className="text-[12.5px] text-ink-mute">
-          {fmtDate(c.spent_on)}{full && (c.lr_no ? ` · ${c.lr_no} to ${c.to_location}` : " · No trip")} · <span className={`font-semibold ${tone}`}>{state}</span>
-        </p>
-        {c.status === "approved" && c.approved_amount < c.amount && <p className="text-[12.5px] text-[#a16207]">Driver asked {rupees(c.amount)}</p>}
-        {c.note && <p className="text-[13px] text-ink-secondary mt-0.5">{c.note}</p>}
-        {c.office_note && <p className="text-[12.5px] text-ink-mute">Office: {c.office_note}</p>}
-        <div className="flex flex-wrap items-center gap-2 mt-2">
+        <p className="text-[12px] text-ink-mute flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
           {full && c.vehicle_no && <Plate no={c.vehicle_no} small />}
-          <button onClick={onPhotos} className={btn}><ImageIcon className="w-4 h-4" /> {c.has_receipt ? "Photo + receipt" : "Photo"}</button>
-          <a href={mapLink(c)} target="_blank" rel="noreferrer" className={btn}><MapPin className="w-4 h-4" /> See on map</a>
-        </div>
+          <span>{fmtDate(c.spent_on)}{full && (c.lr_no ? ` · ${c.lr_no} to ${c.to_location}` : " · No trip")}</span>
+          <span className={`font-semibold ${tone}`}>{state}</span>
+          <button onClick={onPhotos} className={link}><ImageIcon className="w-3.5 h-3.5" /> {c.has_receipt ? "Photo + receipt" : "Photo"}</button>
+          <a href={mapLink(c)} target="_blank" rel="noreferrer" className={link}><MapPin className="w-3.5 h-3.5" /> Map</a>
+        </p>
+        {c.status === "approved" && c.approved_amount < c.amount && <p className="text-[12px] text-[#a16207]">Driver asked {rupees(c.amount)}</p>}
+        {c.note && <p className="text-[12.5px] text-ink-secondary mt-0.5">“{c.note}”</p>}
+        {c.office_note && <p className="text-[12px] text-ink-mute">Office: {c.office_note}</p>}
       </div>
     </div>
   );
@@ -173,29 +172,26 @@ function Decide({ c, onDone }) {
     }
     setBusy(false);
   }
-  const label = "block text-[11.5px] font-semibold text-ink-mute mb-1";
+  const box = "h-9 rounded-lg border border-hairline bg-white text-[13px] text-ink-secondary focus-within:border-primary focus:border-primary focus:outline-none";
   return (
-    <div className="mt-3 pt-3 border-t border-hairline space-y-2.5">
-      <div className="grid grid-cols-[110px_1fr] gap-2">
-        <label>
-          <span className={label}>Amount (₹)</span>
-          <input inputMode="decimal" className="input" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
+    <div className="mt-2.5 pt-2.5 border-t border-hairline">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className={`${box} w-[104px] px-2 flex items-center gap-1`}>
+          <span className="text-ink-mute">₹</span>
+          <input inputMode="decimal" aria-label="Amount to approve" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            className="w-full min-w-0 bg-transparent font-semibold focus:outline-none" />
         </label>
-        <label>
-          <span className={label}>Reason (if you cut or reject)</span>
-          <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Driver will see this" />
-        </label>
+        <input aria-label="Reason" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason to cut or reject (driver sees it)" className={`${box} px-2.5 flex-1 min-w-[180px]`} />
+        <div className="flex gap-2 w-full sm:w-auto">
+          <button disabled={busy} onClick={() => go("reject")} className="h-9 px-3.5 flex-1 sm:flex-none rounded-lg border border-hairline text-error text-[13px] font-semibold disabled:opacity-60">Reject</button>
+          <button disabled={busy} onClick={() => go("approve")} className="h-9 px-4 flex-[2] sm:flex-none rounded-lg bg-primary text-white text-[13px] font-semibold disabled:opacity-60 whitespace-nowrap">Approve {rupees(amount)}</button>
+        </div>
       </div>
-      {error && <p className="text-error text-sm">{error}</p>}
-      <div className="grid grid-cols-[1fr_2fr] gap-2">
-        <button disabled={busy} onClick={() => go("reject")} className="h-11 rounded-lg border border-hairline text-error text-[14px] font-semibold disabled:opacity-60">Reject</button>
-        <button disabled={busy} onClick={() => go("approve")} className="h-11 rounded-lg bg-primary text-white text-[14px] font-semibold disabled:opacity-60">Approve {rupees(amount)}</button>
-      </div>
+      {error && <p className="text-error text-[12.5px] mt-1.5">{error}</p>}
     </div>
   );
 }
 
-// Live photo and receipt: buttons on top to switch, tap the picture to zoom in (and scroll), tap again to fit.
 function Photos({ c, onClose }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");

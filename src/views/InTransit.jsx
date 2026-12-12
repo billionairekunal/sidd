@@ -87,20 +87,20 @@ export default function InTransit() {
               <div className="space-y-6 min-w-0">
                 <DriverPayments claims={data.claims} onChanged={load} />
                 {data.dieselToPay.length > 0 && (
-                  <section className="space-y-3 max-w-3xl">
+                  <section className="space-y-2 max-w-3xl">
                     <h2 className="text-[16px] font-bold text-ink-secondary">Diesel saved, to pay ({rupees(data.dieselToPay.reduce((t, d) => t + d.amount, 0))})</h2>
                     {data.dieselToPay.map((d) => (
-                      <div key={d.id} className="bg-white rounded-xl border border-hairline p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div key={d.id} className="bg-white rounded-xl border border-hairline p-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex gap-3 min-w-0">
-                          <span className="w-10 h-10 rounded-xl bg-[#e8f7ee] text-[#16a34a] flex items-center justify-center shrink-0"><Fuel className="w-5 h-5" /></span>
+                          <span className="w-8 h-8 rounded-lg bg-[#e8f7ee] text-[#16a34a] flex items-center justify-center shrink-0"><Fuel className="w-4 h-4" /></span>
                           <div className="min-w-0">
-                            <p className="text-[15px] font-semibold text-ink-secondary">{d.driver || "No driver"} · {rupees(d.amount)}</p>
+                            <p className="text-[14px] font-semibold text-ink-secondary">{d.driver || "No driver"} · {rupees(d.amount)}</p>
                             <p className="text-[12.5px] text-ink-mute">
                               {d.lr_no} to {d.to_location} · saved {litres(d.litres - d.used)} × ₹{d.rate} · finished {fmtDate(d.closed_on)}
                             </p>
                           </div>
                         </div>
-                        <button onClick={() => setPaying(d)} className="h-11 px-5 rounded-lg bg-emerald-600 text-white text-[14px] font-semibold">Pay {rupees(d.amount)}</button>
+                        <button onClick={() => setPaying(d)} className="h-9 px-4 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold">Pay {rupees(d.amount)}</button>
                       </div>
                     ))}
                   </section>
