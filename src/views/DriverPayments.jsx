@@ -195,24 +195,36 @@ function Decide({ c, onDone }) {
   );
 }
 
+// Live photo and receipt: buttons on top to switch, tap the picture to zoom in (and scroll), tap again to fit.
 function Photos({ c, onClose }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
+  const [pick, setPick] = useState("photo");
+  const [zoom, setZoom] = useState(false);
   useEffect(() => {
     api.claims.photos(c.id).then(setD).catch((e) => setError(e.message));
   }, [c.id]);
+  const shots = d ? [["photo", "Live photo", d.photo], ["receipt", "Receipt", d.receipt]] : [];
+  const [, name, src] = shots.find(([k]) => k === pick) || [];
   return (
     <Modal title={`${claimLabel(c.kind)} · ${c.driver}`} onClose={onClose} wide>
       {!d ? (
         <p className="py-10 text-center text-sm text-ink-mute">{error || "Loading…"}</p>
       ) : (
-        <div className="space-y-4">
-          {[["Live photo", d.photo], ["Receipt", d.receipt]].filter(([, src]) => src).map(([name, src]) => (
-            <figure key={name}>
-              <figcaption className="text-[13px] font-semibold text-ink-secondary mb-1.5">{name}</figcaption>
-              <img src={src} alt={name} className="w-full max-h-[70dvh] object-contain rounded-md bg-surface-container" />
-            </figure>
-          ))}
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-container" role="tablist">
+            {shots.map(([k, label, s]) => (
+              <button key={k} role="tab" aria-selected={pick === k} disabled={!s} onClick={() => { setPick(k); setZoom(false); }}
+                className={`h-11 rounded-md text-[14px] font-semibold disabled:opacity-40 ${pick === k ? "bg-white text-ink-secondary shadow-sm" : "text-ink-mute"}`}>
+                {label}{!s && " (none)"}
+              </button>
+            ))}
+          </div>
+          <div className={`rounded-md bg-surface-container ${zoom ? "max-h-[70dvh] overflow-auto" : ""}`}>
+            <img src={src} alt={name} onClick={() => setZoom(!zoom)}
+              className={zoom ? "max-w-none w-[200%] cursor-zoom-out" : "w-full max-h-[70dvh] object-contain cursor-zoom-in"} />
+          </div>
+          <p className="text-[12px] text-ink-mute">{zoom ? "Tap the picture again to fit it" : "Tap the picture to zoom in"}</p>
           <a href={mapLink(c)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-10 text-[14px] font-semibold text-primary">
             <MapPin className="w-4 h-4" /> See the place on the map (within {Math.round(c.accuracy)} m)
           </a>
