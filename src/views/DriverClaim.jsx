@@ -35,6 +35,8 @@ export default function DriverClaim({ kind }) {
         setTruck(d.vehicle_no || "");
       })
       .catch((e) => setError(e.message));
+    // Wake the GPS now, so the location is ready by the time he opens the camera.
+    navigator.geolocation?.getCurrentPosition(() => {}, () => {}, { enableHighAccuracy: true, maximumAge: 30000, timeout: 30000 });
   }, []);
   // The trip he's on now; he can change it.
   const current = trips.find((t) => t.status === "In Transit") || trips[0];
@@ -133,31 +135,6 @@ export default function DriverClaim({ kind }) {
         )}
       </div>
 
-      <label className="block">
-        <span className={label}>Amount you paid *</span>
-        <span className="flex items-center gap-2 h-16 px-4 rounded-2xl bg-white border-2 border-hairline focus-within:border-primary">
-          <span className="text-[26px] font-bold text-ink-mute">₹</span>
-          <input
-            inputMode="decimal"
-            value={f.amount}
-            onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, "") })}
-            placeholder="0"
-            className="w-full bg-transparent text-[28px] font-extrabold text-ink-secondary focus:outline-none"
-          />
-        </span>
-      </label>
-
-      <label className="block">
-        <span className={label}>{kind === "emergency" ? "What happened? *" : "Note (if any)"}</span>
-        <input
-          value={f.note}
-          onChange={(e) => set({ note: e.target.value })}
-          maxLength={200}
-          placeholder={kind === "emergency" ? "Example: belt broke on the highway" : kind === "puncture" ? "Example: back left tyre" : ""}
-          className="w-full h-14 px-4 rounded-2xl bg-white border-2 border-hairline focus:border-primary focus:outline-none text-[15px]"
-        />
-      </label>
-
       <div>
         <span className={label}>Receipt or payment proof (if you have it)</span>
         {f.receipt ? (
@@ -186,6 +163,20 @@ export default function DriverClaim({ kind }) {
       </div>
 
       <label className="block">
+        <span className={label}>Amount you paid *</span>
+        <span className="flex items-center gap-2 h-16 px-4 rounded-2xl bg-white border-2 border-hairline focus-within:border-primary">
+          <span className="text-[26px] font-bold text-ink-mute">₹</span>
+          <input
+            inputMode="decimal"
+            value={f.amount}
+            onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, "") })}
+            placeholder="0"
+            className="w-full bg-transparent text-[28px] font-extrabold text-ink-secondary focus:outline-none"
+          />
+        </span>
+      </label>
+
+      <label className="block">
         <span className={label}>Which trip?</span>
         <select value={f.lr_id} onChange={(e) => set({ lr_id: e.target.value })} className="w-full h-14 px-4 rounded-2xl bg-white border-2 border-hairline text-[15px] text-ink-secondary">
           {trips.map((t) => (
@@ -195,6 +186,17 @@ export default function DriverClaim({ kind }) {
           ))}
           <option value="">Not on a trip</option>
         </select>
+      </label>
+
+      <label className="block">
+        <span className={label}>{kind === "emergency" ? "What happened? *" : "Note (if any)"}</span>
+        <input
+          value={f.note}
+          onChange={(e) => set({ note: e.target.value })}
+          maxLength={200}
+          placeholder={kind === "emergency" ? "Example: belt broke on the highway" : kind === "puncture" ? "Example: back left tyre" : ""}
+          className="w-full h-14 px-4 rounded-2xl bg-white border-2 border-hairline focus:border-primary focus:outline-none text-[15px]"
+        />
       </label>
 
       {error && <p className="rounded-2xl px-4 py-3 text-[13.5px] font-medium bg-[#fde8e8] text-[#991b1c]">{error}</p>}

@@ -50,11 +50,20 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
     let watch;
     if (!place) setSpot(null);
     else if (!navigator.geolocation) setGpsError("This phone can't give its location.");
-    else
+    else {
+      const take = ({ coords }) => ({ lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy) });
+      // Fast first fix from the phone's network / recent location, so the driver isn't left waiting for the GPS chip.
+      // Not for attendance (judge): there a recent place from elsewhere must not count.
+      if (!judge)
+        navigator.geolocation.getCurrentPosition(
+          (p) => !off && setSpot((s) => s || take(p)),
+          () => {},
+          { enableHighAccuracy: false, maximumAge: 120000, timeout: 8000 }
+        );
       watch = navigator.geolocation.watchPosition(
-        ({ coords }) => {
+        (p) => {
           setGpsError("");
-          setSpot({ lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy) });
+          setSpot(take(p));
         },
         (e) =>
           setGpsError(
@@ -62,8 +71,9 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
               ? "Location is blocked. Open phone Settings → this app (or Chrome) → Permissions → allow Location. Then tap Try again."
               : "Can't find your location. Turn on GPS and stand under open sky."
           ),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 }
+        { enableHighAccuracy: true, maximumAge: judge ? 0 : 30000, timeout: 30000 }
       );
+    }
     return () => {
       off = true;
       stream?.getTracks().forEach((t) => t.stop());
