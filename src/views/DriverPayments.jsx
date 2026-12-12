@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, Download, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
+import { BadgeCheck, ClipboardPaste, Download, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
@@ -314,6 +314,20 @@ function PayFields({ f, setF, ask }) {
       setError(e.message);
     }
   }
+  // Phone: in GPay / PhonePe share the payment → Copy (or long-press the screenshot → Copy), then tap Paste.
+  async function paste() {
+    setError("");
+    try {
+      if (!navigator.clipboard?.read) throw new Error("This browser can't paste pictures. Use Add screenshot.");
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) return add(new File([await item.getType(type)], "pasted", { type }));
+      }
+      setError("No screenshot copied. Copy the payment screenshot first, then tap Paste.");
+    } catch (e) {
+      setError(e.name === "NotAllowedError" ? "Paste was cancelled. Tap Paste, then allow it." : e.message);
+    }
+  }
   useEffect(() => {
     const onPaste = (e) => add([...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")));
     window.addEventListener("paste", onPaste);
@@ -359,9 +373,12 @@ function PayFields({ f, setF, ask }) {
             </div>
           </div>
         ) : (
-          <div className={`grid gap-2 ${onPhone ? "" : "sm:grid-cols-2"}`}>
+          <div className={`grid gap-2 ${onPhone ? "grid-cols-2" : "sm:grid-cols-3"}`}>
             <button type="button" onClick={() => fileRef.current?.click()} className="h-11 rounded-lg border-2 border-dashed border-[#c9d7de] text-primary text-[13.5px] font-semibold flex items-center justify-center gap-2">
-              <ImagePlus className="w-4 h-4" /> Add screenshot <span className="font-normal text-ink-mute hidden lg:inline">or Ctrl+V</span>
+              <ImagePlus className="w-4 h-4" /> Add screenshot
+            </button>
+            <button type="button" onClick={paste} className="h-11 rounded-lg border-2 border-primary/50 bg-[#eef6f9] text-primary text-[13.5px] font-semibold flex items-center justify-center gap-2">
+              <ClipboardPaste className="w-4 h-4" /> Paste copied{!onPhone && <span className="font-normal text-ink-mute hidden lg:inline">· Ctrl+V</span>}
             </button>
             {!onPhone && ask && (
               <button type="button" onClick={toPhone} className="h-11 rounded-lg bg-primary text-white text-[13.5px] font-semibold flex items-center justify-center gap-2">
