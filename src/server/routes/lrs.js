@@ -5,7 +5,10 @@ import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
-import { mailLr, mailChanged } from "./lrmail.js";
+import { mailChanged } from "../../lib/lrFields.js";
+
+// The email code (Gmail + PDF) loads only when an LR is mailed, after the answer, so saving an LR stays fast.
+const mailLr = (...a) => import("./lrmail.js").then((m) => m.mailLr(...a));
 
 const STATUSES = ["Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 

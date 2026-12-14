@@ -3,7 +3,9 @@ import { db } from "../db.js";
 import { route } from "../auth.js";
 import { clientKey, norm } from "../../lib/billing.js";
 import { lrPdf, clean } from "../lrPdf.js";
+import { COMPANY } from "../../lib/lrFields.js";
 import { getFull } from "./lrs.js";
+export { mailChanged } from "../../lib/lrFields.js";
 
 // LR email: each new LR of a chosen client (e.g. Kalyani Maxion) is mailed as a PDF to that client's
 // list, from the company Gmail. An important edit mails a REVISED copy, a cancel a CANCELLED one —
@@ -15,15 +17,6 @@ const CFG_ROW = "lr_mail";
 const PASS_ROW = "lr_mail_pass";
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
 
-// Fields the client cares about: a change in one of these mails a REVISED LR.
-// Money (freight, terms), remarks and our ref no. are left out on purpose.
-const MAIL_FIELDS = [
-  "lr_date", "consignor_name", "consignor_address", "consignor_gstin", "consignee_name", "consignee_address",
-  "consignee_gstin", "vehicle_id", "from_location", "to_location", "invoice_no", "invoice_value", "invoice_tax",
-  "invoice_total", "invoice_date", "eway_bill_no", "seal_no", "packing",
-];
-const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a != null && b != null && a !== "" && b !== "" && Number(a) === Number(b));
-export const mailChanged = (before, after) => MAIL_FIELDS.filter((f) => !same(before?.[f], after?.[f]));
 
 async function config() {
   const rows = await db.prepare("SELECT key, value FROM app_meta WHERE key IN (?, ?)").all(CFG_ROW, PASS_ROW);
@@ -56,16 +49,17 @@ const NOTE = {
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// Plain, personal-looking mail: spam filters dislike symbols-heavy subjects and bare template text.
 function message(lr, kind) {
   const route = [lr.from_location, lr.to_location].filter(Boolean).join(" to ");
   const subject = clean(
-    `${WORD[kind]}LR ${lr.lr_no} | ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `Inv ${lr.invoice_no}`].filter(Boolean).join(" | ")}`
+    `${WORD[kind]}LR No. ${lr.lr_no} - ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `Invoice ${lr.invoice_no}`].filter(Boolean).join(" - ")}`
   );
   const rows = [
     ["LR No.", lr.lr_no],
-    ["LR Date", lr.lr_date],
+    ["LR Date", lr.lr_date ? String(lr.lr_date).slice(0, 10).split("-").reverse().join("/") : ""],
     ["Truck", lr.vehicle?.vehicle_no],
-    ["Driver", [lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone].filter(Boolean).join(" · ")],
+    ["Driver", [lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone].filter(Boolean).join(", ")],
     ["From", lr.from_location],
     ["To", lr.to_location],
     ["Consignor", lr.consignor_name],
@@ -73,12 +67,15 @@ function message(lr, kind) {
     ["Invoice No.", lr.invoice_no],
     ["E-way Bill No.", lr.eway_bill_no],
   ].filter(([, v]) => v);
-  const text = `Dear Sir,\n\n${NOTE[kind]}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nRegards,\nSiddheshwer Transport`;
+  const sign = [COMPANY.name, COMPANY.address, COMPANY.gstin && `GSTIN: ${COMPANY.gstin}`].filter(Boolean);
+  const text = `Dear Sir,\n\n${NOTE[kind]} The PDF has all three copies (consignee, truck and consignor).\n\n${rows
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("\n")}\n\nThank you,\n${sign.join("\n")}`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111827">
-<p>Dear Sir,</p><p${kind === "cancelled" ? ' style="color:#b91c1c;font-weight:bold"' : ""}>${NOTE[kind]}</p>
+<p>Dear Sir,</p><p${kind === "cancelled" ? ' style="color:#b91c1c;font-weight:bold"' : ""}>${NOTE[kind]} The PDF has all three copies (consignee, truck and consignor).</p>
 <table cellpadding="6" style="border-collapse:collapse;border:1px solid #d1d5db">${rows
     .map(([k, v]) => `<tr><td style="border:1px solid #d1d5db;color:#6b7280">${esc(k)}</td><td style="border:1px solid #d1d5db;font-weight:bold">${esc(v)}</td></tr>`)
-    .join("")}</table><p>Regards,<br>Siddheshwer Transport</p></div>`;
+    .join("")}</table><p>Thank you,<br>${sign.map(esc).join("<br>")}</p></div>`;
   return { subject, text, html };
 }
 
@@ -87,11 +84,12 @@ async function sendOne(lr, kind, to, cfg) {
   const pdf = await lrPdf(lr, { mark: kind === "new" ? "" : kind.toUpperCase() });
   await transport(cfg.from, cfg.pass).sendMail({
     from: { name: "Siddheshwer Transport", address: cfg.from },
+    replyTo: cfg.from,
     to,
     subject,
     text,
     html,
-    attachments: [{ filename: `LR-${clean(lr.lr_no).replace(/[^\w-]/g, "")}${kind === "new" ? "" : `-${kind}`}.pdf`, content: Buffer.from(pdf) }],
+    attachments: [{ filename: `LR-${clean(lr.lr_no).replace(/[^\w-]/g, "")}${kind === "new" ? "" : `-${kind}`}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }],
   });
 }
 

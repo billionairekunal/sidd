@@ -33,3 +33,13 @@ export const COMPANY = {
 
 export const DECLARATION =
   "We confirm that neither credit on input/capital goods nor the benefit of notification 12/2017 has been availed by us.";
+
+// LR email: a change in one of these fields mails a REVISED LR (src/server/routes/lrmail.js).
+// Money (freight, terms), remarks and our ref no. are left out on purpose.
+const MAIL_FIELDS = [
+  "lr_date", "consignor_name", "consignor_address", "consignor_gstin", "consignee_name", "consignee_address",
+  "consignee_gstin", "vehicle_id", "from_location", "to_location", "invoice_no", "invoice_value", "invoice_tax",
+  "invoice_total", "invoice_date", "eway_bill_no", "seal_no", "packing",
+];
+const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a != null && b != null && a !== "" && b !== "" && Number(a) === Number(b));
+export const mailChanged = (before, after) => MAIL_FIELDS.filter((f) => !same(before?.[f], after?.[f]));
