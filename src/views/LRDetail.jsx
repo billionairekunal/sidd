@@ -4,7 +4,8 @@ import { Printer } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
@@ -33,7 +34,7 @@ export default function LRDetail() {
   const [updating, setUpdating] = useState(false);
 
   function reload() {
-    api.lrs.get(id).then(setLr).catch((err) => setError(err.message));
+    swr(() => api.lrs.get(id), setLr).catch((err) => setError(err.message));
   }
 
   useEffect(reload, [id]);
@@ -41,10 +42,13 @@ export default function LRDetail() {
   async function transition(status) {
     setUpdating(true);
     setError("");
+    const before = lr;
+    setLr({ ...lr, status }); // shows at once; the server's answer follows
     try {
       const updated = await api.lrs.setStatus(id, status, `Marked ${status} from LR detail screen`);
       setLr(updated);
     } catch (err) {
+      setLr(before);
       setError(err.message);
     } finally {
       setUpdating(false);
@@ -62,7 +66,7 @@ export default function LRDetail() {
     );
   }
 
-  if (!lr) return <div className="p-xxl text-on-surface-variant">Loading…</div>;
+  if (!lr) return <div className="p-lg md:p-xxl"><Skeleton rows={6} /></div>;
 
   const nextOptions = canChangeStatus ? NEXT_STATUS[lr.status] || [] : [];
 

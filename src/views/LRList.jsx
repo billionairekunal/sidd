@@ -3,7 +3,7 @@
 import { Truck, IndianRupee, FileText, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import OfficeHeader from "../components/OfficeHeader";
@@ -33,15 +33,12 @@ export default function LRList() {
   }, [searchParams]);
 
   useEffect(() => {
-    api.lrs
-      .list({ status, category, dateFrom, dateTo, search, page, pageSize: 10 })
-      .then(setResult)
-      .catch((err) => setError(err.message));
+    swr(() => api.lrs.list({ status, category, dateFrom, dateTo, search, page, pageSize: 10 }), setResult).catch((err) => setError(err.message));
   }, [status, category, dateFrom, dateTo, search, page]);
 
   // Office totals: only Office may read them.
   useEffect(() => {
-    if (isOffice) api.lrs.summary().then(setSummary).catch(() => {});
+    if (isOffice) swr(() => api.lrs.summary(), setSummary).catch(() => {});
   }, [result, isOffice]);
 
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));

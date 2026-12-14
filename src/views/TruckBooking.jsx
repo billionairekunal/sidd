@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Minus, Plus, Phone, Mail, ArrowRight, Truck, RefreshCw } from "lucide-react";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import { askConfirm } from "../components/confirm";
@@ -31,7 +32,7 @@ export default function TruckBooking() {
   const [rows, setRows] = useState([emptyRow()]);
   const [saving, setSaving] = useState(false);
 
-  const load = () => api.bookings.list().then(setD).catch((e) => setError(e.message));
+  const load = () => swr(() => api.bookings.list(), setD).catch((e) => setError(e.message));
   useEffect(() => {
     load();
   }, []);
@@ -42,7 +43,7 @@ export default function TruckBooking() {
     return () => clearTimeout(t);
   }, [d]);
 
-  if (!d) return <Shell>{error ? <p className="text-error">{error}</p> : <p className="text-on-surface-variant">Loading…</p>}</Shell>;
+  if (!d) return <Shell>{error ? <p className="text-error">{error}</p> : <Skeleton />}</Shell>;
 
   const freeTrucks = d.trucks.filter((t) => t.status === "Available" && !t.booked);
   const setCount = (n) => setRows((r) => (n > r.length ? [...r, ...Array.from({ length: n - r.length }, emptyRow)] : r.slice(0, Math.max(1, n))));

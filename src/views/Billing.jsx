@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Printer, Pencil, Trash2, Plus, AlertTriangle, PackageOpen, FileStack, Clock } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import { rupees } from "../lib/expenses";
@@ -175,7 +176,7 @@ function FortnightBills({ client, month, half }) {
   }
 
   if (error && !data) return <p className="text-error">{error}</p>;
-  if (!data) return <p className="text-on-surface-variant">Loading…</p>;
+  if (!data) return <Skeleton />;
 
   const { period, trips, routes, groups, late, returnPreview, bills } = data;
   const groupName = (id) => groups.find((g) => g.id === id)?.name || "No group";
@@ -686,7 +687,7 @@ function RateCard({ client }) {
   }
 
   if (error && !data) return <p className="text-error">{error}</p>;
-  if (!data) return <p className="text-on-surface-variant">Loading…</p>;
+  if (!data) return <Skeleton />;
   const set = (k) => (e) => setSettings((s) => ({ ...s, [k]: e.target.value }));
   const field = (label, k, props = {}) => (
     <label className="flex flex-col gap-1 text-sm">

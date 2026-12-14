@@ -6,7 +6,7 @@ import { Truck, CheckCircle2, AlertTriangle, FileText, History, Wallet, Handshak
 import { rupees } from "../lib/transporters";
 import { tripDone } from "../lib/claims";
 import { useAuth } from "../lib/AuthContext";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
 import StatusBadge from "../components/StatusBadge";
 import OfficeHeader from "../components/OfficeHeader";
 import { BUCKETS, RED_DAYS, paperRows, fmtDate } from "../lib/papers";
@@ -27,19 +27,10 @@ export default function Dashboard() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.claims.list().then(setClaims).catch(() => {});
-    api.lrs
-      .summary()
-      .then(setSummary)
-      .catch((err) => setError(err.message));
-    api.lrs
-      .reconciliationSummary()
-      .then(setPayments)
-      .catch(() => {});
-    api.transporters
-      .summary(new Date().toISOString().slice(0, 7))
-      .then(setHired)
-      .catch(() => {});
+    swr(() => api.claims.list(), setClaims).catch(() => {});
+    swr(() => api.lrs.summary(), setSummary).catch((err) => setError(err.message));
+    swr(() => api.lrs.reconciliationSummary(), setPayments).catch(() => {});
+    swr(() => api.transporters.summary(new Date().toISOString().slice(0, 7)), setHired).catch(() => {});
   }, []);
 
   const toCheck = claims.filter((c) => c.status === "pending").length;
@@ -221,7 +212,7 @@ function PaperAlerts() {
   const router = useRouter();
   const [vehicles, setVehicles] = useState(null);
   useEffect(() => {
-    api.vehicles.list().then(setVehicles).catch(() => setVehicles([]));
+    swr(() => api.vehicles.list(), setVehicles).catch(() => setVehicles((v) => v || []));
   }, []);
   const rows = vehicles ? paperRows(vehicles) : [];
   const groups = BUCKETS.filter((b) => b.key !== "ok").map((b) => ({ ...b, rows: rows.filter((r) => r.bucket === b.key) }));

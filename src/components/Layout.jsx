@@ -32,6 +32,10 @@ import {
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
+import { api, warm } from "../lib/api";
+
+// Once per visit: quietly fetch what New LR needs, so it opens ready (one trip, saved on the phone).
+let warmed = false;
 
 // `match(pathname)` decides the active item; default is exact match.
 const NAV_BY_ROLE = {
@@ -198,6 +202,17 @@ export default function Layout({ children }) {
 
   // Close the phone drawer whenever the page changes.
   useEffect(() => setDrawerOpen(false), [pathname]);
+
+  useEffect(() => {
+    if (warmed || !(isOffice || user?.role === "creator")) return;
+    const t = setTimeout(() => {
+      warmed = true;
+      warm(() => api.vehicles.list());
+      warm(() => api.clients.list());
+      warm(() => api.bookings.open());
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [isOffice, user?.role]);
 
   useEffect(() => {
     function onKey(e) {

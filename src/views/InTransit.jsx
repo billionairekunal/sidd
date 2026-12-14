@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, Fuel, HandCoins, Hourglass, Phone, RefreshCw, Search, TriangleAlert, Truck, X } from "lucide-react";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { claimValue } from "../lib/claims";
 import { rupees } from "../lib/expenses";
 import { fmtDate } from "../lib/papers";
@@ -29,7 +30,7 @@ export default function InTransit() {
   async function load() {
     setBusy(true);
     try {
-      setData(await api.inTransit());
+      await swr(() => api.inTransit(), setData);
       setError("");
     } catch (e) {
       setError(e.message);
@@ -75,7 +76,7 @@ export default function InTransit() {
         <ClaimAlertsCard />
         {error && <p className="text-error text-sm">{error}</p>}
         {!data ? (
-          !error && <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+          !error && <Skeleton />
         ) : (
           <>
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">

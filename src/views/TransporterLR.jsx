@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, Route } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import ScanLR from "../components/ScanLR";
 import { UNIT_LABEL, tripLabel } from "../lib/transporters";
@@ -169,7 +170,7 @@ export default function TransporterLR() {
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
       <div className="p-lg md:p-xxl max-w-2xl w-full space-y-lg">
-        {t === null && !error && <p className="text-on-surface-variant">Loading…</p>}
+        {t === null && !error && <Skeleton />}
         {t === false && <p className="text-error">This login isn't linked to a transporter. Please call the Siddheshwer office.</p>}
         {t && (
           <>

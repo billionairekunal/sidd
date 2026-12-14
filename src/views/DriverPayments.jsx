@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BadgeCheck, ClipboardPaste, Copy, Download, Wallet, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { useAuth } from "../lib/AuthContext";
 import { claimLabel, claimValue, mapLink, tripDone } from "../lib/claims";
 import { rupees } from "../lib/expenses";
@@ -22,7 +23,7 @@ export default function DriverPayments({ claims, onChanged }) {
   const [paying, setPaying] = useState(null); // group being paid
   const [error, setError] = useState("");
 
-  if (!claims) return <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>;
+  if (!claims) return <Skeleton />;
   const pending = claims.filter((c) => c.status === "pending");
   const toPay = claims.filter((c) => c.status === "approved" && !c.paid_on);
   const closed = claims.filter((c) => c.status === "rejected" || c.paid_on);

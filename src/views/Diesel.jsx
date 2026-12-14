@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { oddPrice, savingAmount } from "../lib/diesel";
 import { rupees } from "../lib/expenses";
 import { compressPhoto } from "../lib/image";
@@ -69,7 +70,7 @@ export default function Diesel() {
         {tab === "list" ? (
           <Norms />
         ) : !data ? (
-          !error && <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+          !error && <Skeleton />
         ) : (
           <div className="space-y-7 max-w-3xl">
             {toPay.length > 0 && (

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Camera, CheckCircle2, LogOut, MapPin } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { useAuth } from "../lib/AuthContext";
 import { clock, clock12, hhmmIST, hoursText, judge, minutesIn, monthOf, STATUS } from "../lib/attendance";
 import { todayIST } from "../lib/papers";
@@ -88,7 +89,7 @@ export default function MyAttendance() {
         </div>
         {error && <p className="text-error text-sm">{error}</p>}
         {!data ? (
-          !error && <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+          !error && <Skeleton />
         ) : (
           <>
             <section className={`rounded-2xl p-5 text-white bg-gradient-to-br ${row?.in_at ? "from-[#064e3b] to-[#047857]" : "from-[#0f2a35] to-primary"}`}>

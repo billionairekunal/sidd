@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus, Search, X, ChevronDown, Wrench, Truck as TruckIcon, Check, AlertTriangle, Camera, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import { askConfirm } from "../components/confirm";
 import DriverPayments from "./DriverPayments";
@@ -90,7 +91,7 @@ export default function Maintenance() {
           </label>
         </div>
 
-        {!data ? <p className="text-ink-mute text-sm py-10 text-center">Loading…</p> : rows.length === 0 ? (
+        {!data ? <Skeleton /> : rows.length === 0 ? (
           <p className="text-ink-mute text-sm py-10 text-center">No vehicles match.</p>
         ) : (
           <ul className="space-y-2">

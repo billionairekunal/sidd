@@ -70,8 +70,12 @@ export function route(...args) {
       req.body = await request.json().catch(() => undefined);
     }
 
+    const started = Date.now();
     try {
       await handler(req, res); // sync handlers work too
+      // Slow answers show in Vercel → Logs (search "[slow]"), so we fix the slowest first.
+      const ms = Date.now() - started;
+      if (ms > 1000) console.warn(`[slow] ${request.method} ${url.pathname} ${ms} ms`);
     } catch (err) {
       console.error(`[api] ${request.method} ${url.pathname}:`, err);
       return Response.json({ error: "Something went wrong on the server. Please try again." }, { status: 500 });

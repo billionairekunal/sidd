@@ -8,6 +8,7 @@
     "start": "next start -p 3323"
   },
   "dependencies": {
+    "@vercel/speed-insights": "^2.1.1",
     "bcryptjs": "^2.4.3",
     "jsonwebtoken": "^9.0.3",
     "jsqr": "^1.4.0",

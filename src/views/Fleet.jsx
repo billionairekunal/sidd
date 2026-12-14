@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus, Search, X, RefreshCw, History, Trash2, ChevronRight, Phone, CalendarClock, Truck } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import {
@@ -814,7 +815,7 @@ function VehicleDrawer({ vehicle: v, today, onClose, onRenew, onChanged }) {
 
           {tab === "history" &&
             (!history ? (
-              <p className="text-ink-mute text-sm">Loading…</p>
+              <Skeleton rows={3} />
             ) : !history.length ? (
               <Empty text="No renewals recorded yet. Use Renew on a paper to log one." />
             ) : (

@@ -6,7 +6,8 @@ import {
   Pencil, Plus, ScanLine, Search, Trash2, Truck, Users, List, PieChart, Sparkles, X, Camera, ImageUp, Loader2, ReceiptText, BadgeIndianRupee, Download as Save,
 } from "lucide-react";
 import Link from "next/link";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import { CATEGORY_KEYS, catColor, groupSum, guessCategory, guessVehicle, rupees, sumAmount } from "../lib/expenses";
@@ -122,12 +123,8 @@ export default function Expenses() {
   if (running) prev.to = [prev.to, addDays(prev.from, elapsed - 1)].sort()[0];
   const prevLabel = running ? "by this time before" : "before";
   const load = () =>
-    api.expenses
-      .list({ from: period.from, to: period.to, prev_from: prev.from, prev_to: prev.to })
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
+    swr(() => api.expenses.list({ from: period.from, to: period.to, prev_from: prev.from, prev_to: prev.to }), setData)
+      .then(() => setError(""))
       .catch((err) => setError(err.message));
 
   useEffect(() => {
@@ -137,7 +134,7 @@ export default function Expenses() {
     load();
   }, [period.from, period.to]);
   useEffect(() => {
-    api.vehicles.list(true).then(setVehicles).catch(() => {});
+    swr(() => api.vehicles.list(true), setVehicles).catch(() => {});
   }, []);
   // "N" opens a new entry from anywhere on the page.
   useEffect(() => {
@@ -208,10 +205,13 @@ export default function Expenses() {
 
   async function remove(r) {
     if (!await askConfirm(`Delete ${rupees(r.amount)} paid to ${r.paid_to} on ${dayName(r.exp_date)}?`)) return;
+    const before = data;
+    setData((d) => d && { ...d, rows: d.rows.filter((x) => x.id !== r.id) }); // gone at once
     try {
       await api.expenses.remove(r.id);
       load();
     } catch (err) {
+      setData(before);
       setError(err.message);
     }
   }
@@ -436,7 +436,7 @@ export default function Expenses() {
         )}
 
         {!data ? (
-          <p className="text-ink-mute text-sm py-10 text-center">Loading expenses…</p>
+          <Skeleton rows={6} />
         ) : tab === "owner" ? (
           <OwnerExpenses
             key={period.from + period.to}

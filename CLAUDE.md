@@ -59,7 +59,13 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   `vercel.json`) next to the DB. Keep round trips few: one query per screen where possible (`LR_FULL`
   in lrs.js loads an LR with items / log / vehicle / route via json_agg; Promise.all the rest). Startup
   skips the schema when `app_meta.schema` matches the SCHEMA hash. Browser keeps GET answers 15 s
-  (`src/lib/api.js`), cleared on any change. No `?` inside SQL text except parameters.
+  (`src/lib/api.js`), cleared on any change.
+  **Batching:** GETs asked for at the same moment go as ONE `POST /api/batch` (`src/server/routes/batch.js` runs each route's own
+  GET with the same login; a new GET route needs one line in its `ROUTES` to join, else it simply goes alone).
+  **Instant screens:** `swr(() => api.x(), setX)` shows the answer saved on this phone last time (localStorage `c:<user>:<path>`,
+  wiped on login / logout) and then the fresh one; `warm()` pre-fetches (Layout warms New LR's trucks / clients / bookings).
+  Loading = `<Skeleton />` grey boxes. Slow handlers (> 1 s) log `[slow]` in Vercel logs; Speed Insights (`layout.jsx`) needs
+  switching on once in the Vercel project. No `?` inside SQL text except parameters.
 - All tables have **Row Level Security ON with no policies** so Supabase's public REST API can't
   read them; the server connects as the owner. Keep RLS on for any new table.
 - Timestamps are TEXT `'YYYY-MM-DD HH:MM:SS'` UTC (`NOW` helper); "today" counts use India time

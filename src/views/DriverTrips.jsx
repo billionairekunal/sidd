@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, Truck } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { claimValue, tripDone } from "../lib/claims";
 import { rupees } from "../lib/expenses";
 import { fmtDate, todayIST } from "../lib/papers";
@@ -64,7 +65,7 @@ export default function DriverTrips() {
         </section>
 
         {!trips ? (
-          !error && <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+          !error && <Skeleton />
         ) : (
           <>
             <h2 className="text-[15px] font-bold text-ink-secondary">

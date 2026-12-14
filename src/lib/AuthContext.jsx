@@ -21,7 +21,8 @@ export function AuthProvider({ children }) {
   // role's UI but silently submits requests with whichever account is now
   // actually logged in, which is confusing (e.g. a 403 with no clear cause).
   useEffect(() => {
-    function handleStorageChange() {
+    function handleStorageChange(e) {
+      if (e.key && !e.key.startsWith("transport_erp_")) return; // saved screen data, not the login
       setUser(getStoredUser());
     }
     window.addEventListener("storage", handleStorageChange);

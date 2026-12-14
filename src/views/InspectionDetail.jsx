@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 
 export default function InspectionDetail() {
   const { id } = useParams();
@@ -26,7 +27,7 @@ export default function InspectionDetail() {
       </div>
     );
   }
-  if (!lr) return <div className="p-xxl text-on-surface-variant">Loading…</div>;
+  if (!lr) return <div className="p-lg md:p-xxl"><Skeleton rows={6} /></div>;
 
   const dispatchLog = lr.statusLog.find((l) => l.status === "In Transit");
   const deliveryLog = lr.statusLog.find((l) => l.status === "Delivered" || l.status === "Disputed");

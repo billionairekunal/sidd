@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import Select from "../components/Select";
 
 const CONDITIONS = ["OK", "Damaged", "Shortage"];
@@ -69,7 +70,7 @@ export default function DeliveryVerification() {
       </div>
     );
   }
-  if (!lr) return <div className="p-xxl text-on-surface-variant">Loading…</div>;
+  if (!lr) return <div className="p-lg md:p-xxl"><Skeleton rows={6} /></div>;
 
   return (
     <div className="p-lg md:p-xxl space-y-xl max-w-4xl">

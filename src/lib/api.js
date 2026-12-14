@@ -12,12 +12,14 @@ export function getStoredUser() {
 
 export function setSession(token, user) {
   cache.clear();
+  dropSaved();
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
 }
 
 export function clearSession() {
   cache.clear();
+  dropSaved();
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
 }
@@ -32,9 +34,10 @@ function request(path, opts = {}) {
     cache.clear();
     return send(path, opts);
   }
+  lastPath = path;
   const hit = cache.get(path);
   if (!hit || Date.now() - hit.at > FRESH_MS) {
-    const promise = send(path, opts);
+    const promise = opts.auth === false ? send(path, opts) : batched(path);
     cache.set(path, { at: Date.now(), promise });
     promise.catch(() => cache.delete(path));
     return promise.then((d) => (d == null ? d : structuredClone(d)));
@@ -42,6 +45,84 @@ function request(path, opts = {}) {
   // A copy each time, so one screen changing its data can't change another's.
   return hit.promise.then((d) => (d == null ? d : structuredClone(d)));
 }
+
+// One trip for many: GETs asked for at the same moment (a screen opening asks 3–12 things) go to the
+// server as ONE request (/api/batch runs them side by side there). The server is far away (Seoul), so
+// each trip costs ~0.3–0.8 s; one trip instead of many is the biggest speed-up. Anything the batch
+// can't do (old server, a path it doesn't know) quietly goes on its own.
+let queue = [];
+function batched(path) {
+  return new Promise((resolve, reject) => {
+    queue.push({ path, resolve, reject });
+    if (queue.length === 1) setTimeout(flush, 5);
+  });
+}
+const alone = (x) => send(x.path).then(x.resolve, x.reject);
+async function flush() {
+  const q = queue;
+  queue = [];
+  if (q.length === 1) return alone(q[0]);
+  let out;
+  try {
+    out = await send("/batch", { method: "POST", body: { paths: q.map((x) => x.path) } });
+  } catch {
+    return q.forEach(alone);
+  }
+  if (!out) return; // logged out (401): send() already went to the login page
+  q.forEach((x, i) => {
+    const r = out[i];
+    if (!r || r.skip) return alone(x);
+    if (r.s === 401) {
+      clearSession();
+      window.location.href = "/login";
+      return;
+    }
+    if (r.s < 400) x.resolve(r.b);
+    else x.reject(new Error(r.b?.error || `Request failed with status ${r.s}`));
+  });
+}
+
+// Instant screens (stale-while-revalidate, like WhatsApp opening with your chats): swr() shows the
+// answer this phone saved last time at once, then the fresh answer replaces it. Saved per login in
+// localStorage, wiped on login / logout. Usage: swr(() => api.lrs.summary(), setSummary).
+const SAVED = "c:";
+let lastPath = null; // the GET path request() was last asked for (read right after the call)
+const savedKey = (path) => `${SAVED}${getStoredUser()?.id ?? "x"}:${path}`;
+function dropSaved() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(SAVED)) localStorage.removeItem(k);
+  } catch {}
+}
+function peek(path) {
+  try {
+    const v = localStorage.getItem(savedKey(path));
+    return v ? JSON.parse(v) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function keep(path, data) {
+  try {
+    const v = JSON.stringify(data);
+    if (v.length < 300_000) localStorage.setItem(savedKey(path), v); // ponytail: big answers aren't saved
+  } catch {
+    dropSaved(); // storage full: start again
+  }
+}
+export function swr(call, set) {
+  lastPath = null;
+  const promise = call();
+  const path = lastPath;
+  const old = path && peek(path);
+  if (old !== undefined && old !== null) set(old);
+  return promise.then((d) => {
+    if (path && d != null) keep(path, d);
+    set(d);
+    return d;
+  });
+}
+// Fetch now and save, so the screen that needs it later opens instantly.
+export const warm = (call) => swr(call, () => {}).catch(() => {});
 
 async function send(path, { method = "GET", body, auth = true } = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -87,8 +168,8 @@ export const api = {
     again: (id) => request(`/lrs/${id}/emails`, { method: "POST" }),
   },
   bookings: {
-    list: () => send("/bookings"),
-    open: () => send("/bookings/open"),
+    list: () => request("/bookings"),
+    open: () => request("/bookings/open"),
     create: (items) => request("/bookings", { method: "POST", body: { items } }),
     change: (id, body) => request(`/bookings/${id}`, { method: "PUT", body }),
     left: (id) => request(`/bookings/${id}`, { method: "POST", body: { action: "left" } }),

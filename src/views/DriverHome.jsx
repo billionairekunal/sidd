@@ -6,7 +6,8 @@ import {
   LayoutDashboard, Truck as TruckIcon, Fuel, Wrench, Milestone, ClipboardList,
   ArrowRight, Camera, FileText, AlertTriangle, CheckCircle2, Receipt, IndianRupee,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import { rupees } from "./DriverSalary";
 import { todayIST } from "../lib/papers";
@@ -19,9 +20,9 @@ export default function DriverHome() {
 
   const [salary, setSalary] = useState(null);
   useEffect(() => { api.driver.salary(todayIST().slice(0, 7)).then(setSalary).catch(() => {}); }, []);
-  useEffect(() => { api.driver.me().then(setData).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { swr(() => api.driver.me(), setData).catch((e) => setError(e.message)); }, []);
 
-  if (!data) return <div className="flex-1 flex items-center justify-center text-ink-mute">{error || "Loading…"}</div>;
+  if (!data) return <div className="flex-1 p-lg">{error ? <p className="text-ink-mute text-center">{error}</p> : <Skeleton rows={5} />}</div>;
   if (!data.vehicle) return <NoTruck />;
 
   const { vehicle, km, parts } = data;

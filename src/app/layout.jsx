@@ -2,6 +2,8 @@ import { Manrope } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/AuthContext";
 import InstallPrompt from "@/components/InstallPrompt";
+// Real phones' load times (Vercel → project → Speed Insights; switch it on there once).
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 const sans = Manrope({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
@@ -37,6 +39,7 @@ export default function RootLayout({ children }) {
       <body>
         <AuthProvider>{children}</AuthProvider>
         <InstallPrompt />
+        <SpeedInsights />
       </body>
     </html>
   );

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import { askConfirm } from "../components/confirm";
@@ -81,7 +82,7 @@ function MonthSummary() {
         <input type="month" className="input w-44" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
       </div>
       {!data ? (
-        <p className="p-lg text-sm text-ink-mute">Loading…</p>
+        <div className="p-lg"><Skeleton /></div>
       ) : data.error ? (
         <p className="p-lg text-sm text-error">Couldn't load the month.</p>
       ) : (

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "../lib/api";
+import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import OfficeHeader from "../components/OfficeHeader";
 import ClientCombobox from "../components/ClientCombobox";
@@ -115,9 +115,9 @@ export default function NewLR() {
   const [bookings, setBookings] = useState([]);
   const [skipBooking, setSkipBooking] = useState(null); // booking id the person said "don't use"
   useEffect(() => {
-    api.vehicles.list().then(setVehicles).catch((err) => setError(err.message));
-    api.clients.list().then(setClients).catch((err) => setError(err.message));
-    if (!isTransporterUser) api.bookings.open().then(setBookings).catch(() => {});
+    swr(() => api.vehicles.list(), setVehicles).catch((err) => setError(err.message));
+    swr(() => api.clients.list(), setClients).catch((err) => setError(err.message));
+    if (!isTransporterUser) swr(() => api.bookings.open(), setBookings).catch(() => {});
   }, [isTransporterUser]);
   const booking = form.category !== "transporter" && bookings.find((b) => String(b.vehicle_id) === form.vehicleId && b.id !== skipBooking);
   // A booking picked from the list: its truck and LR type.

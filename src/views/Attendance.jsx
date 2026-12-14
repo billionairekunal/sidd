@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { LocateFixed, Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { useAuth } from "../lib/AuthContext";
 import { clock, hoursText, MARKS, MAX_ACCURACY, minutesIn, monthOf, STATUS } from "../lib/attendance";
 import { fmtDate, todayIST } from "../lib/papers";
@@ -141,7 +142,7 @@ export default function Attendance() {
   );
 }
 
-const Loading = ({ error }) => (error ? null : <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>);
+const Loading = ({ error }) => (error ? null : <Skeleton />);
 
 const Person = ({ p }) => (
   <span className="flex items-center gap-3 min-w-0">

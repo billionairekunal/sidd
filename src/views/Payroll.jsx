@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Plus, Trash2, Pencil, ChevronDown, ChevronRight, AlertTriangle, Undo2, Wallet, Truck, Users, Route } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import { rupees } from "../lib/expenses";
 import { todayIST } from "../lib/papers";
@@ -238,7 +239,7 @@ function MonthlyPay({ month }) {
   }
 
   if (error && !data) return <p className="text-error">{error}</p>;
-  if (!data) return <p className="text-on-surface-variant">Loading…</p>;
+  if (!data) return <Skeleton />;
 
   return (
     <div className="space-y-lg">
@@ -438,7 +439,7 @@ function LineTrips({ month }) {
   }, [load]);
 
   if (error && !data) return <p className="text-error">{error}</p>;
-  if (!data) return <p className="text-on-surface-variant">Loading…</p>;
+  if (!data) return <Skeleton />;
   const given = data.trips.filter((t) => t.sheet?.given_on);
   const sum = (k) => given.reduce((s, t) => s + (t.sheet[k] || 0), 0);
 
@@ -594,7 +595,7 @@ function People() {
   }, [load]);
 
   if (error && !people) return <p className="text-error">{error}</p>;
-  if (!people) return <p className="text-on-surface-variant">Loading…</p>;
+  if (!people) return <Skeleton />;
   const shown = people.filter((p) => showLeft || p.active);
 
   return (
@@ -807,7 +808,7 @@ export function Norms() {
     load();
   }, [load]);
   if (error && !norms) return <p className="text-error">{error}</p>;
-  if (!norms) return <p className="text-on-surface-variant">Loading…</p>;
+  if (!norms) return <Skeleton />;
   return (
     <section className={`${card} overflow-hidden`}>
       <Flash error={error} />

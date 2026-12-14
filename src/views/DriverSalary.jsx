@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, CheckCircle2, Clock } from "lucide-react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { fmtDate, todayIST } from "../lib/papers";
 import { monthLabel } from "../lib/payroll";
 import OfficeHeader from "../components/OfficeHeader";
@@ -55,7 +56,7 @@ export default function DriverSalary() {
         {error ? (
           <p className="text-error text-sm">{error}</p>
         ) : !data ? (
-          <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+          <Skeleton />
         ) : (
           <>
             <section className="rounded-2xl p-5 text-white bg-gradient-to-br from-[#0f2a35] to-primary">

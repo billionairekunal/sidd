@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import Skeleton from "../components/Skeleton";
 import { fmtDate } from "../lib/papers";
 import OfficeHeader from "../components/OfficeHeader";
 import LogPhoto from "../components/LogPhoto";
@@ -22,7 +23,7 @@ export default function DriverKmHistory() {
         {error ? (
           <p className="text-error text-sm">{error}</p>
         ) : !rows ? (
-          <p className="text-ink-mute text-sm py-10 text-center">Loading…</p>
+          <Skeleton />
         ) : !rows.length ? (
           <p className="text-ink-mute text-sm py-10 text-center">No KM readings yet.</p>
         ) : (
