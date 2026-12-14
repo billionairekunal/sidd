@@ -145,6 +145,11 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   `gpt-4o-*-transcribe` and `whisper-1` shut down 26 Feb 2027, so do not switch to them.
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
+- **LR email** (`src/server/routes/lrmail.js`, PDF `src/server/lrPdf.js` with pdf-lib, Gmail via nodemailer): Settings → LR email (owner):
+  ON/OFF (OFF = demos safe), Gmail + app password (`app_meta.lr_mail_pass`, checked with Gmail, never sent back), recipients, ticked
+  clients (consignor first-word match like Billing). New LR of a ticked client → PDF mailed after the answer (`after()`); an edit of a
+  field in `MAIL_FIELDS` → REVISED, Cancelled → CANCELLED, both only if mailed before. Log `lr_emails`; LR page shows it + Send again.
+  Local test: `MAIL_SMTP_URL=smtp://127.0.0.1:2525` sends to a fake mailbox instead of Gmail.
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a
   driver paid himself. Driver: Maintenance tabs → `LiveCamera.jsx` (in-app photo only, GPS required) → pending. Office:
   Maintenance → Driver payments: approve / cut / reject, pay when the trip is Delivered → one `expenses` row each. Not part of salary.

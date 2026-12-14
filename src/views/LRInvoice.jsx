@@ -8,6 +8,7 @@ import { amountInWords } from "../lib/amountInWords";
 import BrandLogo from "../components/BrandLogo";
 import { useDesign, DesignSwitch, CreativeWayBill, lrDetails, lrKind } from "./CreativePrint";
 import ConsignmentNote from "./ConsignmentNote";
+import { COMPANY, DECLARATION } from "../lib/lrFields";
 
 const LR_DESIGNS = [
   ["creative", "Creative"],
@@ -15,21 +16,8 @@ const LR_DESIGNS = [
   ["note", "Consignment Note"],
 ];
 
-// Way Bill — same fields as the printed paper way bill, nothing extra.
-// ponytail: blessing / cell are blank until confirmed from the paper; each line hides while empty.
-const COMPANY = {
-  blessing: "",
-  name: "SIDDHESHWER TRANSPORT",
-  address: "A/p. Kuruli, Tal. Khed, Dist. Pune – 410 501",
-  gstin: "27AWVPM0141M1Z2",
-  cell: "",
-};
-
 // Paper colours of the three copies.
 const COPIES = ["Consignee Copy", "Truck Copy", "Consignor Copy"];
-
-const DECLARATION =
-  "We confirm that neither credit on input/capital goods nor the benefit of notification 12/2017 has been availed by us.";
 
 const INK = "#111827";
 const NAVY = "#1b2a4a";

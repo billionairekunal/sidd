@@ -78,6 +78,14 @@ export const api = {
     save: (key) => request("/settings/openai", { method: "PUT", body: { key } }),
     remove: () => request("/settings/openai", { method: "DELETE" }),
   },
+  lrMail: {
+    get: () => send("/settings/lr-mail"),
+    save: (body) => request("/settings/lr-mail", { method: "PUT", body }),
+    removePass: () => request("/settings/lr-mail", { method: "DELETE" }),
+    test: () => request("/settings/lr-mail", { method: "POST" }),
+    log: (id) => send(`/lrs/${id}/emails`),
+    again: (id) => request(`/lrs/${id}/emails`, { method: "POST" }),
+  },
   login: (employeeId, password) =>
     request("/auth/login", { method: "POST", body: { employeeId, password }, auth: false }),
 

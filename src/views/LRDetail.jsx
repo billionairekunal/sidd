@@ -10,6 +10,7 @@ import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
 import { routeLabel } from "../lib/billing";
 import OfficeHeader from "../components/OfficeHeader";
+import { LrEmailStatus } from "../components/LrEmail";
 import { lrTripMoney, sumWeightKg, rupees, UNIT_LABEL } from "../lib/transporters";
 
 const NEXT_STATUS = {
@@ -92,6 +93,8 @@ export default function LRDetail() {
       </header>
 
       {error && <p className="text-error">{error}</p>}
+
+      <LrEmailStatus id={lr.id} />
 
       <section className="bg-surface rounded-xl border border-hairline p-lg grid grid-cols-1 md:grid-cols-2 gap-lg">
         <div>

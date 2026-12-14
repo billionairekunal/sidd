@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
 import { askConfirm } from "../components/confirm";
 import { useAuth } from "../lib/AuthContext";
+import { LrEmailPanel } from "../components/LrEmail";
 
 // Vehicles moved to their own section: /fleet (Fleet & Renewals).
 export default function Settings() {
@@ -21,6 +22,7 @@ export default function Settings() {
         </p>
       </header>
       <ClientsPanel />
+      <LrEmailPanel />
       <AiKeyPanel />
       </div>
     </div>

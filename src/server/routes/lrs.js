@@ -4,6 +4,8 @@ import { clientForConsignor } from "./billing.js";
 import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
+import { after } from "next/server";
+import { mailLr, mailChanged } from "./lrmail.js";
 
 const STATUSES = ["Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 
@@ -73,7 +75,7 @@ function noteFields(body = {}) {
   return out;
 }
 
-const getFull = (id) => db.prepare(`${LR_FULL} WHERE l.id = ?`).get(id);
+export const getFull = (id) => db.prepare(`${LR_FULL} WHERE l.id = ?`).get(id);
 
 // Full LRs for some rows, in the same order.
 async function serializeMany(rows) {
@@ -524,7 +526,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     return lrId;
   });
 
-  res.status(201).json(forUser(await getFull(lrId), req.user));
+  const full = await getFull(lrId);
+  after(() => mailLr(full, "new", { userId: req.user?.id })); // client's LR email, after the answer
+  res.status(201).json(forUser(full, req.user));
 });
 
 export const setStatus = route(async (req, res) => {
@@ -575,6 +579,7 @@ export const setStatus = route(async (req, res) => {
     }
   });
 
+  if (status === "Cancelled") after(() => mailLr(id, "cancelled", { userId: req.user?.id }));
   res.json(forUser(await getFull(id), req.user));
 });
 
@@ -644,5 +649,7 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
       id
     );
 
-  res.json(forUser(await getFull(id), req.user));
+  const full = await getFull(id);
+  if (mailChanged(lr, full).length) after(() => mailLr(full, "revised", { userId: req.user?.id }));
+  res.json(forUser(full, req.user));
 });
