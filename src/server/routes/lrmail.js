@@ -191,6 +191,8 @@ export const saveMailSettings = route(owner, async (req, res) => {
   }
   const on = b.on == null ? cur.on : !!b.on;
   if (on && !(pass || cur.pass)) return res.status(400).json({ error: "Save the Gmail app password before switching on." });
+  if (on && !to.length) return res.status(400).json({ error: "Add at least one email in Send to before switching on." });
+  if (on && !clientIds.length) return res.status(400).json({ error: "Tick at least one client before switching on." });
   const cfg = { on, from, to, clientIds };
   const up = "INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key";
   await db.prepare(up).run(CFG_ROW, JSON.stringify(cfg));

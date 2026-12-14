@@ -87,6 +87,7 @@ export function LrEmailPanel() {
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
+  const [switchMsg, setSwitchMsg] = useState(""); // why it can't switch on yet, shown under the switch
 
   const take = (x) => {
     setD(x);
@@ -124,7 +125,19 @@ export function LrEmailPanel() {
     act("save", () => api.lrMail.save(body(pass.trim() ? { pass } : {})), pass.trim() ? "Saved. Gmail accepted the app password." : "Saved.").then(() => setPass(""));
   };
   const toggle = async () => {
-    if (!d.on && !(await askConfirm(`Switch ON? From now on every new LR of the ticked clients is emailed to:\n${body().to.join("\n") || "(nobody yet)"}`))) return;
+    setSwitchMsg("");
+    if (!d.on) {
+      const names = d.clients.filter((c) => form.clientIds.includes(c.id)).map((c) => c.name);
+      const warn = (m) => (setMsg(""), setSwitchMsg(m));
+      if (!d.passSet) return warn("Save the Gmail app password first, then switch ON.");
+      if (!d.to.length) return warn("Add at least one email in Send to first, then switch ON.");
+      if (!names.length) return warn("Tick at least one client first, then switch ON.");
+      const ok = await askConfirm(`Switch ON? From now on every new LR of ${names.join(", ")} is emailed to ${d.to.join(", ")}.`, {
+        okLabel: "Switch ON",
+        danger: false,
+      });
+      if (!ok) return;
+    }
     act("on", () => api.lrMail.save(body({ on: !d.on })), d.on ? "Switched OFF: no LR emails go out." : "Switched ON.");
   };
   const tick = (id) =>
@@ -147,6 +160,7 @@ export function LrEmailPanel() {
           {d.on ? "ON · tap to switch off" : "OFF · tap to switch on"}
         </button>
       </div>
+      {switchMsg && <p className="text-sm font-medium text-error">{switchMsg}</p>}
       {!d.on && <p className="text-xs text-on-surface-variant">While OFF nothing is emailed: safe for demos and practice LRs.</p>}
 
       <form onSubmit={save} className="space-y-md">
@@ -194,7 +208,7 @@ export function LrEmailPanel() {
             <button
               type="button"
               disabled={!!busy}
-              onClick={async () => (await askConfirm("Remove the app password? LR email switches OFF.")) && act("rm", api.lrMail.removePass, "Removed. LR email is OFF.")}
+              onClick={async () => (await askConfirm("Remove the app password? LR email switches OFF.", { okLabel: "Remove" })) && act("rm", api.lrMail.removePass, "Removed. LR email is OFF.")}
               className="px-md text-error text-sm"
             >
               Remove password
@@ -245,7 +259,7 @@ function Recipients({ list, onSave, busy }) {
     if (e) onSave(list.map((x, i) => (i === edit.i ? e : x)), `Changed to ${e}.`).then((ok) => ok && setEdit(null));
   };
   const remove = async (e) => {
-    if (await askConfirm(`Remove ${e}? They will stop getting LR emails.`)) onSave(list.filter((x) => x !== e), `Removed ${e}.`);
+    if (await askConfirm(`Remove ${e}? They will stop getting LR emails.`, { okLabel: "Remove" })) onSave(list.filter((x) => x !== e), `Removed ${e}.`);
   };
 
   return (
