@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Mail, RefreshCw } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { askConfirm } from "./confirm";
@@ -90,28 +90,32 @@ export function LrEmailPanel() {
 
   const take = (x) => {
     setD(x);
-    setForm({ from: x.from, to: x.to.join("\n"), clientIds: x.clientIds });
+    setForm({ from: x.from, clientIds: x.clientIds });
   };
   useEffect(() => {
     if (user?.role === "owner") api.lrMail.get().then(take).catch((e) => setMsg(e.message));
   }, [user?.role]);
   if (user?.role !== "owner" || !form) return msg ? <p className="text-error text-sm">{msg}</p> : null;
 
-  async function act(name, fn, ok) {
+  // reset = false keeps what is typed in the other boxes (only the saved list changes).
+  async function act(name, fn, ok, reset = true) {
     setBusy(name);
     setMsg("");
     try {
       const x = await fn();
-      if (x?.clients) take(x);
+      if (x?.clients) reset ? take(x) : setD(x);
       setMsg(typeof ok === "function" ? ok(x) : ok);
+      setBusy("");
+      return true;
     } catch (e) {
       setMsg(e.message);
     }
     setBusy("");
+    return false;
   }
   const body = (extra = {}) => ({
     from: form.from,
-    to: form.to.split(/[\s,;]+/).filter(Boolean),
+    to: d.to,
     clientIds: form.clientIds,
     ...extra,
   });
@@ -165,10 +169,7 @@ export function LrEmailPanel() {
             checked with Gmail, stored on the server and never shown again.
           </span>
         </label>
-        <label className="block text-sm font-medium">
-          Send to (one email per line)
-          <textarea className="input w-full mt-1 min-h-[90px]" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
-        </label>
+        <Recipients list={d.to} onSave={(to, ok) => act("to", () => api.lrMail.save({ to }), ok, false)} busy={!!busy} />
         <div className="text-sm font-medium">
           Only LRs of these clients (consignor)
           <div className="mt-1 flex flex-wrap gap-sm">
@@ -217,5 +218,85 @@ export function LrEmailPanel() {
         </details>
       )}
     </section>
+  );
+}
+
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
+
+// Who gets the LR emails: each person can be changed or removed, new ones added. Every change saves at once.
+function Recipients({ list, onSave, busy }) {
+  const [add, setAdd] = useState("");
+  const [edit, setEdit] = useState(null); // { i, value }
+  const [err, setErr] = useState("");
+  const check = (v, skip) => {
+    const e = v.trim();
+    if (!EMAIL.test(e)) return setErr(`"${e}" is not an email address.`), null;
+    if (list.some((x, i) => i !== skip && x.toLowerCase() === e.toLowerCase())) return setErr(`${e} is already on the list.`), null;
+    setErr("");
+    return e;
+  };
+  const doAdd = (ev) => {
+    ev?.preventDefault();
+    const e = check(add);
+    if (e) onSave([...list, e], `Added ${e}.`).then((ok) => ok && setAdd(""));
+  };
+  const doEdit = () => {
+    const e = check(edit.value, edit.i);
+    if (e) onSave(list.map((x, i) => (i === edit.i ? e : x)), `Changed to ${e}.`).then((ok) => ok && setEdit(null));
+  };
+  const remove = async (e) => {
+    if (await askConfirm(`Remove ${e}? They will stop getting LR emails.`)) onSave(list.filter((x) => x !== e), `Removed ${e}.`);
+  };
+
+  return (
+    <div className="text-sm">
+      <p className="font-medium">Send to ({list.length} {list.length === 1 ? "person" : "people"})</p>
+      <ul className="mt-1 divide-y divide-hairline border border-hairline rounded-lg">
+        {!list.length && <li className="px-md py-sm text-on-surface-variant">Nobody yet: add an email below.</li>}
+        {list.map((e, i) => (
+          <li key={e} className="px-md py-1.5 flex items-center gap-sm">
+            {edit?.i === i ? (
+              <>
+                <input
+                  autoFocus
+                  className="input flex-1 min-w-0"
+                  type="email"
+                  value={edit.value}
+                  onChange={(ev) => setEdit({ i, value: ev.target.value })}
+                  onKeyDown={(ev) => (ev.key === "Enter" ? (ev.preventDefault(), doEdit()) : ev.key === "Escape" && setEdit(null))}
+                />
+                <button type="button" disabled={busy} onClick={doEdit} className="text-primary font-semibold">Save</button>
+                <button type="button" onClick={() => (setEdit(null), setErr(""))} className="text-on-surface-variant">Cancel</button>
+              </>
+            ) : (
+              <>
+                <Mail className="w-4 h-4 text-on-surface-variant shrink-0" />
+                <span className="flex-1 min-w-0 break-all">{e}</span>
+                <button type="button" disabled={busy} onClick={() => setEdit({ i, value: e })} className="text-primary font-medium" aria-label={`Edit ${e}`}>
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button type="button" disabled={busy} onClick={() => remove(e)} className="text-error" aria-label={`Remove ${e}`}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-sm flex gap-sm">
+        <input
+          className="input flex-1 min-w-0"
+          type="email"
+          placeholder="Add an email"
+          value={add}
+          onChange={(ev) => setAdd(ev.target.value)}
+          onKeyDown={(ev) => ev.key === "Enter" && doAdd(ev)}
+        />
+        <button type="button" disabled={busy || !add.trim()} onClick={doAdd} className="inline-flex items-center gap-1 px-md py-sm rounded-full border border-hairline font-medium disabled:opacity-50">
+          <Plus className="w-4 h-4" /> Add
+        </button>
+      </div>
+      {err && <p className="text-error text-xs mt-1">{err}</p>}
+    </div>
   );
 }
