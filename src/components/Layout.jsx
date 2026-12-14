@@ -28,6 +28,7 @@ import {
   Milestone,
   UserCheck,
   BadgeCheck,
+  CalendarPlus,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -46,6 +47,7 @@ const NAV_BY_ROLE = {
       section: "Dispatch",
       items: [
         { to: "/lrs/new", label: "New Lorry Receipt", icon: FilePlus2 },
+        { to: "/bookings", label: "Truck Booking", icon: CalendarPlus },
         {
           to: "/lrs",
           label: "LR History",
@@ -86,6 +88,7 @@ const NAV_BY_ROLE = {
       section: "Lorry Receipts",
       items: [
         { to: "/lrs/new", label: "New Lorry Receipt", icon: FilePlus2 },
+        { to: "/bookings", label: "Truck Booking", icon: CalendarPlus, role: "creator" },
         { to: "/lrs", label: "LR History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
       ],
     },
@@ -156,6 +159,7 @@ const BOTTOM_TABS = {
   ],
   creator: [
     { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
+    { to: "/bookings", label: "Booking", icon: CalendarPlus },
     { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
   ],
   transporter: [

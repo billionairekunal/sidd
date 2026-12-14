@@ -18,7 +18,7 @@ const PASS_ROW = "lr_mail_pass";
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
 
 
-async function config() {
+export async function config() {
   const rows = await db.prepare("SELECT key, value FROM app_meta WHERE key IN (?, ?)").all(CFG_ROW, PASS_ROW);
   const get = (k) => rows.find((r) => r.key === k)?.value;
   let c = {};
@@ -35,7 +35,7 @@ const belongs = (lr, clients) => clients.some((c) => clientKey(c.name) && norm(l
 const clientOf = async (lr, cfg) => belongs(lr, await ticked(cfg));
 
 // MAIL_SMTP_URL (e.g. smtp://127.0.0.1:2525) is only for local tests; live mail goes through Gmail.
-const transport = (from, pass) =>
+export const transport = (from, pass) =>
   nodemailer.createTransport(
     process.env.MAIL_SMTP_URL ||
       { service: "gmail", auth: { user: from, pass }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 }
@@ -47,7 +47,7 @@ const NOTE = {
   revised: "This LR has been revised. Please use the attached copy and discard the earlier one.",
   cancelled: "This LR has been CANCELLED. Please disregard the earlier copy.",
 };
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // Plain, personal-looking mail: spam filters dislike symbols-heavy subjects and bare template text.
 function message(lr, kind) {
@@ -93,6 +93,11 @@ async function sendOne(lr, kind, to, cfg) {
   });
 }
 
+export const mailError = (e) =>
+  e?.code === "EAUTH" ? "Gmail refused the login. Owner: put a new app password in Settings → LR email."
+  : /ETIMEDOUT|ECONNECTION|ESOCKET|EDNS/.test(e?.code || "") ? "Could not reach Gmail. Tap Send again."
+  : String(e?.message || "Email failed").slice(0, 200);
+
 const sentBefore = async (lrId) =>
   !!(await db.prepare("SELECT 1 AS x FROM lr_emails WHERE lr_id = ? AND ok LIMIT 1").get(lrId));
 
@@ -112,10 +117,7 @@ export async function mailLr(lrOrId, kind, { userId = null, manual = false } = {
       await sendOne(lr, kind, cfg.to, cfg);
     } catch (e) {
       console.error("lr mail", lr.lr_no, e?.code, e?.message);
-      error =
-        e?.code === "EAUTH" ? "Gmail refused the login. Owner: put a new app password in Settings → LR email."
-        : /ETIMEDOUT|ECONNECTION|ESOCKET|EDNS/.test(e?.code || "") ? "Could not reach Gmail. Tap Send again."
-        : String(e?.message || "Email failed").slice(0, 200);
+      error = mailError(e);
     }
     return await db
       .prepare("INSERT INTO lr_emails (lr_id, kind, recipients, ok, error, sent_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, kind, recipients, ok, error, created_at")

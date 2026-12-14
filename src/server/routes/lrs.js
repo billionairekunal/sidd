@@ -50,7 +50,10 @@ const LR_FULL = `
             FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute",
          (SELECT json_build_object('id', t.id, 'name', t.name, 'owner_name', t.owner_name, 'kind', t.kind)
             FROM transporters t WHERE t.id = l.transporter_id) AS transporter,
-         (SELECT json_build_object('name', p.name, 'phone', p.phone) FROM payees p WHERE p.id = l.driver_id) AS driver
+         -- who drives: a replacement driver's own name / phone (Truck Booking), else the paid driver
+         CASE WHEN l.driver_name IS NOT NULL THEN json_build_object('name', l.driver_name, 'phone', l.driver_phone)
+              ELSE (SELECT json_build_object('name', p.name, 'phone', p.phone) FROM payees p WHERE p.id = l.driver_id) END AS driver,
+         (SELECT b.id FROM truck_bookings b WHERE b.lr_id = l.id) AS booking_id
     FROM lrs l`;
 
 // Transporter LRs carry their trip rates. Only Office sees what the client pays us; a transporter
@@ -101,7 +104,11 @@ function localDateString(date) {
 const FIRST_LR_NO = 34441; // first book number entered in the app (Dec 2026)
 async function nextLrNumber() {
   await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
-  const r = await db.prepare("SELECT MAX(lr_no::bigint) AS n FROM lrs WHERE lr_no ~ '^[0-9]+$'").get();
+  // Truck Booking numbers (own series, e.g. 90001…) are not part of the book series.
+  // ponytail: the book series would meet the booking series only after ~55,000 more LRs.
+  const r = await db
+    .prepare("SELECT MAX(lr_no::bigint) AS n FROM lrs l WHERE lr_no ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM truck_bookings b WHERE b.lr_no = l.lr_no)")
+    .get();
   return String(r?.n ? Number(r.n) + 1 : FIRST_LR_NO);
 }
 
@@ -367,6 +374,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     amount,
     remarks,
     items,
+    bookingId,
   } = req.body || {};
   // A transporter login only makes transporter LRs, and doesn't use our client rate card.
   const category = isTransporter ? "transporter" : req.body?.category;
@@ -421,6 +429,13 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       return res.status(400).json({ error: "That route isn't on this consignor's rate card" });
     }
   }
+  // Truck Booking: the LR takes the booked LR no., truck and driver.
+  let booking = null;
+  if (bookingId && !isTransporter) {
+    booking = await db.prepare("SELECT * FROM truck_bookings WHERE id = ?").get(Number(bookingId));
+    if (!booking || booking.status !== "booked") return res.status(409).json({ error: "This truck booking already has an LR (or was cancelled). Reload the page." });
+    if (Number(vehicleId) !== booking.vehicle_id) return res.status(400).json({ error: "The truck is not the booked truck. Pick the booked truck or remove the booking." });
+  }
   if (vehicleId) {
     const v = await db.prepare("SELECT vehicle_no, category, status FROM vehicles WHERE id = ?").get(vehicleId);
     if (!v) return res.status(400).json({ error: "Vehicle not found" });
@@ -450,19 +465,26 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const lrInvoiceNo = [...new Set([String(invoiceNo || "").trim(), ...lineInvoices].filter(Boolean))].join(", ");
   const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
 
-  const lrId = await withTransaction(async () => {
-    const lrNo = trip ? await nextTransporterLrNumber(trip.code) : await nextLrNumber();
+  let lrId;
+  try {
+  lrId = await withTransaction(async () => {
+    if (booking) {
+      // Lock the booking: two LRs made from it at the same moment → only the first gets it.
+      const b = await db.prepare("SELECT status FROM truck_bookings WHERE id = ? FOR UPDATE").get(booking.id);
+      if (b?.status !== "booked") throw Object.assign(new Error("This truck booking already has an LR. Reload the page."), { status: 409 });
+    }
+    const lrNo = booking ? booking.lr_no : trip ? await nextTransporterLrNumber(trip.code) : await nextLrNumber();
     const result = await db
       .prepare(
         `INSERT INTO lrs
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
-           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, driver_id)
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, driver_name, driver_phone, driver_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
-           ?, ?, ?, ?, ?, ?, ?,
-           -- driver = the truck's current driver (Payments), kept even if the truck changes hands
-           (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1))`
+           ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
+           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)))`
       )
       .run(
         lrNo,
@@ -496,6 +518,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         trip?.rates.clientRate ?? null,
         trip?.rates.payRate ?? null,
         trip?.gstPct ?? null,
+        booking?.driver_name ?? null,
+        booking?.driver_phone ?? null,
+        booking?.driver_id ?? null,
         vehicleId || null
       );
 
@@ -525,9 +550,14 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (lrStatus === "In Transit") {
       await db.prepare("UPDATE vehicles SET status = 'In Transit' WHERE id = ?").run(vehicleId);
     }
+    if (booking) await db.prepare("UPDATE truck_bookings SET status = 'lr', lr_id = ? WHERE id = ?").run(lrId, booking.id);
 
     return lrId;
   });
+  } catch (e) {
+    if (e.status === 409) return res.status(409).json({ error: e.message });
+    throw e;
+  }
 
   const full = await getFull(lrId);
   after(() => mailLr(full, "new", { userId: req.user?.id })); // client's LR email, after the answer

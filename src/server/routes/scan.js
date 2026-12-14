@@ -47,6 +47,11 @@ Rules:
   crates, boxes) — a unit like NOS / PCS / KGS / EA is not packing.
 - ewayBillNo: "" when it is all zeros or blank.
 - consignorGstin / consigneeGstin: the 15-character GST numbers of the two parties.
+- On an e-WAY BILL: ewayBillNo = "e-Way Bill No" (digits only); vehicleNo = the truck in Part B
+  ("Vehicle / Trans Doc No & Dt."); consignor = "GSTIN of Supplier" party, consignee = "GSTIN of Recipient"
+  party (their GSTINs too); fromLocation = "Place of Dispatch" town, toLocation = "Place of Delivery" town;
+  invoiceNo of the item = "Document No.", invoiceDate = "Document Date", invoiceValue = "Value of Goods";
+  saidToContain = the HSN description. The "Transporter" line is us, not a party.
 - legible: false only if the photo is too blurry/dark/cropped to read the main fields.
 - unclearFields: names of fields you saw but could not read with confidence.`;
 

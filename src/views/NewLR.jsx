@@ -111,10 +111,20 @@ export default function NewLR() {
   const [aiFilled, setAiFilled] = useState(() => new Set());
   const [scanNote, setScanNote] = useState(null);
 
+  // Truck Booking: open bookings. The LR of a booked truck takes the booked LR no. and driver.
+  const [bookings, setBookings] = useState([]);
+  const [skipBooking, setSkipBooking] = useState(null); // booking id the person said "don't use"
   useEffect(() => {
     api.vehicles.list().then(setVehicles).catch((err) => setError(err.message));
     api.clients.list().then(setClients).catch((err) => setError(err.message));
-  }, []);
+    if (!isTransporterUser) api.bookings.open().then(setBookings).catch(() => {});
+  }, [isTransporterUser]);
+  const booking = form.category !== "transporter" && bookings.find((b) => String(b.vehicle_id) === form.vehicleId && b.id !== skipBooking);
+  // A booking picked from the list: its truck and LR type.
+  function pickBooking(b) {
+    setForm((f) => ({ ...f, category: b.category, transporterKind: "", transporterId: "", transporterRateId: "", vehicleId: String(b.vehicle_id) }));
+    setSkipBooking(null);
+  }
 
   // Rate-card routes of the consignor's client (e.g. Kalyani). The LR saves the chosen route so
   // Billing charges exactly that rate. how: "auto" = suggested from From/To + truck,
@@ -317,7 +327,10 @@ export default function NewLR() {
       }
     } else if (fields.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
-      if (v && v.status === "Available" && v.category === form.category) {
+      const booked = v && bookings.find((b) => b.vehicle_id === v.id);
+      if (v && v.status === "Available" && (v.category === form.category || booked)) {
+        // A booked truck brings its LR type along (the e-way bill's truck finds the booking).
+        if (booked) patch.category = v.category;
         patch.vehicleId = String(v.id);
         filled.add("vehicleId");
       } else {
@@ -388,6 +401,7 @@ export default function NewLR() {
         amount: totalAmount,
         invoiceTotal,
         items: items.filter((i) => !isBlankItem(i)),
+        bookingId: booking ? booking.id : null,
       });
       router.push(`/lrs/${lr.id}/invoice`);
     } catch (err) {
@@ -409,6 +423,8 @@ export default function NewLR() {
       </header>
 
       {user?.role === "creator" && <TabletAppBanner />}
+
+      {bookings.length > 0 && !booking && <BookingPicker list={bookings} onPick={pickBooking} />}
 
       {!form.category ? (
         <CategoryChooser onPick={setCategory} />
@@ -504,16 +520,20 @@ export default function NewLR() {
                 placeholder="Select vehicle"
                 options={[
                   { value: "", label: "No vehicle yet", hint: "Assign one later" },
-                  ...availableVehicles.map((v) => ({
-                    value: String(v.id),
-                    label: v.vehicle_no,
-                    hint: [v.vehicle_type, v.driver_name || "no driver"].filter(Boolean).join(" · "),
-                  })),
+                  ...availableVehicles.map((v) => {
+                    const b = bookings.find((x) => x.vehicle_id === v.id);
+                    return {
+                      value: String(v.id),
+                      label: v.vehicle_no,
+                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, v.driver_name || "no driver"].filter(Boolean).join(" · "),
+                    };
+                  }),
                 ]}
               />
             </Field>
             )}
           </div>
+          {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
@@ -862,6 +882,46 @@ function TripMoney({ trip, gstPct, weightKg, showMoney }) {
         </>
       )}
     </div>
+  );
+}
+
+// Truck Booking: this LR takes the booked number and driver.
+function BookingNote({ b, onSkip }) {
+  return (
+    <div className="rounded-lg border border-[#bfdbfe] bg-[#eff6ff] px-md py-sm text-[13.5px] text-[#1e3a8a] flex flex-wrap items-center gap-x-lg gap-y-1">
+      <span className="font-bold">Truck Booking · LR No. {b.lr_no}</span>
+      <span>
+        Driver {b.driver_name} · {b.driver_phone}
+      </span>
+      <span className="text-[12.5px]">This LR gets number {b.lr_no} and this driver.</span>
+      <button type="button" onClick={onSkip} className="ml-auto text-[12.5px] font-semibold underline">
+        Don't use this booking
+      </button>
+    </div>
+  );
+}
+
+// Open bookings waiting for their invoice: tap one to make its LR (or just scan the e-way bill).
+function BookingPicker({ list, onPick }) {
+  return (
+    <section className="rounded-xl border border-[#bfdbfe] bg-[#f5f9ff] p-md space-y-sm">
+      <p className="text-sm font-semibold text-[#1e3a8a]">
+        Truck Booking — {list.length} truck{list.length === 1 ? "" : "s"} waiting for the invoice. Scan the e-way bill (the truck no. finds its booking) or tap one:
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {list.map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            onClick={() => onPick(b)}
+            className="rounded-lg border border-[#93c5fd] bg-white px-3 py-1.5 text-left text-[13px] hover:border-primary"
+          >
+            <span className="font-bold text-[#1e3a8a]">{b.lr_no}</span> · {b.vehicle_no}
+            <span className="block text-[11.5px] text-on-surface-variant">{b.driver_name}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

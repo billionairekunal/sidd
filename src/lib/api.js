@@ -86,6 +86,17 @@ export const api = {
     log: (id) => send(`/lrs/${id}/emails`),
     again: (id) => request(`/lrs/${id}/emails`, { method: "POST" }),
   },
+  bookings: {
+    list: () => send("/bookings"),
+    open: () => send("/bookings/open"),
+    create: (items) => request("/bookings", { method: "POST", body: { items } }),
+    change: (id, body) => request(`/bookings/${id}`, { method: "PUT", body }),
+    left: (id) => request(`/bookings/${id}`, { method: "POST", body: { action: "left" } }),
+    mailAgain: (id) => request(`/bookings/${id}`, { method: "POST", body: { action: "mail" } }),
+    cancel: (id) => request(`/bookings/${id}`, { method: "DELETE" }),
+    series: () => send("/bookings/series"),
+    saveSeries: (start) => request("/bookings/series", { method: "PUT", body: { start } }),
+  },
   login: (employeeId, password) =>
     request("/auth/login", { method: "POST", body: { employeeId, password }, auth: false }),
 

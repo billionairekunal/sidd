@@ -150,6 +150,14 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   clients (consignor first-word match like Billing). New LR of a ticked client → PDF mailed after the answer (`after()`); an edit of a
   field in `MAIL_FIELDS` → REVISED, Cancelled → CANCELLED, both only if mailed before. Log `lr_emails`; LR page shows it + Send again.
   Local test: `MAIL_SMTP_URL=smtp://127.0.0.1:2525` sends to a fake mailbox instead of Gmail.
+- **Truck Booking** (`/bookings`, Office + LR Creator; `src/server/routes/bookings.js`, emails `bookingMail.js`): clients that need our
+  LR no., truck and driver BEFORE their invoice / e-way bill. ＋/− trucks → each gets the lowest free number of its own series
+  (`app_meta.booking_series`, default 90001, owner sets it in Settings; the book series skips booking numbers; a cancelled booking's
+  number is reused) + a free truck + driver (truck's own driver, another driver, or "someone else": replacement name + mobile;
+  `driver_id` stays who is paid). One email to the LR email list (same ON/OFF). New LR finds an open booking by the truck
+  (scanned e-way bill Part B or picked) and takes its number / driver (`lrs.driver_name/phone` override the payee on every print).
+  "Change truck / driver" until "Truck left" (or the LR leaves In Transit): moves the LR + truck statuses, logs
+  `truck_booking_changes`, emails BEFORE → AFTER (+ revised LR PDF once the LR exists).
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a
   driver paid himself. Driver: Maintenance tabs → `LiveCamera.jsx` (in-app photo only, GPS required) → pending. Office:
   Maintenance → Driver payments: approve / cut / reject, pay when the trip is Delivered → one `expenses` row each. Not part of salary.

@@ -8,6 +8,7 @@ import { useAuth } from "../lib/AuthContext";
 const TABS = [
   { to: "/", label: "Overview", officeOnly: true },
   { to: "/lrs/new", label: "Direct Dispatch" },
+  { to: "/bookings", label: "Truck Booking", noTransporter: true },
   { to: "/lrs", label: "History" },
   { to: "/fleet", label: "Fleet", officeOnly: true },
   { to: "/billing", label: "Billing", officeOnly: true },
@@ -25,7 +26,7 @@ export default function OfficeHeader() {
   if (user?.role === "driver" || user?.role === "staff") return null; // office tabs; they have the side / bottom menu
   // LR Creator and transporter logins: only New LR and History.
   const isCreator = user?.role === "creator" || user?.role === "transporter";
-  const tabs = TABS.filter((t) => !isCreator || !t.officeOnly);
+  const tabs = TABS.filter((t) => (!isCreator || !t.officeOnly) && !(t.noTransporter && user?.role === "transporter"));
 
   return (
     <header className="hidden md:block sticky top-0 z-30 bg-canvas-soft/90 backdrop-blur border-b border-hairline">
