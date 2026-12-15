@@ -3,7 +3,7 @@ import { db } from "../db.js";
 import { route } from "../auth.js";
 import { clientKey, norm } from "../../lib/billing.js";
 import { lrPdf, clean } from "../lrPdf.js";
-import { COMPANY } from "../../lib/lrFields.js";
+import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
 export { mailChanged } from "../../lib/lrFields.js";
 
@@ -67,15 +67,14 @@ function message(lr, kind) {
     ["Invoice No.", lr.invoice_no],
     ["E-way Bill No.", lr.eway_bill_no],
   ].filter(([, v]) => v);
-  const sign = [COMPANY.name, COMPANY.address, COMPANY.gstin && `GSTIN: ${COMPANY.gstin}`].filter(Boolean);
   const text = `Dear Sir,\n\n${NOTE[kind]} The PDF has all three copies (consignee, truck and consignor).\n\n${rows
     .map(([k, v]) => `${k}: ${v}`)
-    .join("\n")}\n\nThank you,\n${sign.join("\n")}`;
+    .join("\n")}\n\n${footerText}`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111827">
 <p>Dear Sir,</p><p${kind === "cancelled" ? ' style="color:#b91c1c;font-weight:bold"' : ""}>${NOTE[kind]} The PDF has all three copies (consignee, truck and consignor).</p>
 <table cellpadding="6" style="border-collapse:collapse;border:1px solid #d1d5db">${rows
     .map(([k, v]) => `<tr><td style="border:1px solid #d1d5db;color:#6b7280">${esc(k)}</td><td style="border:1px solid #d1d5db;font-weight:bold">${esc(v)}</td></tr>`)
-    .join("")}</table><p>Thank you,<br>${sign.map(esc).join("<br>")}</p></div>`;
+    .join("")}</table>${footerHtml}</div>`;
   return { subject, text, html };
 }
 
@@ -89,7 +88,7 @@ async function sendOne(lr, kind, to, cfg) {
     subject,
     text,
     html,
-    attachments: [{ filename: `LR-${clean(lr.lr_no).replace(/[^\w-]/g, "")}${kind === "new" ? "" : `-${kind}`}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }],
+    attachments: [{ filename: `LR-${clean(lr.lr_no).replace(/[^\w-]/g, "")}${kind === "new" ? "" : `-${kind}`}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }, await truckPicture()],
   });
 }
 

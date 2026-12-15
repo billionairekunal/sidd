@@ -159,6 +159,8 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   clients (consignor first-word match like Billing). New LR of a ticked client → PDF mailed after the answer (`after()`); an edit of a
   field in `MAIL_FIELDS` → REVISED, Cancelled → CANCELLED, both only if mailed before. Log `lr_emails`; LR page shows it + Send again.
   Local test: `MAIL_SMTP_URL=smtp://127.0.0.1:2525` sends to a fake mailbox instead of Gmail.
+- **Email footer** (`src/server/mailFooter.js`): thank you + the moving truck (`truckGif.js`, inline cid GIF) under every email; add `truckPicture()`
+  to the attachments wherever `footerHtml` is used.
 - **Truck Booking** (`/bookings`, Office + LR Creator; `src/server/routes/bookings.js`, emails `bookingMail.js`): clients that need our
   LR no., truck and driver BEFORE their invoice / e-way bill. ＋/− trucks → each gets the lowest free number of its own series
   (`app_meta.booking_series`, default 90001, owner sets it in Settings; the book series skips booking numbers; a cancelled booking's

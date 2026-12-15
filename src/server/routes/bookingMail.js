@@ -1,7 +1,7 @@
 import { db } from "../db.js";
 import { config, transport, esc, mailError } from "./lrmail.js";
 import { lrPdf, clean } from "../lrPdf.js";
-import { COMPANY } from "../../lib/lrFields.js";
+import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
 
 // Truck Booking emails, to the same list as the LR email (Settings → LR email, same ON/OFF switch):
@@ -11,11 +11,10 @@ import { getFull } from "./lrs.js";
 
 const OFF = "LR email is OFF or not set up (Settings → LR email), so this was not emailed.";
 const day = (d = new Date()) => d.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" });
-const sign = () => [COMPANY.name, COMPANY.address, COMPANY.gstin && `GSTIN: ${COMPANY.gstin}`].filter(Boolean);
 const page = (title, color, inner) => `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111827;max-width:640px">
 <div style="background:${color};color:#fff;padding:14px 18px;border-radius:10px 10px 0 0;font-size:18px;font-weight:bold">${esc(title)}</div>
 <div style="border:1px solid #e5e7eb;border-top:0;border-radius:0 0 10px 10px;padding:18px">${inner}
-<p style="margin-top:22px">Thank you,<br>${sign().map(esc).join("<br>")}</p></div></div>`;
+${footerHtml}</div></div>`;
 
 async function send(subject, html, text, attachments = []) {
   const cfg = await config();
@@ -26,9 +25,9 @@ async function send(subject, html, text, attachments = []) {
       replyTo: cfg.from,
       to: cfg.to,
       subject: clean(subject),
-      text: `${text}\n\nThank you,\n${sign().join("\n")}`,
+      text: `${text}\n\n${footerText}`,
       html,
-      attachments,
+      attachments: [...attachments, await truckPicture()],
     });
     return { ok: true, error: null };
   } catch (e) {
