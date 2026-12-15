@@ -155,8 +155,8 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
 - **LR email** (`src/server/routes/lrmail.js`, PDF `src/server/lrPdf.js` with pdf-lib, Gmail via nodemailer): Settings → LR email (owner):
-  ON/OFF (OFF = demos safe), Gmail + app password (`app_meta.lr_mail_pass`, checked with Gmail, never sent back), recipients, ticked
-  clients (consignor first-word match like Billing). New LR of a ticked client → PDF mailed after the answer (`after()`); an edit of a
+  ON/OFF (OFF = demos safe), Gmail + app password (`app_meta.lr_mail_pass`, checked with Gmail, never sent back), `people`: each has all LRs or
+  some clients (consignor first-word match like Billing) and / or `books` (Truck Booking emails). New LR → PDF mailed to its people after the answer (`after()`); an edit of a
   field in `MAIL_FIELDS` → REVISED, Cancelled → CANCELLED, both only if mailed before. Log `lr_emails`; LR page shows it + Send again.
   Local test: `MAIL_SMTP_URL=smtp://127.0.0.1:2525` sends to a fake mailbox instead of Gmail.
 - **Email footer** (`src/server/mailFooter.js`): thank you + a tiny black truck, kept minimal (`truckGif.js`, inline cid GIF) under every email; add `truckPicture()`
@@ -165,7 +165,7 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   LR no., truck and driver BEFORE their invoice / e-way bill. ＋/− trucks → each gets the lowest free number of its own series
   (`app_meta.booking_series`, default 90001, owner sets it in Settings; the book series skips booking numbers; a cancelled booking's
   number is reused) + a free truck + driver (truck's own driver, another driver, or "someone else": replacement name + mobile;
-  `driver_id` stays who is paid). One email to the LR email list (same ON/OFF). New LR finds an open booking by the truck
+  `driver_id` stays who is paid). One email to the `books` people of LR email (same ON/OFF). New LR finds an open booking by the truck
   (scanned e-way bill Part B or picked) and takes its number / driver (`lrs.driver_name/phone` override the payee on every print).
   "Change truck / driver" until "Truck left" (or the LR leaves In Transit): moves the LR + truck statuses, logs
   `truck_booking_changes`, emails BEFORE → AFTER (+ revised LR PDF once the LR exists).

@@ -7,9 +7,9 @@ import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
 export { mailChanged } from "../../lib/lrFields.js";
 
-// LR email: each new LR of a chosen client (e.g. Kalyani Maxion) is mailed as a PDF to that client's
-// list, from the company Gmail. An important edit mails a REVISED copy, a cancel a CANCELLED one —
-// only for LRs that were mailed before. Settings → LR email (owner) holds the switch, the list and the
+// LR email: each new LR is mailed as a PDF to the people who chose it, from the company Gmail: every person on the
+// list has "all LRs" or some clients, and / or Truck Booking emails. An important edit mails a REVISED copy, a cancel a CANCELLED one —
+// only for LRs that were mailed before. Settings → LR email (owner) holds the switch, the people and the
 // Gmail app password (never sent back to the browser). Every try is kept in lr_emails.
 // Sending runs after the answer (next/server after()), so an LR is never slowed or lost by email.
 
@@ -25,14 +25,20 @@ export async function config() {
   try {
     c = JSON.parse(get(CFG_ROW) || "{}");
   } catch {}
-  return { on: !!c.on, from: c.from || "", to: c.to || [], clientIds: c.clientIds || [], pass: get(PASS_ROW) || "" };
+  // Before 15 Dec 2026: one list (to) for the same ticked clients (clientIds) and all booking emails.
+  const people = c.people || (c.to || []).map((email) => ({ email, all: false, clientIds: c.clientIds || [], books: true }));
+  return { on: !!c.on, from: c.from || "", people, pass: get(PASS_ROW) || "" };
 }
+const ready = (cfg) => cfg.on && !!cfg.pass && !!cfg.from;
 
-// Ticked clients; an LR belongs to one when the consignor starts with the client's first word (same rule as Billing).
-const ticked = (cfg) =>
-  cfg.clientIds.length ? db.prepare("SELECT id, name FROM clients WHERE id = ANY(?::int[])").all(cfg.clientIds) : [];
-const belongs = (lr, clients) => clients.some((c) => clientKey(c.name) && norm(lr.consignor_name).startsWith(clientKey(c.name)));
-const clientOf = async (lr, cfg) => belongs(lr, await ticked(cfg));
+// Who gets this LR: "all" people + those who ticked its client. An LR belongs to a client when the consignor starts
+// with the client's first word (same rule as Billing).
+async function peopleFor(lr, cfg) {
+  const ids = [...new Set(cfg.people.flatMap((p) => p.clientIds))];
+  const clients = ids.length ? await db.prepare("SELECT id, name FROM clients WHERE id = ANY(?::int[])").all(ids) : [];
+  const mine = clients.filter((c) => clientKey(c.name) && norm(lr.consignor_name).startsWith(clientKey(c.name))).map((c) => c.id);
+  return cfg.people.filter((p) => p.all || p.clientIds.some((id) => mine.includes(id))).map((p) => p.email);
+}
 
 // MAIL_SMTP_URL (e.g. smtp://127.0.0.1:2525) is only for local tests; live mail goes through Gmail.
 export const transport = (from, pass) =>
@@ -107,20 +113,27 @@ const sentBefore = async (lrId) =>
 export async function mailLr(lrOrId, kind, { userId = null, manual = false } = {}) {
   try {
     const cfg = await config();
-    if (!cfg.on || !cfg.pass || !cfg.from || !cfg.to.length) return null;
+    if (!ready(cfg)) return null;
     const lr = typeof lrOrId === "object" ? lrOrId : await getFull(lrOrId);
-    if (!lr || !(await clientOf(lr, cfg))) return null;
+    if (!lr) return null;
+    const to = await peopleFor(lr, cfg);
+    if (!to.length) return null;
     if (kind !== "new" && !manual && !(await sentBefore(lr.id))) return null;
     let error = null;
     try {
-      await sendOne(lr, kind, cfg.to, cfg);
+      await sendOne(lr, kind, to, cfg).catch(async (e) => {
+        // Gmail not reached at all: try once more. (After connecting a retry could send it twice.)
+        if (e?.command !== "CONN" || e.code === "EAUTH") throw e;
+        await new Promise((r) => setTimeout(r, 3000));
+        return sendOne(lr, kind, to, cfg);
+      });
     } catch (e) {
       console.error("lr mail", lr.lr_no, e?.code, e?.message);
       error = mailError(e);
     }
     return await db
       .prepare("INSERT INTO lr_emails (lr_id, kind, recipients, ok, error, sent_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, kind, recipients, ok, error, created_at")
-      .get(lr.id, kind, cfg.to.join(", "), !error, error, userId);
+      .get(lr.id, kind, to.join(", "), !error, error, userId);
   } catch (e) {
     console.error("lr mail", e);
     return null;
@@ -132,11 +145,14 @@ const office = { roles: ["owner", "dispatcher"] };
 const LOG_SQL = "SELECT id, kind, recipients, ok, error, created_at FROM lr_emails WHERE lr_id = ? ORDER BY id DESC LIMIT 20";
 
 export const lrEmails = route(office, async (req, res) => {
-  const lr = await db.prepare("SELECT id, consignor_name FROM lrs WHERE id = ?").get(req.params.id);
+  const lr = await db.prepare("SELECT id, consignor_name, created_at FROM lrs WHERE id = ?").get(req.params.id);
   if (!lr) return res.status(404).json({ error: "LR not found" });
   const cfg = await config();
-  const ready = cfg.on && !!cfg.pass && !!cfg.from && cfg.to.length > 0;
-  res.json({ logs: await db.prepare(LOG_SQL).all(lr.id), canSend: ready && !!(await clientOf(lr, cfg)) });
+  res.json({
+    logs: await db.prepare(LOG_SQL).all(lr.id),
+    canSend: ready(cfg) && (await peopleFor(lr, cfg)).length > 0,
+    justMade: Date.now() - new Date(`${lr.created_at.replace(" ", "T")}Z`) < 60_000, // its email may still be on the way
+  });
 });
 
 // POST = Send again: the same kind as the last try (a cancelled LR always sends the cancel).
@@ -146,7 +162,7 @@ export const lrEmailAgain = route(office, async (req, res) => {
   const last = await db.prepare("SELECT kind FROM lr_emails WHERE lr_id = ? ORDER BY id DESC LIMIT 1").get(lr.id);
   const kind = lr.status === "Cancelled" ? "cancelled" : last?.kind || "new";
   const row = await mailLr(lr, kind, { userId: req.user?.id, manual: true });
-  if (!row) return res.status(409).json({ error: "LR email is off, not set up, or this client is not on the list (Settings → LR email)." });
+  if (!row) return res.status(409).json({ error: "LR email is off, not set up, or nobody is chosen for this LR (Settings → LR email)." });
   res.status(row.ok ? 200 : 502).json(row.ok ? row : { error: row.error });
 });
 
@@ -161,7 +177,10 @@ async function settingsView(cfg) {
          FROM lr_emails e JOIN lrs l ON l.id = e.lr_id ORDER BY e.id DESC LIMIT 15`
     ).all(),
   ]);
-  return { on: cfg.on, from: cfg.from, to: cfg.to, clientIds: cfg.clientIds, passSet: !!cfg.pass, clients, logs };
+  // to / clientIds: for a phone that still shows the previous version of this screen.
+  const to = cfg.people.map((p) => p.email);
+  const clientIds = [...new Set(cfg.people.flatMap((p) => p.clientIds))];
+  return { on: cfg.on, from: cfg.from, people: cfg.people, to, clientIds, passSet: !!cfg.pass, clients, logs };
 }
 
 export const mailSettings = route(owner, async (req, res) => res.json(await settingsView(await config())));
@@ -170,11 +189,20 @@ export const saveMailSettings = route(owner, async (req, res) => {
   const b = req.body || {};
   const cur = await config();
   const from = String(b.from ?? cur.from).trim().toLowerCase();
-  const to = [...new Set((Array.isArray(b.to) ? b.to : cur.to).map((e) => String(e).trim()).filter(Boolean))];
-  const bad = [from, ...to].filter((e) => e && !EMAIL.test(e));
+  const ints = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(Number.isInteger))];
+  let people = cur.people;
+  if (Array.isArray(b.people)) {
+    people = b.people.map((p) => ({ email: String(p?.email ?? "").trim(), all: !!p?.all, clientIds: p?.all ? [] : ints(p?.clientIds), books: !!p?.books }));
+  } else if (Array.isArray(b.to)) {
+    // previous version of the screen: people already here keep their own choice
+    people = b.to.map((e) => String(e).trim()).filter(Boolean).map((email) => cur.people.find((p) => p.email === email) || { email, all: false, clientIds: ints(b.clientIds), books: true });
+  }
+  people = people.filter((p, i) => people.findIndex((x) => x.email.toLowerCase() === p.email.toLowerCase()) === i);
+  const bad = [from && !EMAIL.test(from) && from, ...people.map((p) => !EMAIL.test(p.email) && (p.email || "(empty)"))].filter(Boolean);
   if (bad.length) return res.status(400).json({ error: `Not an email address: ${bad.join(", ")}` });
-  if (to.length > 20) return res.status(400).json({ error: "At most 20 addresses." });
-  const clientIds = (Array.isArray(b.clientIds) ? b.clientIds : cur.clientIds).map(Number).filter(Number.isInteger);
+  if (people.length > 20) return res.status(400).json({ error: "At most 20 addresses." });
+  const idle = people.find((p) => !p.all && !p.clientIds.length && !p.books);
+  if (idle && Array.isArray(b.people)) return res.status(400).json({ error: `Choose what ${idle.email} should get.` });
   const pass = b.pass == null ? null : String(b.pass).replace(/\s+/g, "");
   if (pass != null) {
     if (!/^[a-z]{16}$/i.test(pass)) return res.status(400).json({ error: "A Gmail app password is 16 letters (spaces don't matter)." });
@@ -190,9 +218,8 @@ export const saveMailSettings = route(owner, async (req, res) => {
   }
   const on = b.on == null ? cur.on : !!b.on;
   if (on && !(pass || cur.pass)) return res.status(400).json({ error: "Save the Gmail app password before switching on." });
-  if (on && !to.length) return res.status(400).json({ error: "Add at least one email in Send to before switching on." });
-  if (on && !clientIds.length) return res.status(400).json({ error: "Tick at least one client before switching on." });
-  const cfg = { on, from, to, clientIds };
+  if (on && !cur.on && !people.length) return res.status(400).json({ error: "Add at least one person before switching on." });
+  const cfg = { on, from, people };
   const up = "INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key";
   await db.prepare(up).run(CFG_ROW, JSON.stringify(cfg));
   if (pass) await db.prepare(up).run(PASS_ROW, pass);
@@ -204,17 +231,15 @@ export const removeMailPass = route(owner, async (req, res) => {
   await db.prepare("DELETE FROM app_meta WHERE key = ?").run(PASS_ROW);
   await db
     .prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key")
-    .run(CFG_ROW, JSON.stringify({ on: false, from: cur.from, to: cur.to, clientIds: cur.clientIds }));
+    .run(CFG_ROW, JSON.stringify({ on: false, from: cur.from, people: cur.people }));
   res.json(await settingsView({ ...cur, on: false, pass: "" }));
 });
 
-// POST = test: the latest LR of a ticked client (or the latest LR) as a PDF to OUR Gmail only.
+// POST = test: the latest LR as a PDF to OUR Gmail only.
 export const testMail = route(owner, async (req, res) => {
   const cfg = await config();
   if (!cfg.from || !cfg.pass) return res.status(400).json({ error: "Save the Gmail address and app password first." });
-  const recent = await db.prepare("SELECT id, consignor_name FROM lrs ORDER BY id DESC LIMIT 200").all();
-  const clients = await ticked(cfg);
-  const pick = recent.find((r) => belongs(r, clients)) || recent[0];
+  const pick = await db.prepare("SELECT id FROM lrs ORDER BY id DESC LIMIT 1").get();
   if (!pick) return res.status(400).json({ error: "Make one LR first." });
   const lr = await getFull(pick.id);
   try {

@@ -4,12 +4,14 @@ import { lrPdf, clean } from "../lrPdf.js";
 import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
 
-// Truck Booking emails, to the same list as the LR email (Settings → LR email, same ON/OFF switch):
+// Truck Booking emails, to the people ticked for them (Settings → LR email, same ON/OFF switch as the LR email):
 // "booked" = LR no. + truck + driver for each booked truck, "change" = a colourful BEFORE → AFTER card
 // (with the revised LR PDF when the LR is already made), "cancelled" = that truck is not coming.
 // Loaded only after the answer (bookings.js imports it lazily), so booking stays fast. Never throws.
 
 const OFF = "LR email is OFF or not set up (Settings → LR email), so this was not emailed.";
+const NOBODY = "Nobody is chosen for Truck Booking emails (Settings → LR email), so this was not emailed.";
+const bookTo = (cfg) => cfg.people.filter((p) => p.books).map((p) => p.email);
 const day = (d = new Date()) => d.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" });
 const page = (title, color, inner) => `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111827;max-width:640px">
 <div style="background:${color};color:#fff;padding:14px 18px;border-radius:10px 10px 0 0;font-size:18px;font-weight:bold">${esc(title)}</div>
@@ -18,12 +20,14 @@ ${footerHtml}</div></div>`;
 
 async function send(subject, html, text, attachments = []) {
   const cfg = await config();
-  if (!cfg.on || !cfg.pass || !cfg.from || !cfg.to.length) return { ok: null, error: OFF };
+  const to = bookTo(cfg);
+  if (!cfg.on || !cfg.pass || !cfg.from) return { ok: null, error: OFF };
+  if (!to.length) return { ok: null, error: NOBODY };
   try {
     await transport(cfg.from, cfg.pass).sendMail({
       from: { name: "Siddheshwer Transport", address: cfg.from },
       replyTo: cfg.from,
-      to: cfg.to,
+      to,
       subject: clean(subject),
       text: `${text}\n\n${footerText}`,
       html,
@@ -113,7 +117,7 @@ ${lr ? "<p>The revised LR (all three copies) is attached.</p>" : ""}`);
       const cfg = await config();
       await db
         .prepare("INSERT INTO lr_emails (lr_id, kind, recipients, ok, error, sent_by) VALUES (?, 'revised', ?, ?, ?, ?) RETURNING id")
-        .run(lr.id, cfg.to.join(", "), r.ok, r.error, c.changed_by);
+        .run(lr.id, bookTo(cfg).join(", "), r.ok, r.error, c.changed_by);
     }
   } catch (e) {
     console.error("booking mail", e);

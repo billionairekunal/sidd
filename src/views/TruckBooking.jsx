@@ -202,7 +202,7 @@ function BookRow({ i, no, row, trucks, allTrucks, drivers, onChange }) {
 function MailLine({ ok, error, on }) {
   if (ok) return <span className="text-[#166534]">✓ Emailed</span>;
   if (ok === false) return <span className="text-error">✗ Email failed: {error}</span>;
-  if (error) return <span className="text-on-surface-variant">Not emailed (email is OFF)</span>;
+  if (error) return <span className="text-on-surface-variant">{error.startsWith("Nobody") ? "Not emailed (nobody chosen in Settings)" : "Not emailed (email is OFF)"}</span>;
   return <span className="text-on-surface-variant">{on ? "Sending email…" : "Not emailed"}</span>;
 }
 

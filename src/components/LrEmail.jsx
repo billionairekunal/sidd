@@ -27,7 +27,7 @@ export function LrEmailStatus({ id }) {
       api.lrMail.log(id).then((x) => {
         setD(x);
         // A new LR is mailed just after it is saved: look again a few times.
-        if (x.canSend && !x.logs.length && ++tries < 4) timer = setTimeout(load, 4000);
+        if (x.canSend && x.justMade && !x.logs.length && ++tries < 8) timer = setTimeout(load, 4000);
       }).catch(() => {});
     load();
     return () => clearTimeout(timer);
@@ -54,7 +54,7 @@ export function LrEmailStatus({ id }) {
       <Mail className="w-5 h-5 text-on-surface-variant" strokeWidth={1.8} />
       <div className="flex-1 min-w-[200px]">
         {!last ? (
-          <p className="text-on-surface-variant">Email to client: sending…</p>
+          <p className="text-on-surface-variant">{d.justMade ? "LR email: sending…" : "This LR was not emailed."}</p>
         ) : last.ok ? (
           <p><b className="text-[#15803d]">✓ {KIND[last.kind]} emailed</b> to {last.recipients} · {when(last.created_at)}</p>
         ) : (
@@ -70,16 +70,16 @@ export function LrEmailStatus({ id }) {
         )}
         {msg && <p className="text-xs mt-1">{msg}</p>}
       </div>
-      {d.canSend && last && (
+      {d.canSend && (last || !d.justMade) && (
         <button onClick={again} disabled={busy} className="inline-flex items-center gap-1.5 px-md py-1.5 rounded-full border border-hairline font-medium disabled:opacity-50">
-          <RefreshCw className={`w-4 h-4 ${busy ? "animate-spin" : ""}`} /> Send again
+          <RefreshCw className={`w-4 h-4 ${busy ? "animate-spin" : ""}`} /> {last ? "Send again" : "Send now"}
         </button>
       )}
     </section>
   );
 }
 
-// Settings (owner): switch, Gmail + app password, recipients, which clients, test mail, recent sends.
+// Settings (owner): switch, Gmail + app password, the people and which LRs each one gets, test mail, recent sends.
 export function LrEmailPanel() {
   const { user } = useAuth();
   const [d, setD] = useState(null);
@@ -91,7 +91,7 @@ export function LrEmailPanel() {
 
   const take = (x) => {
     setD(x);
-    setForm({ from: x.from, clientIds: x.clientIds });
+    setForm({ from: x.from });
   };
   useEffect(() => {
     if (user?.role === "owner") api.lrMail.get().then(take).catch((e) => setMsg(e.message));
@@ -116,8 +116,6 @@ export function LrEmailPanel() {
   }
   const body = (extra = {}) => ({
     from: form.from,
-    to: d.to,
-    clientIds: form.clientIds,
     ...extra,
   });
   const save = (e) => {
@@ -127,12 +125,10 @@ export function LrEmailPanel() {
   const toggle = async () => {
     setSwitchMsg("");
     if (!d.on) {
-      const names = d.clients.filter((c) => form.clientIds.includes(c.id)).map((c) => c.name);
       const warn = (m) => (setMsg(""), setSwitchMsg(m));
       if (!d.passSet) return warn("Save the Gmail app password first, then switch ON.");
-      if (!d.to.length) return warn("Add at least one email in Send to first, then switch ON.");
-      if (!names.length) return warn("Tick at least one client first, then switch ON.");
-      const ok = await askConfirm(`Switch ON? From now on every new LR of ${names.join(", ")} is emailed to ${d.to.join(", ")}.`, {
+      if (!d.people.length) return warn("Add at least one person first, then switch ON.");
+      const ok = await askConfirm(`Switch ON? From now on new LRs are emailed by themselves to ${d.people.map((p) => p.email).join(", ")}, each as chosen below.`, {
         okLabel: "Switch ON",
         danger: false,
       });
@@ -140,8 +136,6 @@ export function LrEmailPanel() {
     }
     act("on", () => api.lrMail.save(body({ on: !d.on })), d.on ? "Switched OFF: no LR emails go out." : "Switched ON.");
   };
-  const tick = (id) =>
-    setForm((f) => ({ ...f, clientIds: f.clientIds.includes(id) ? f.clientIds.filter((x) => x !== id) : [...f.clientIds, id] }));
 
   return (
     <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md max-w-2xl" id="lr-email">
@@ -149,7 +143,7 @@ export function LrEmailPanel() {
         <div>
           <h2 className="text-xl font-semibold text-ink-secondary">LR email</h2>
           <p className="text-sm text-on-surface-variant">
-            Each new LR of a ticked client is emailed as a PDF. An important edit sends a REVISED copy, a cancel sends a CANCELLED copy.
+            Each new LR is emailed as a PDF, by itself, to the people you choose. An important edit sends a REVISED copy, a cancel sends a CANCELLED copy.
           </p>
         </div>
         <button
@@ -183,21 +177,10 @@ export function LrEmailPanel() {
             checked with Gmail, stored on the server and never shown again.
           </span>
         </label>
-        <Recipients list={d.to} onSave={(to, ok) => act("to", () => api.lrMail.save({ to }), ok, false)} busy={!!busy} />
-        <div className="text-sm font-medium">
-          Only LRs of these clients (consignor)
-          <div className="mt-1 flex flex-wrap gap-sm">
-            {d.clients.map((c) => (
-              <label key={c.id} className={`px-md py-1.5 rounded-full border cursor-pointer font-normal ${form.clientIds.includes(c.id) ? "bg-primary text-on-primary border-primary" : "border-hairline"}`}>
-                <input type="checkbox" className="sr-only" checked={form.clientIds.includes(c.id)} onChange={() => tick(c.id)} />
-                {c.name}
-              </label>
-            ))}
-          </div>
-        </div>
+        <People list={d.people} clients={d.clients} onSave={(people, ok) => act("to", () => api.lrMail.save({ people }), ok, false)} busy={!!busy} />
         <div className="flex flex-wrap gap-sm">
           <button disabled={!!busy} className="px-lg py-sm rounded-full bg-primary text-on-primary font-medium disabled:opacity-50">
-            {busy === "save" ? (pass.trim() ? "Checking with Gmail…" : "Saving…") : "Save"}
+            {busy === "save" ? (pass.trim() ? "Checking with Gmail…" : "Saving…") : "Save Gmail"}
           </button>
           {d.passSet && (
             <button type="button" disabled={!!busy} onClick={() => act("test", api.lrMail.test, (x) => `Test PDF of LR ${x.lr_no} sent to ${x.sentTo}. Check that inbox.`)} className="px-lg py-sm rounded-full border border-hairline font-medium disabled:opacity-50">
@@ -237,80 +220,106 @@ export function LrEmailPanel() {
 
 const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
 
-// Who gets the LR emails: each person can be changed or removed, new ones added. Every change saves at once.
-function Recipients({ list, onSave, busy }) {
-  const [add, setAdd] = useState("");
-  const [edit, setEdit] = useState(null); // { i, value }
+// Who gets what: each person has "All LRs" or some clients, and / or the Truck Booking emails. Every change saves at once.
+function People({ list, clients, onSave, busy }) {
+  const [edit, setEdit] = useState(null); // { i, email, all, clientIds, books }; i = list.length for a new person
   const [err, setErr] = useState("");
-  const check = (v, skip) => {
-    const e = v.trim();
-    if (!EMAIL.test(e)) return setErr(`"${e}" is not an email address.`), null;
-    if (list.some((x, i) => i !== skip && x.toLowerCase() === e.toLowerCase())) return setErr(`${e} is already on the list.`), null;
+  const name = (id) => clients.find((c) => c.id === id)?.name;
+  const gets = (p) => [p.all ? "All LRs" : p.clientIds.map(name).filter(Boolean).join(", "), p.books && "Truck booking emails"].filter(Boolean).join(" · ");
+  const open = (i, p) => (setErr(""), setEdit({ i, ...p }));
+
+  const save = () => {
+    const email = edit.email.trim();
+    if (!EMAIL.test(email)) return setErr(`"${email}" is not an email address.`);
+    if (list.some((x, i) => i !== edit.i && x.email.toLowerCase() === email.toLowerCase())) return setErr(`${email} is already on the list.`);
+    if (!edit.all && !edit.clientIds.length && !edit.books) return setErr("Choose at least one: which LRs should this person get?");
     setErr("");
-    return e;
+    const p = { email, all: edit.all, clientIds: edit.all ? [] : edit.clientIds, books: edit.books };
+    const next = [...list];
+    next[edit.i] = p;
+    onSave(next, `Saved: ${email} gets ${gets(p)}.`).then((ok) => ok && setEdit(null));
   };
-  const doAdd = (ev) => {
-    ev?.preventDefault();
-    const e = check(add);
-    if (e) onSave([...list, e], `Added ${e}.`).then((ok) => ok && setAdd(""));
+  const remove = async (p) => {
+    if (await askConfirm(`Remove ${p.email}? They will stop getting these emails.`, { okLabel: "Remove" }))
+      onSave(list.filter((x) => x !== p), `Removed ${p.email}.`).then((ok) => ok && setEdit(null));
   };
-  const doEdit = () => {
-    const e = check(edit.value, edit.i);
-    if (e) onSave(list.map((x, i) => (i === edit.i ? e : x)), `Changed to ${e}.`).then((ok) => ok && setEdit(null));
-  };
-  const remove = async (e) => {
-    if (await askConfirm(`Remove ${e}? They will stop getting LR emails.`, { okLabel: "Remove" })) onSave(list.filter((x) => x !== e), `Removed ${e}.`);
-  };
+  const chip = (on, label, onClick, key) => (
+    <button type="button" key={key} aria-pressed={on} onClick={onClick} className={`px-md py-1.5 rounded-full border ${on ? "bg-primary text-on-primary border-primary" : "border-hairline bg-surface"}`}>
+      {on && "✓ "}{label}
+    </button>
+  );
+
+  const editor = edit && (
+    <div className="p-md space-y-md bg-surface-container rounded-lg">
+      <input
+        autoFocus
+        className="input w-full"
+        type="email"
+        aria-label="Email address"
+        placeholder="name@company.com"
+        value={edit.email}
+        onChange={(e) => setEdit({ ...edit, email: e.target.value })}
+        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), save())}
+      />
+      <div>
+        <p className="font-medium">Which LRs should they get?</p>
+        <div className="mt-1 flex flex-wrap gap-sm">{chip(edit.all, "All LRs (every company)", () => setEdit({ ...edit, all: !edit.all }))}</div>
+        {!edit.all && (
+          <>
+            <p className="mt-sm text-xs text-on-surface-variant">or only LRs of these companies (consignor):</p>
+            <div className="mt-1 flex flex-wrap gap-sm">
+              {clients.map((c) => {
+                const on = edit.clientIds.includes(c.id);
+                return chip(on, c.name, () => setEdit({ ...edit, clientIds: on ? edit.clientIds.filter((x) => x !== c.id) : [...edit.clientIds, c.id] }), c.id);
+              })}
+            </div>
+          </>
+        )}
+      </div>
+      <div>
+        <p className="font-medium">Truck booking too?</p>
+        <div className="mt-1">{chip(edit.books, "Truck booking emails", () => setEdit({ ...edit, books: !edit.books }))}</div>
+      </div>
+      {err && <p className="text-error font-medium">{err}</p>}
+      <div className="flex gap-md items-center">
+        <button type="button" disabled={busy} onClick={save} className="px-lg py-sm rounded-full bg-primary text-on-primary font-medium disabled:opacity-50">Save person</button>
+        <button type="button" onClick={() => setEdit(null)} className="text-on-surface-variant">Cancel</button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="text-sm">
-      <p className="font-medium">Send to ({list.length} {list.length === 1 ? "person" : "people"})</p>
+      <p className="font-medium">Who gets the emails ({list.length} {list.length === 1 ? "person" : "people"})</p>
       <ul className="mt-1 divide-y divide-hairline border border-hairline rounded-lg">
-        {!list.length && <li className="px-md py-sm text-on-surface-variant">Nobody yet: add an email below.</li>}
-        {list.map((e, i) => (
-          <li key={e} className="px-md py-1.5 flex items-center gap-sm">
-            {edit?.i === i ? (
-              <>
-                <input
-                  autoFocus
-                  className="input flex-1 min-w-0"
-                  type="email"
-                  value={edit.value}
-                  onChange={(ev) => setEdit({ i, value: ev.target.value })}
-                  onKeyDown={(ev) => (ev.key === "Enter" ? (ev.preventDefault(), doEdit()) : ev.key === "Escape" && setEdit(null))}
-                />
-                <button type="button" disabled={busy} onClick={doEdit} className="text-primary font-semibold">Save</button>
-                <button type="button" onClick={() => (setEdit(null), setErr(""))} className="text-on-surface-variant">Cancel</button>
-              </>
-            ) : (
-              <>
+        {!list.length && <li className="px-md py-sm text-on-surface-variant">Nobody yet: add a person below.</li>}
+        {list.map((p, i) => (
+          <li key={p.email}>
+            {edit?.i === i ? editor : (
+              <div className="px-md py-sm flex items-center gap-sm">
                 <Mail className="w-4 h-4 text-on-surface-variant shrink-0" />
-                <span className="flex-1 min-w-0 break-all">{e}</span>
-                <button type="button" disabled={busy} onClick={() => setEdit({ i, value: e })} className="text-primary font-medium" aria-label={`Edit ${e}`}>
+                <div className="flex-1 min-w-0">
+                  <p className="break-all font-medium">{p.email}</p>
+                  <p className={`text-xs ${gets(p) ? "text-on-surface-variant" : "text-error"}`}>{gets(p) || "Gets nothing: tap the pencil and choose"}</p>
+                </div>
+                <button type="button" disabled={busy} onClick={() => open(i, p)} className="p-sm text-primary" aria-label={`Change ${p.email}`}>
                   <Pencil className="w-4 h-4" />
                 </button>
-                <button type="button" disabled={busy} onClick={() => remove(e)} className="text-error" aria-label={`Remove ${e}`}>
+                <button type="button" disabled={busy} onClick={() => remove(p)} className="p-sm text-error" aria-label={`Remove ${p.email}`}>
                   <Trash2 className="w-4 h-4" />
                 </button>
-              </>
+              </div>
             )}
           </li>
         ))}
       </ul>
-      <div className="mt-sm flex gap-sm">
-        <input
-          className="input flex-1 min-w-0"
-          type="email"
-          placeholder="Add an email"
-          value={add}
-          onChange={(ev) => setAdd(ev.target.value)}
-          onKeyDown={(ev) => ev.key === "Enter" && doAdd(ev)}
-        />
-        <button type="button" disabled={busy || !add.trim()} onClick={doAdd} className="inline-flex items-center gap-1 px-md py-sm rounded-full border border-hairline font-medium disabled:opacity-50">
-          <Plus className="w-4 h-4" /> Add
-        </button>
+      <div className="mt-sm">
+        {edit?.i === list.length ? editor : (
+          <button type="button" disabled={busy} onClick={() => open(list.length, { email: "", all: false, clientIds: [], books: false })} className="inline-flex items-center gap-1 px-md py-sm rounded-full border border-hairline font-medium disabled:opacity-50">
+            <Plus className="w-4 h-4" /> Add person
+          </button>
+        )}
       </div>
-      {err && <p className="text-error text-xs mt-1">{err}</p>}
     </div>
   );
 }
