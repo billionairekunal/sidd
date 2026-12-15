@@ -1,8 +1,31 @@
 import jwt from "jsonwebtoken";
+import { db } from "./db.js";
 
 // The fallback is only for local development. On Vercel the code is public on
 // GitHub, so a missing JWT_SECRET must not fall back to a known value.
 export const JWT_SECRET = process.env.JWT_SECRET || (process.env.VERCEL ? null : "dev-secret-change-me");
+
+// LR Creator, transporter and attendance logins sit on people's phones: log in once, stay logged in.
+// v = the login's password version: a new password makes every older token useless (sessionOk).
+export const signToken = (user) =>
+  jwt.sign(
+    { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role, transporterId: user.transporter_id ?? undefined, v: user.pw_version },
+    JWT_SECRET,
+    { expiresIn: ["creator", "transporter", "staff"].includes(user.role) ? "365d" : "12h" }
+  );
+
+// Is this token still from the login's present password? Looked up at most every 10 s per login and server.
+const sessions = new Map(); // user id → { at, version: Promise }
+export const dropSession = (id) => sessions.delete(id);
+async function sessionOk(user) {
+  let s = sessions.get(user.id);
+  if (!s || Date.now() - s.at > 10_000) {
+    s = { at: Date.now(), version: db.prepare("SELECT pw_version FROM users WHERE id = ?").get(user.id).then((r) => r?.pw_version) };
+    sessions.set(user.id, s);
+    s.version.catch(() => sessions.delete(user.id));
+  }
+  return (await s.version) === (user.v ?? 0); // tokens from before this rule have no v
+}
 
 // Minimal Express-style `res` so the route handlers in ./routes stay unchanged.
 function recorder() {
@@ -57,6 +80,12 @@ export function route(...args) {
         req.user = jwt.verify(token, JWT_SECRET);
       } catch {
         return Response.json({ error: "Invalid or expired token" }, { status: 401 });
+      }
+      try {
+        if (!(await sessionOk(req.user))) return Response.json({ error: "Please log in again" }, { status: 401 });
+      } catch (err) {
+        console.error("[api] session check:", err);
+        return Response.json({ error: "Something went wrong on the server. Please try again." }, { status: 500 });
       }
     }
 

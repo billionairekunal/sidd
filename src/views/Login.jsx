@@ -26,18 +26,16 @@ const MODES = {
     hint: "Office work & attendance",
     icon: Building2,
     idLabel: "Employee ID",
-    placeholder: "Ex: EMP-4920",
+    placeholder: "Your login ID",
     cta: "Sign in to Dashboard",
-    demo: "EMP-4920 / dispatch123",
   },
   creator: {
     label: "LR Creator",
     hint: "Make lorry receipts",
     icon: FilePlus2,
     idLabel: "Employee ID",
-    placeholder: "Ex: CRT-3001",
+    placeholder: "Your login ID",
     cta: "Sign in to create LRs",
-    demo: "CRT-3001 / create123",
   },
   transporter: {
     label: "Transporter",
@@ -46,7 +44,6 @@ const MODES = {
     idLabel: "Login ID",
     placeholder: "Your login ID",
     cta: "Sign in to create LRs",
-    demo: "",
   },
   driver: {
     label: "Driver Login",
@@ -55,7 +52,6 @@ const MODES = {
     idLabel: "Driver ID",
     placeholder: "Your login ID",
     cta: "Sign in",
-    demo: "",
   },
 };
 
@@ -278,11 +274,7 @@ export default function Login() {
           </form>
 
           <p className="mt-4 text-[12px] text-ink-mute text-center">
-            {active.demo ? (
-              <>Demo login: <span className="font-mono text-[#46525c]">{active.demo}</span></>
-            ) : (
-              "Your login ID and password are given by the Siddheshwer office."
-            )}
+            Your login ID and password are given by the Siddheshwer office.
           </p>
         </div>
 

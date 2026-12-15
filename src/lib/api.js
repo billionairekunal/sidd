@@ -10,6 +10,8 @@ export function getStoredUser() {
   return raw ? JSON.parse(raw) : null;
 }
 
+const setToken = (token) => localStorage.setItem(TOKEN_KEY, token);
+
 export function setSession(token, user) {
   cache.clear();
   dropSaved();
@@ -212,6 +214,13 @@ export const api = {
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
   },
 
+  logins: {
+    list: () => request("/logins"),
+    history: (id) => send(`/logins/${id}`),
+    // Changing your own password gives a new token, so this phone stays logged in.
+    change: (id, body) => request(`/logins/${id}`, { method: "PUT", body }).then((r) => (r?.token && setToken(r.token), r)),
+    see: (id) => send(`/logins/${id}`, { method: "POST" }),
+  },
   employees: {
     list: () => request("/employees"),
     create: (payload) => request("/employees", { method: "POST", body: payload }),

@@ -1,6 +1,6 @@
-import bcrypt from "bcryptjs";
 import { db, withTransaction } from "../db.js";
 import { route } from "../auth.js";
+import { passwordProblem, setPassword } from "../passwords.js";
 import { tripMoney, sumWeightKg } from "../../lib/transporters.js";
 
 // Transporters = other companies whose trucks we hire (see src/lib/transporters.js for the money).
@@ -250,8 +250,9 @@ export const setLogin = route(office, async (req, res) => {
   if (!/^[a-z0-9._-]{3,30}$/.test(loginId)) return res.status(400).json({ error: "Login ID: 3–30 letters or numbers, no spaces" });
   const t = await db.prepare("SELECT id, name FROM transporters WHERE id = ?").get(req.params.id);
   if (!t) return res.status(404).json({ error: "Transporter not found" });
-  const u = await db.prepare("SELECT id FROM users WHERE transporter_id = ? ORDER BY id LIMIT 1").get(t.id);
-  if ((!u || password) && password.length < 6) return res.status(400).json({ error: "Password: at least 6 characters" });
+  const u = await db.prepare("SELECT id, password_hash FROM users WHERE transporter_id = ? ORDER BY id LIMIT 1").get(t.id);
+  const problem = (!u || password) && passwordProblem(password, { role: "transporter", employee_id: loginId, password_hash: u?.password_hash });
+  if (problem) return res.status(400).json({ error: problem });
   const taken = await db
     .prepare("SELECT id FROM users WHERE lower(employee_id) = ? AND id IS DISTINCT FROM ?")
     .get(loginId, u?.id ?? null);
@@ -260,11 +261,12 @@ export const setLogin = route(office, async (req, res) => {
   await withTransaction(async () => {
     if (u) {
       await db.prepare("UPDATE users SET employee_id = ?, name = ? WHERE id = ?").run(loginId, t.name, u.id);
-      if (password) await db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(bcrypt.hashSync(password, 10), u.id);
+      if (password) await setPassword({ id: u.id, role: "transporter" }, password, req.user);
     } else {
-      await db
-        .prepare("INSERT INTO users (employee_id, name, role, password_hash, transporter_id) VALUES (?, ?, 'transporter', ?, ?)")
-        .run(loginId, t.name, bcrypt.hashSync(password, 10), t.id);
+      const n = await db
+        .prepare("INSERT INTO users (employee_id, name, role, password_hash, transporter_id) VALUES (?, ?, 'transporter', '', ?)")
+        .run(loginId, t.name, t.id);
+      await setPassword({ id: n.lastInsertRowid, role: "transporter" }, password, req.user, "created");
     }
   });
   res.json(await one(t.id));

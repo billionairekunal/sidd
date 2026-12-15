@@ -38,10 +38,10 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 ## Roles (server enforces everything; UI hiding is convenience)
 | Role | Login | Can do |
 |---|---|---|
-| `owner` / `dispatcher` (Office) | `EMP-4920` / `dispatch123` | everything office: dashboard, LRs, payments (read-only), vehicles & clients, mark Draft → In Transit, cancel |
-| `creator` (LR Creator) | `CRT-3001` / `create123` | only New LR, LR History, LR view + invoice. No status changes, no edits, no money totals, **no Freight Terms** (always "To Pay") |
+| `owner` / `dispatcher` (Office) | `EMP-4920` | everything office: dashboard, LRs, payments (read-only), vehicles & clients, mark Draft → In Transit, cancel |
+| `creator` (LR Creator) | `CRT-3001` | only New LR, LR History, LR view + invoice. No status changes, no edits, no money totals, **no Freight Terms** (always "To Pay") |
 | `transporter` | set by Office on /transporters | only New LR (Transporter type, own trucks) + own LR History. Never sees client rates; sees its own pay rate |
-| `receiver` | `REC-2001` / `receive123` | incoming deliveries, inspect items, Delivered/Disputed, mark Paid, reconciliation |
+| `receiver` | `REC-2001` | incoming deliveries, inspect items, Delivered/Disputed, mark Paid, reconciliation |
 | `security` | — | **removed** (gate-out step deleted); old accounts are refused at login |
 
 LR status machine lives in `TRANSITIONS` in `src/server/routes/lrs.js`. An LR created **with a
@@ -76,7 +76,7 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 - Search uses `ILIKE`. COUNT/bigint are parsed to numbers.
 - **Real business data lives only in Supabase** — 21 fleet vehicles (with owner, fuel, paper
   expiries, engine/chassis no.) and 8 consignor companies with GSTINs. Never put fleet/client data
-  in code or seed lists (the repo is on GitHub). Only demo *user accounts* are seeded.
+  in code or seed lists (the repo is on GitHub). Only the 3 first logins are seeded, and only into an empty database (`FIRST_PASSWORD`).
 
 ## Features to know
 - **Invoice**: `/lrs/[id]/invoice`, formal A4 design (`src/views/LRInvoice.jsx`), opens after
@@ -167,6 +167,11 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   (scanned e-way bill Part B or picked) and takes its number / driver (`lrs.driver_name/phone` override the payee on every print).
   "Change truck / driver" until "Truck left" (or the LR leaves In Transit): moves the LR + truck statuses, logs
   `truck_booking_changes`, emails BEFORE → AFTER (+ revised LR PDF once the LR exists).
+- **Logins & Passwords** (`/logins`, Office; `src/server/routes/logins.js`, every password is set in `src/server/passwords.js`): all people of
+  `payees` + transporters + the shared logins, new ones appear by themselves ("No login yet"). Owner changes everybody; dispatcher only drivers
+  and transporters (also enforced in `employees.setLogin`). Logging in uses bcrypt; `users.password_saved` = AES-GCM copy (key from
+  `JWT_SECRET`) only the owner can open, never the owner's own. New password → `pw_version` + 1 → old tokens get 401 (`sessionOk` in auth.js,
+  looked up every 10 s). 8 wrong tries → 5 minutes wait. Log: `login_changes`. The repo is PUBLIC: never write a password in it.
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a
   driver paid himself. Driver: Maintenance tabs → `LiveCamera.jsx` (in-app photo only, GPS required) → pending. Office:
   Maintenance → Driver payments: approve / cut / reject, pay when the trip is Delivered → one `expenses` row each. Not part of salary.
@@ -194,9 +199,6 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
 - Commit messages: short summary line + bullet body.
 
 ## Open items / ideas (not done)
-- **Before real use online: change the demo passwords.** They are public in README/this file, so
-  anyone could log in to the live site as Office. There is no change-password screen yet — add one
-  (or update `users.password_hash` with a bcrypt hash) and stop documenting real passwords.
 - Rotate the keys that were shared in chat (Gemini key, Supabase DB password, `sbp_` token, secret key).
 - Vercel: env vars `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL` must be set; confirm the live deployment works.
 - Possible: "Handled by" (Pravin Sir / Avinash Sir) field on clients; Kalyani Maxion's GSTIN;

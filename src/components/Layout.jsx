@@ -29,6 +29,7 @@ import {
   UserCheck,
   BadgeCheck,
   CalendarPlus,
+  KeyRound,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -82,6 +83,7 @@ const NAV_BY_ROLE = {
       items: [
         { to: "/employees", label: "Employees", icon: Users },
         { to: "/transporters", label: "Transporters", icon: Handshake },
+        { to: "/logins", label: "Logins & Passwords", icon: KeyRound },
         { to: "/settings", label: "Clients", icon: Settings },
       ],
     },

@@ -17,6 +17,7 @@ const TABS = [
   { to: "/expenses", label: "Expenses", officeOnly: true },
   { to: "/transporters", label: "Transporters", officeOnly: true },
   { to: "/employees", label: "Employees", officeOnly: true },
+  { to: "/logins", label: "Logins", officeOnly: true },
 ];
 
 export default function OfficeHeader() {

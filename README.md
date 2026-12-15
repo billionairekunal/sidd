@@ -42,15 +42,16 @@ GEMINI_MODEL=gemini-flash-lite-latest   # optional; other free models are tried 
 Note: on Gemini's free tier Google may use the uploaded photos to improve its products; the paid
 tier doesn't. Without a key, everything else works and the scan box shows a "not set up" message.
 
-Open http://localhost:3323 and sign in with one of three roles (toggle on the login screen):
+Open http://localhost:3323 and sign in with one of three roles (toggle on the login screen). On an empty
+database their password is `FIRST_PASSWORD` from `.env.local` (else a random one, printed in the server log); change them in **Logins & Passwords**:
 
-- **LR Creator:** Employee ID `CRT-3001` / password `create123` — only **New Lorry Receipt** and
+- **LR Creator:** Employee ID `CRT-3001` — only **New Lorry Receipt** and
   **LR History** (view LRs and print their invoices). Can't change LR status, edit LRs, add
   vehicles/clients, or see payments/revenue — the API refuses those with 403. The account is
   created automatically on existing databases too.
 
-- **Office Staff:** Employee ID `EMP-4920` / password `dispatch123` — Dashboard, History (LR list), Settings, plus a "Reports" view (Live Arrivals board).
-- **Receiver:** Employee ID `REC-2001` / password `receive123` — Incoming Deliveries, Delivery Log, Inspections (your own past verifications), and Reconciliation (Payment & Finance Tracking).
+- **Office Staff:** Employee ID `EMP-4920` — Dashboard, History (LR list), Settings, plus a "Reports" view (Live Arrivals board).
+- **Receiver:** Employee ID `REC-2001` — Incoming Deliveries, Delivery Log, Inspections (your own past verifications), and Reconciliation (Payment & Finance Tracking).
 
 ### Database (Supabase)
 

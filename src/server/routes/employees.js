@@ -1,9 +1,9 @@
-import bcrypt from "bcryptjs";
 import { db, withTransaction } from "../db.js";
-import { route } from "../auth.js";
+import { dropSession, route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
 import { KINDS } from "../../lib/payroll.js";
 import { cleanPhoto } from "../photo.js";
+import { passwordProblem, setPassword } from "../passwords.js";
 
 // Employees = the people in `payees` (office staff, local and line drivers) with their personal
 // details, driving licence, document photos and a login in `users`.
@@ -126,13 +126,18 @@ export const setLogin = route(office, async (req, res) => {
   const p = await db.prepare("SELECT id, kind, name, user_id FROM payees WHERE id = ?").get(req.params.id);
   if (!p) return res.status(404).json({ error: "Employee not found" });
   const isDriver = p.kind !== "staff";
+  const user = p.user_id ? await db.prepare("SELECT * FROM users WHERE id = ?").get(p.user_id) : null;
+  if (req.user.role !== "owner" && (!isDriver || (user && user.role !== "driver")))
+    return res.status(403).json({ error: "Only the owner can make or change office staff logins" });
   const access = req.body?.access === "staff" ? "staff" : req.body?.access === "dispatcher" ? "dispatcher" : null;
   const vehicleId = Number(req.body?.vehicleId) || null;
   if (isDriver && !vehicleId) return res.status(400).json({ error: "Pick the driver's truck" });
   if (isDriver && !(await db.prepare("SELECT 1 FROM vehicles WHERE id = ? AND transporter_id IS NULL").get(vehicleId)))
     return res.status(400).json({ error: "Truck not found" });
-  if (!p.user_id && password.length < 6) return res.status(400).json({ error: "Password: at least 6 characters" });
-  if (p.user_id && password && password.length < 6) return res.status(400).json({ error: "Password: at least 6 characters" });
+  const changeable = ["driver", "dispatcher", "staff"].includes(user?.role);
+  const role = isDriver ? "driver" : user && !changeable ? user.role : access || (user?.role === "staff" ? "staff" : "dispatcher");
+  const problem = (!user || password) && passwordProblem(password, { role, employee_id: loginId, password_hash: user?.password_hash });
+  if (problem) return res.status(400).json({ error: problem });
   const taken = await db
     .prepare("SELECT id FROM users WHERE lower(employee_id) = ? AND id IS DISTINCT FROM ?")
     .get(loginId, p.user_id ?? null);
@@ -141,15 +146,18 @@ export const setLogin = route(office, async (req, res) => {
   await withTransaction(async () => {
     if (isDriver) await db.prepare("UPDATE payees SET vehicle_id = ? WHERE id = ?").run(vehicleId, p.id);
     if (p.user_id) {
-      // Follows the person's kind, so a driver never keeps office access (and the other way round).
-      if (isDriver) await db.prepare("UPDATE users SET role = 'driver' WHERE id = ?").run(p.user_id);
-      else await db.prepare(`UPDATE users SET role = ? WHERE id = ? AND role IN ('driver'${access ? ", 'dispatcher', 'staff'" : ""})`).run(access || "dispatcher", p.user_id);
+      // Follows the person's kind, so a driver never keeps office access (and the other way round). Other access = log in again.
+      if (role !== user.role) {
+        await db.prepare("UPDATE users SET role = ?, pw_version = pw_version + 1 WHERE id = ?").run(role, p.user_id);
+        dropSession(p.user_id);
+      }
       await db.prepare("UPDATE users SET employee_id = ?, name = ? WHERE id = ?").run(loginId, p.name, p.user_id);
-      if (password) await db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(bcrypt.hashSync(password, 10), p.user_id);
+      if (password) await setPassword({ id: p.user_id, role }, password, req.user);
     } else {
       const u = await db
-        .prepare("INSERT INTO users (employee_id, name, role, password_hash) VALUES (?, ?, ?, ?)")
-        .run(loginId, p.name, isDriver ? "driver" : access || "dispatcher", bcrypt.hashSync(password, 10));
+        .prepare("INSERT INTO users (employee_id, name, role, password_hash) VALUES (?, ?, ?, '')")
+        .run(loginId, p.name, role);
+      await setPassword({ id: u.lastInsertRowid, role }, password, req.user, "created");
       await db.prepare("UPDATE payees SET user_id = ? WHERE id = ?").run(u.lastInsertRowid, p.id);
     }
   });

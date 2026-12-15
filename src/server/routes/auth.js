@@ -1,8 +1,12 @@
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-import { db } from "../db.js";
-import { JWT_SECRET, route } from "../auth.js";
+import { db, NOW } from "../db.js";
+import { route, signToken } from "../auth.js";
 
+// Wrong tries: after 8 in a row the login waits 5 minutes (each login on its own). A new password clears it.
+const TRIES = 8;
+const WAIT_MIN = 5;
+const SINCE = `to_char((now() - interval '${WAIT_MIN} minutes') at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`;
+export const isLocked = (u) => u.fails >= TRIES && Date.now() - Date.parse(`${u.fail_at?.replace(" ", "T")}Z`) < WAIT_MIN * 60_000;
 
 export const login = route({ auth: false }, async (req, res) => {
   const { employeeId, password } = req.body || {};
@@ -14,9 +18,17 @@ export const login = route({ auth: false }, async (req, res) => {
     .prepare("SELECT * FROM users WHERE lower(employee_id) = lower(?)")
     .get(employeeId.trim());
 
-  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
-    return res.status(401).json({ error: "Invalid employee ID or password" });
-  }
+  const wrong = () => res.status(401).json({ error: "Invalid employee ID or password" });
+  if (!user) return wrong();
+  // Counted before looking, so many tries at the same moment can't slip through.
+  const counted = await db
+    .prepare(
+      `UPDATE users SET fails = CASE WHEN fail_at > ${SINCE} THEN fails + 1 ELSE 1 END, fail_at = ${NOW}
+        WHERE id = ? AND NOT (fails >= ${TRIES} AND fail_at > ${SINCE}) RETURNING fails`
+    )
+    .get(user.id);
+  if (!counted) return res.status(429).json({ error: `Too many wrong tries. Please wait ${WAIT_MIN} minutes, or ask the office for a new password.` });
+  if (!bcrypt.compareSync(String(password), user.password_hash)) return wrong();
 
   // The gate-out step (and its Security role) was removed; old Security
   // accounts stay in the DB only because past status history references them.
@@ -27,21 +39,16 @@ export const login = route({ auth: false }, async (req, res) => {
   if (user.role === "driver" && !(await db.prepare("SELECT 1 FROM payees WHERE user_id = ? AND active AND kind <> 'staff'").get(user.id))) {
     return res.status(403).json({ error: "This driver login is switched off. Please call the office." });
   }
-  // An attendance-only login belongs to active office staff.
-  if (user.role === "staff" && !(await db.prepare("SELECT 1 FROM payees WHERE user_id = ? AND active AND kind = 'staff'").get(user.id))) {
+  // Office and attendance logins belong to active office staff (somebody who left can't come in).
+  if (["staff", "dispatcher"].includes(user.role) && !(await db.prepare("SELECT 1 FROM payees WHERE user_id = ? AND active AND kind = 'staff'").get(user.id))) {
     return res.status(403).json({ error: "This login is switched off. Please tell the office." });
   }
   if (user.role === "security") {
     return res.status(403).json({ error: "Security logins are no longer used — gate-out has been removed." });
   }
 
-  const token = jwt.sign(
-    { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role, transporterId: user.transporter_id ?? undefined },
-    JWT_SECRET,
-    // LR Creator, transporter and attendance logins sit on people's phones: log in once, stay logged in.
-    // ponytail: a 1-year token can't be revoked early; switching a transporter off still blocks new LRs.
-    { expiresIn: ["creator", "transporter", "staff"].includes(user.role) ? "365d" : "12h" }
-  );
+  await db.prepare(`UPDATE users SET fails = 0, fail_at = NULL, last_login = ${NOW} WHERE id = ?`).run(user.id);
+  const token = signToken(user);
 
   res.json({
     token,

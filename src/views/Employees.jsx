@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plus, Search, X, ChevronRight, Phone, Truck, KeyRound, Camera, Trash2, IdCard, FileImage, CheckCircle2 } from "lucide-react";
 import { api } from "../lib/api";
 import OfficeHeader from "../components/OfficeHeader";
+import { useAuth } from "../lib/AuthContext";
 import Select from "../components/Select";
 import { KINDS, kindLabel } from "../lib/payroll";
 import { daysLeft, todayIST } from "../lib/papers";
@@ -648,6 +649,12 @@ function Documents({ e, onChanged }) {
 }
 
 function LoginForm({ e, onChanged }) {
+  const { user } = useAuth();
+  if (user?.role !== "owner" && !isDriver(e)) return <p className="text-[14px] text-ink-mute">Only the owner can make or change office staff logins.</p>;
+  return <LoginFields e={e} onChanged={onChanged} />;
+}
+
+function LoginFields({ e, onChanged }) {
   const [loginId, setLoginId] = useState(e.login_id || e.name.split(/\s+/)[0].toLowerCase());
   const [password, setPassword] = useState("");
   const driver = isDriver(e);

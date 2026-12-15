@@ -1,5 +1,5 @@
 import { db, withTransaction } from "../db.js";
-import { route } from "../auth.js";
+import { dropSession, route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
 import { KINDS, payrollRow, normFor, isMonth, monthRange, monthLabel } from "../../lib/payroll.js";
 
@@ -280,13 +280,23 @@ export const updatePerson = route(office, async (req, res) => {
   await withTransaction(async () => {
     await db.prepare(`UPDATE payees SET ${PERSON_COLS.map((k) => `${k} = ?`)} WHERE id = ?`).run(...PERSON_COLS.map((k) => v[k]), req.params.id);
     await writeRates(Number(req.params.id), v.rates);
-    if (!v.active) await db.prepare("DELETE FROM attendance_faces WHERE payee_id = ?").run(req.params.id); // left: wipe the saved face
+    if (!v.active) {
+      await db.prepare("DELETE FROM attendance_faces WHERE payee_id = ?").run(req.params.id); // left: wipe the saved face
+      await logOut(req.params.id);
+    }
   });
   res.json((await peopleWithRates("p.id = ?", req.params.id))[0]);
 });
 
+// Somebody who left: their phone is logged out too (auth.js checks pw_version).
+async function logOut(payeeId) {
+  const u = await db.prepare("UPDATE users SET pw_version = pw_version + 1 WHERE id = (SELECT user_id FROM payees WHERE id = ?) RETURNING id").get(payeeId);
+  if (u) dropSession(u.id);
+}
+
 // Someone with paid months, trip spends, diesel trips or attendance is kept (marked left) so the pay history stays; others are deleted.
 export const removePerson = route(office, async (req, res) => {
+  await logOut(req.params.id);
   const paid = await db.prepare("SELECT 1 FROM payroll WHERE payee_id = ? AND paid_on IS NOT NULL UNION ALL SELECT 1 FROM driver_claims WHERE payee_id = ? UNION ALL SELECT 1 FROM diesel_trips WHERE payee_id = ? UNION ALL SELECT 1 FROM attendance WHERE payee_id = ? LIMIT 1").get(req.params.id, req.params.id, req.params.id, req.params.id);
   if (paid) {
     await db.prepare("UPDATE payees SET active = false WHERE id = ?").run(req.params.id);
