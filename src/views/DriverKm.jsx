@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Camera, CheckCircle2, X, AlertTriangle } from "lucide-react";
 import { api } from "../lib/api";
-import { compressPhoto } from "../lib/image";
+import { compressPhoto, DRIVER_PHOTO } from "../lib/image";
 import { todayIST } from "../lib/papers";
 import { askConfirm } from "../components/confirm";
 
@@ -29,7 +29,7 @@ export default function DriverKm() {
   async function loadPhoto(file) {
     setError("");
     try {
-      const url = await compressPhoto(file, { maxSide: 1600, maxBytes: 340_000 });
+      const url = await compressPhoto(file, DRIVER_PHOTO);
       setPhoto(url);
       setScanning(true);
       try {

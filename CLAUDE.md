@@ -64,6 +64,9 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   GET with the same login; a new GET route needs one line in its `ROUTES` to join, else it simply goes alone).
   **Instant screens:** `swr(() => api.x(), setX)` shows the answer saved on this phone last time (localStorage `c:<user>:<path>`,
   wiped on login / logout) and then the fresh one; `warm()` pre-fetches (Layout warms New LR's trucks / clients / bookings).
+  **Saved screens** (`public/sw.js`): the phone keeps each opened screen's HTML + its JS / CSS and shows it at once (weak signal / no internet
+  too), fetching the newest behind it; never `/api` data. After a deploy people may see the old version ONCE, so keep API changes working with
+  the previous screens. Off switch: `SAVE = false` in sw.js. Not on port 3323. No internet → `OfflineBar.jsx`. Driver uploads: `DRIVER_PHOTO`.
   Loading = `<Skeleton />` grey boxes. Slow handlers (> 1 s) log `[slow]` in Vercel logs; Speed Insights (`layout.jsx`) needs
   switching on once in the Vercel project. No `?` inside SQL text except parameters.
 - All tables have **Row Level Security ON with no policies** so Supabase's public REST API can't

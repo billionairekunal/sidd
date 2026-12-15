@@ -2,6 +2,7 @@ import { Manrope } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/AuthContext";
 import InstallPrompt from "@/components/InstallPrompt";
+import OfflineBar from "@/components/OfflineBar";
 // Real phones' load times (Vercel → project → Speed Insights; switch it on there once).
 import { SpeedInsights } from "@vercel/speed-insights/next";
 
@@ -39,6 +40,7 @@ export default function RootLayout({ children }) {
       <body>
         <AuthProvider>{children}</AuthProvider>
         <InstallPrompt />
+        <OfflineBar />
         <SpeedInsights />
       </body>
     </html>

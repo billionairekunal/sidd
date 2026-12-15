@@ -47,8 +47,8 @@ function request(path, opts = {}) {
 }
 
 // One trip for many: GETs asked for at the same moment (a screen opening asks 3–12 things) go to the
-// server as ONE request (/api/batch runs them side by side there). The server is far away (Seoul), so
-// each trip costs ~0.3–0.8 s; one trip instead of many is the biggest speed-up. Anything the batch
+// server as ONE request (/api/batch runs them side by side there). Each trip
+// costs ~0.1–0.5 s on a phone; one trip instead of many is the biggest speed-up. Anything the batch
 // can't do (old server, a path it doesn't know) quietly goes on its own.
 let queue = [];
 function batched(path) {
@@ -136,6 +136,9 @@ async function send(path, { method = "GET", body, auth = true } = {}) {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
+  }).catch((e) => {
+    // Stays a TypeError: some driver screens tell "no network" from other errors by it.
+    throw e instanceof TypeError ? new TypeError("No internet. Check the connection and try again.") : e;
   });
 
   if (res.status === 401 && auth) {

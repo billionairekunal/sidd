@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { api, getStoredUser, setSession, clearSession } from "./api";
 
 const AuthContext = createContext(null);
@@ -12,9 +13,14 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setUser(getStoredUser());
     setReady(true);
-    // Lets the installed app receive shared payment screenshots (public/sw.js).
+    // Instant screens + shared payment screenshots (public/sw.js).
     navigator.serviceWorker?.register("/sw.js").catch(() => {});
   }, []);
+  // Each screen opened is saved on the phone, so next time it opens at once, even on weak signal.
+  const path = usePathname();
+  useEffect(() => {
+    navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ keep: path })).catch(() => {});
+  }, [path]);
 
   // Logging in/out in one tab overwrites the shared localStorage session for
   // every other open tab. Without this, a stale tab keeps showing its old

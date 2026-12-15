@@ -13,6 +13,9 @@ const canWebp = () =>
     return c.toDataURL("image/webp").startsWith("data:image/webp");
   })());
 
+// What drivers upload (receipts, odometer, parts), often on weak signal: numbers stay readable, half the size.
+export const DRIVER_PHOTO = { maxSide: 1600, maxBytes: 120_000 };
+
 export async function compressPhoto(file, { maxSide = 1280, maxBytes = 180_000 } = {}) {
   if (!file.type.startsWith("image/")) throw new Error("Please pick a photo (JPG, PNG or screenshot).");
   const url = URL.createObjectURL(file);

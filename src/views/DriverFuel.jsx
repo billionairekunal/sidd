@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Camera, CheckCircle2, X, AlertTriangle, Receipt } from "lucide-react";
 import { api } from "../lib/api";
 import { litres } from "../components/DieselCard";
-import { compressPhoto } from "../lib/image";
+import { compressPhoto, DRIVER_PHOTO } from "../lib/image";
 import { isDate, todayIST } from "../lib/papers";
 import { oddPrice } from "../lib/diesel";
 import { FUEL_PROMPT, FUEL_SCHEMA, cleanFuel } from "../lib/scan-fuel.js";
@@ -32,7 +32,7 @@ export default function DriverFuel() {
   async function loadPhoto(file) {
     setError("");
     try {
-      const url = await compressPhoto(file, { maxSide: 1600, maxBytes: 340_000 });
+      const url = await compressPhoto(file, DRIVER_PHOTO);
       setPhoto(url);
       setScanning(true);
       try {
