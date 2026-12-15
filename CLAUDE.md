@@ -55,7 +55,7 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   minutes → "Something went wrong". Cure: `ALTER ROLE postgres SET idle_session_timeout = '60s'`
   (the DB closes idle sessions itself; undo with `RESET idle_session_timeout`); db.js retries a
   query that hits such a closed connection.
-- **Speed** (DB is in Seoul, ~0.15 s per round trip from India): Vercel runs in `icn1` (Seoul,
+- **Speed** (DB is in Supabase Mumbai `ap-south-1` since 15 Dec 2026, before that Seoul): Vercel runs in `bom1` (Mumbai,
   `vercel.json`) next to the DB. Keep round trips few: one query per screen where possible (`LR_FULL`
   in lrs.js loads an LR with items / log / vehicle / route via json_agg; Promise.all the rest). Startup
   skips the schema when `app_meta.schema` matches the SCHEMA hash. Browser keeps GET answers 15 s
@@ -196,6 +196,5 @@ vehicle** starts **In Transit**; without one it is **Draft** until Office marks 
   (or update `users.password_hash` with a bcrypt hash) and stop documenting real passwords.
 - Rotate the keys that were shared in chat (Gemini key, Supabase DB password, `sbp_` token, secret key).
 - Vercel: env vars `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL` must be set; confirm the live deployment works.
-- Supabase project is in Seoul; a Mumbai (ap-south-1) project would be faster from India.
 - Possible: "Handled by" (Pravin Sir / Avinash Sir) field on clients; Kalyani Maxion's GSTIN;
   company GSTIN/phone on the invoice letterhead; real terms & conditions text on the invoice.
