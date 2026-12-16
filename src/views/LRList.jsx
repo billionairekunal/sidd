@@ -141,6 +141,7 @@ export default function LRList() {
                     </span>
                     <StatusBadge status={lr.status} />
                   </div>
+                  <TruckNo no={lr.vehicle?.vehicle_no} className="mt-1.5 text-[15px]" />
                   <div className="flex items-center justify-between gap-3 mt-1">
                     <span className="text-[13px] text-ink-secondary truncate">{lr.consignor_name}</span>
                     <span className="text-[13.5px] font-bold text-ink-secondary shrink-0">
@@ -170,15 +171,15 @@ export default function LRList() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-canvas-soft border-b border-hairline text-xs text-on-surface-variant uppercase tracking-wider">
-                <th className="py-sm px-lg">LR Number</th>
-                <th className="py-sm px-lg">Type</th>
-                <th className="py-sm px-lg">Date</th>
-                <th className="py-sm px-lg">Consignor</th>
-                <th className="py-sm px-lg">Route</th>
-                <th className="py-sm px-lg">Vehicle</th>
-                <th className="py-sm px-lg">Invoice</th>
-                <th className="py-sm px-lg">Amount</th>
-                <th className="py-sm px-lg">Status</th>
+                <th className="py-sm px-3">LR Number</th>
+                <th className="py-sm px-3">Vehicle</th>
+                <th className="py-sm px-3">Type</th>
+                <th className="py-sm px-3">Date</th>
+                <th className="py-sm px-3">Consignor</th>
+                <th className="py-sm px-3">Route</th>
+                <th className="py-sm px-3">Invoice</th>
+                <th className="py-sm px-3">Amount</th>
+                <th className="py-sm px-3">Status</th>
               </tr>
             </thead>
             <tbody className="text-sm text-ink-secondary divide-y divide-hairline">
@@ -189,7 +190,7 @@ export default function LRList() {
                     className="hover:bg-surface-container-low transition-colors cursor-pointer"
                     onClick={() => router.push(`/lrs/${lr.id}`)}
                   >
-                    <td className="py-sm px-lg font-medium text-primary">
+                    <td className="py-sm px-3 font-medium text-primary">
                       #{lr.lr_no}
                       {lrCanChange(lr, user) && (
                         <div className="mt-1" onClick={(e) => e.stopPropagation()}>
@@ -197,22 +198,22 @@ export default function LRList() {
                         </div>
                       )}
                     </td>
-                    <td className="py-sm px-lg">
+                    <td className="py-sm px-3">
+                      <TruckNo no={lr.vehicle?.vehicle_no} />
+                    </td>
+                    <td className="py-sm px-3">
                       <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
                     </td>
-                    <td className="py-sm px-lg text-on-surface-variant">{lr.lr_date}</td>
-                    <td className="py-sm px-lg">{lr.consignor_name}</td>
-                    <td className="py-sm px-lg text-on-surface-variant">
+                    <td className="py-sm px-3 text-on-surface-variant">{lr.lr_date}</td>
+                    <td className="py-sm px-3">{lr.consignor_name}</td>
+                    <td className="py-sm px-3 text-on-surface-variant">
                       {lr.from_location} → {lr.to_location}
                     </td>
-                    <td className="py-sm px-lg text-on-surface-variant">
-                      {lr.vehicle?.vehicle_no || "—"}
-                    </td>
-                    <td className="py-sm px-lg text-on-surface-variant">{lr.invoice_no || "—"}</td>
-                    <td className="py-sm px-lg font-medium">
+                    <td className="py-sm px-3 text-on-surface-variant">{lr.invoice_no || "—"}</td>
+                    <td className="py-sm px-3 font-medium">
                       ₹{Number(lr.amount).toLocaleString("en-IN")}
                     </td>
-                    <td className="py-sm px-lg">
+                    <td className="py-sm px-3">
                       <StatusBadge status={lr.status} />
                     </td>
                   </tr>
@@ -267,6 +268,15 @@ export default function LRList() {
       )}
       </div>
     </div>
+  );
+}
+
+function TruckNo({ no, className = "" }) {
+  return (
+    <span className={`flex items-center gap-1.5 whitespace-nowrap ${no ? "font-bold text-ink-secondary" : "text-ink-mute"} ${className}`}>
+      <Truck className="w-4 h-4 shrink-0 text-primary" strokeWidth={2} aria-hidden="true" />
+      {no || "No truck yet"}
+    </span>
   );
 }
 
