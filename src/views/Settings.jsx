@@ -205,6 +205,7 @@ function LrExtrasPanel() {
         [
           ["packing", "Method of Packing"],
           ["seal", "Vehicle Seal No."],
+          ["webcam", "Webcam / live camera button (Scan)"],
         ].map(([k, label]) => (
           <label key={k} className="flex items-center gap-3 min-h-11 cursor-pointer">
             <input type="checkbox" className="w-5 h-5 accent-primary" checked={v[k]} onChange={() => toggle(k)} />

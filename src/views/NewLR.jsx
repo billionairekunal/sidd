@@ -137,7 +137,7 @@ export default function NewLR() {
   // Driver: the truck's own comes by itself; another one can be picked or typed. driver = null until it is changed by hand.
   const [crew, setCrew] = useState(null);
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // "Other" LR suggestions
-  const [extras, setExtras] = useState({ packing: false, seal: false }); // boxes Office switches on in Settings
+  const [extras, setExtras] = useState({ packing: false, seal: false, webcam: false }); // boxes Office switches on in Settings
   const [driver, setDriver] = useState(null);
   useEffect(() => setDriver(null), [form.vehicleId]);
   const crewTruck = form.category !== "transporter" && !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
@@ -503,12 +503,12 @@ export default function NewLR() {
 
       <form onSubmit={handleSubmit} className="space-y-lg">
 
-        <Step n={1} title="Scan the papers" hint="Start here: the photo fills the boxes below. No paper? Skip to step 2." accent done={Boolean(scanNote?.legible && scanNote.count)}>
-          <ScanLR onResult={applyScan} />
+        <Step n={1} title="Scan" accent done={Boolean(scanNote?.legible && scanNote.count)}>
+          <ScanLR onResult={applyScan} plain webcam={extras.webcam} />
           {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
         </Step>
 
-        <Step n={2} title="Truck and driver" hint="Pick the truck number and date. A truck read from the photo is picked by itself: check it." done={Boolean(form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim()))}>
+        <Step n={2} title="Truck and driver" done={Boolean(form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim()))}>
           <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             {form.category === "other" ? (
@@ -1088,7 +1088,7 @@ function Step({ n, title, hint, tag, done, accent, children }) {
           {done ? <Check className="w-5 h-5" strokeWidth={3} aria-label="Filled" /> : n}
         </span>
         <div className="min-w-0">
-          <h2 className="text-[18px] leading-tight font-bold text-ink-secondary flex items-center gap-2 flex-wrap">
+          <h2 className="text-[19px] leading-tight font-extrabold text-ink-secondary flex items-center gap-2 flex-wrap">
             {title}
             {tag}
           </h2>

@@ -36,7 +36,8 @@ export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85) {
  * "Scan LR photo" card: take/upload one or more photos (the LR, then each material's tax invoice).
  * Photos are read one after another; onResult(result, photoIndex) — index 0 is the first photo.
  */
-export default function ScanLR({ onResult }) {
+// plain = just the buttons (New LR: its step already says "Scan"); webcam = show the live camera button.
+export default function ScanLR({ onResult, plain = false, webcam = true }) {
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
   const [previews, setPreviews] = useState([]);
@@ -73,8 +74,8 @@ export default function ScanLR({ onResult }) {
   const pick = (ref) => !busy && ref.current?.click();
 
   return (
-    <section className="rounded-xl border border-dashed border-primary/50 bg-primary-container/40 p-4 md:p-5">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+    <section className={plain ? "" : "rounded-xl border border-dashed border-primary/50 bg-primary-container/40 p-4 md:p-5"}>
+      <div className={`flex flex-col gap-4 ${plain ? "" : "sm:flex-row sm:items-center"}`}>
         {preview ? (
           <div className="flex gap-2 shrink-0 overflow-x-auto max-w-full sm:max-w-[260px]">
             {previews.map((src, i) => (
@@ -86,12 +87,20 @@ export default function ScanLR({ onResult }) {
               />
             ))}
           </div>
-        ) : (
+        ) : plain ? null : (
           <div className="hidden sm:flex w-12 h-12 rounded-lg bg-primary text-white items-center justify-center shrink-0">
             <ScanText className="w-6 h-6" />
           </div>
         )}
 
+        {plain ? (
+          (busy || error) && (
+            <div>
+              {busy && <p className="text-[14px] font-medium text-ink-secondary">{busy}</p>}
+              {error && <p className="text-[13px] font-medium text-[#b91c1c]">{error}</p>}
+            </div>
+          )
+        ) : (
         <div className="flex-1 min-w-0">
           <h2 className="text-[16px] font-bold text-ink-secondary">
             Scan LR photo{preview ? ` · ${previews.length} read` : ""}
@@ -104,8 +113,9 @@ export default function ScanLR({ onResult }) {
           </p>
           {error && <p className="text-[13px] font-medium text-[#b91c1c] mt-1.5">{error}</p>}
         </div>
+        )}
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 shrink-0">
+        <div className={`grid grid-cols-2 gap-2 shrink-0 ${plain ? "[&>button]:h-14 [&>button]:text-[16px]" : "sm:flex sm:flex-wrap"}`}>
           <button
             type="button"
             onClick={() => pick(cameraRef)}
@@ -121,8 +131,9 @@ export default function ScanLR({ onResult }) {
             disabled={busy}
             className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-md border border-primary/60 bg-white text-primary hover:bg-primary-container text-[14px] font-semibold disabled:opacity-60"
           >
-            <ImageUp className="w-4 h-4" /> {preview ? "Upload more" : "Upload"}
+            <ImageUp className="w-4 h-4" /> {preview ? "Upload more" : plain ? "Upload photo" : "Upload"}
           </button>
+          {webcam && (
           <button
             type="button"
             onClick={() => !busy && (tabletUsb() ? shootTabletUsb((file) => readPhotos([file])) : setLive(true))}
@@ -131,6 +142,7 @@ export default function ScanLR({ onResult }) {
           >
             <Video className="w-4 h-4" /> Webcam / live camera
           </button>
+          )}
           {preview && !busy && (
             <button
               type="button"
