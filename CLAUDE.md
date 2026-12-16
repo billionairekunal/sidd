@@ -82,6 +82,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
 ## Features to know
 - **Invoice**: `/lrs/[id]/invoice`, formal A4 design (`src/views/LRInvoice.jsx`), opens after
   creating an LR; scales to fit phones, prints at A4.
+- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 truck, driver, company, route / From–To (picked by hand) → 2 scan → 3 consignee → 4 goods → 5 invoice,
+  then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
 - **Scan LR photo** (New LR): browser shrinks the photo → `POST /api/lrs/scan` → Gemini with a JSON
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
   (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.

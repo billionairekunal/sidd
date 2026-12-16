@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
@@ -108,6 +109,11 @@ export default function NewLR() {
     remarks: "",
     status: "Draft",
   });
+  // Boxes the person filled by hand: a photo never changes them. formRef = the newest form (photos are read in the background).
+  const hand = useRef(new Set());
+  const byHand = (...keys) => keys.forEach((k) => hand.current.add(k));
+  const formRef = useRef(form);
+  formRef.current = form;
   const [items, setItems] = useState([emptyItem()]);
   // Fields filled from a scanned photo: highlighted until the person edits them.
   const [aiFilled, setAiFilled] = useState(() => new Set());
@@ -132,6 +138,7 @@ export default function NewLR() {
   // A booking picked from the list: its truck and LR type.
   function pickBooking(b) {
     setForm((f) => ({ ...f, category: b.category, transporterKind: "", transporterId: "", transporterRateId: "", vehicleId: String(b.vehicle_id) }));
+    byHand("vehicleId");
     setSkipBooking(null);
   }
 
@@ -166,6 +173,8 @@ export default function NewLR() {
     return () => clearTimeout(t);
   }, [form.consignorName, isTransporterUser]);
 
+  const truck = [...vehicles, ...(transporter?.vehicles || [])].find((v) => String(v.id) === form.vehicleId);
+  const truckNo = truck?.vehicle_no;
   const vehicleType = vehicles.find((v) => String(v.id) === form.vehicleId)?.vehicle_type;
 
   useEffect(() => {
@@ -193,6 +202,7 @@ export default function NewLR() {
     setForm((f) => ({ ...f, fromLocation: r.from_location, toLocation: r.to_location }));
     clearAi("fromLocation");
     clearAi("toLocation");
+    byHand("fromLocation", "toLocation");
     setRoute({ id: r.id, how: "picked" });
   }
 
@@ -265,16 +275,19 @@ export default function NewLR() {
     const v = transporter.vehicles.find((x) => String(x.id) === id);
     setForm((f) => ({ ...f, vehicleId: id, ...(trip && !fits(trip, v) ? { transporterRateId: "" } : {}) }));
     clearAi("vehicleId");
+    byHand("vehicleId");
   }
   function pickTransporter(id) {
     const t = transporters.find((x) => String(x.id) === id);
     setForm((f) => ({ ...f, ...transporterPatch(t) }));
     ["vehicleId", "fromLocation", "toLocation"].forEach(clearAi);
+    byHand("vehicleId", "fromLocation", "toLocation");
   }
   function pickTrip(id) {
     setForm((f) => ({ ...f, ...tripPatch(transporter.rates.find((r) => String(r.id) === id)) }));
     clearAi("fromLocation");
     clearAi("toLocation");
+    byHand("fromLocation", "toLocation");
   }
   // What the trip pays, shown by role: Office everything, a transporter its own rate, LR Creator none.
   const rateHint = (r) => {
@@ -291,12 +304,15 @@ export default function NewLR() {
   function updateField(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
     clearAi(field);
+    byHand(field);
   }
 
   // photoIndex 0 = first photo: it may overwrite the form. Later photos (more tax invoices for the
   // same truck) only fill empty boxes, add their goods lines and add their taxes.
   function applyScan({ legible, fields, items: scannedItems, unclearFields }, photoIndex = 0) {
     const first = photoIndex === 0;
+    const form = formRef.current;
+    const kept = (k) => hand.current.has(k) && Boolean(String(form[k] ?? "").trim());
     const filled = new Set();
     const patch = {};
     for (const key of Object.keys(SCANNABLE)) {
@@ -322,7 +338,11 @@ export default function NewLR() {
 
     // Pick the vehicle when the scanned number matches one in the list.
     let vehicleNote = "";
-    if (fields.vehicleNo && form.category === "transporter") {
+    if (fields.vehicleNo && kept("vehicleId")) {
+      // The truck was picked by hand: keep it, but say so when the paper shows another one.
+      const picked = [...vehicles, ...ofKind.flatMap((t) => t.vehicles)].find((v) => String(v.id) === form.vehicleId)?.vehicle_no;
+      if (picked && plate(picked) !== plate(fields.vehicleNo)) vehicleNote = `Please check: the paper shows truck ${fields.vehicleNo}, but you picked ${picked}.`;
+    } else if (fields.vehicleNo && form.category === "transporter") {
       const t = ofKind.find((x) => x.vehicles.some((v) => plate(v.vehicle_no) === plate(fields.vehicleNo)));
       if (t) {
         const v = t.vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
@@ -349,6 +369,18 @@ export default function NewLR() {
             : `Vehicle ${v.vehicle_no} is ${v.status.toLowerCase()} right now, so it wasn't selected.`
           : `Vehicle "${fields.vehicleNo}" isn't in your vehicle list — pick it by hand or add it in Vehicles & Clients.`;
       }
+    }
+
+    // Same for the company: another company's address and GST must not come with it.
+    const word = (n) => String(n || "").trim().toLowerCase().split(/\s+/)[0];
+    if (kept("consignorName") && fields.consignorName && word(fields.consignorName) !== word(form.consignorName)) {
+      vehicleNote = [vehicleNote, `Please check: the paper shows company ${fields.consignorName}, but you picked ${form.consignorName}.`].filter(Boolean).join(" ");
+      ["consignorAddress", "consignorGstin"].forEach((k) => (delete patch[k], filled.delete(k)));
+    }
+    if (patch.transporterRateId) ["fromLocation", "toLocation"].forEach((k) => hand.current.delete(k)); // a new trip brings its own From / To
+    for (const k of Object.keys(patch)) {
+      if (kept(k)) delete patch[k], filled.delete(k);
+      else hand.current.delete(k);
     }
 
     if (fields.taxAmount) filled.add("invoiceTax");
@@ -381,6 +413,7 @@ export default function NewLR() {
     setForm((f) => ({ ...f, consignorName: client.name, consignorAddress: client.address || "", consignorGstin: client.gstin || f.consignorGstin }));
     clearAi("consignorName");
     clearAi("consignorAddress");
+    byHand("consignorName", ...(client.address ? ["consignorAddress"] : []), ...(client.gstin ? ["consignorGstin"] : []));
   }
 
   async function handleSubmit(e) {
@@ -431,7 +464,7 @@ export default function NewLR() {
       <header>
         <h1 className="text-3xl font-semibold text-ink-secondary">Direct Dispatch — New Lorry Receipt</h1>
         <p className="text-on-surface-variant text-sm mt-xs">
-          Digital replacement for the Siddheshwar Transport carbon-copy LR.
+          Pick the truck and route, scan the papers, then check and create.
         </p>
       </header>
 
@@ -443,17 +476,15 @@ export default function NewLR() {
         <CategoryChooser onPick={setCategory} />
       ) : (
       <>
-      <ScanLR onResult={applyScan} />
+      {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
 
-      {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
-
-      {error && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
-
-      <form onSubmit={handleSubmit} className="space-y-xl">
-        <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
+      <form onSubmit={handleSubmit} className="space-y-lg">
+        <Step n={1} title="Truck and route" hint="Pick these first" done={Boolean(form.vehicleId && form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
+          {/* The boxes people fill by hand: bigger, easy to tap */}
+          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           {!isTransporterUser && (
           <div className="flex flex-wrap items-center gap-md pb-md border-b border-hairline">
-            <span className="text-sm font-medium text-on-surface-variant">LR type</span>
+            <span className="text-[15px] font-semibold text-ink-secondary">LR type</span>
             <div className="inline-flex flex-wrap rounded-lg border border-hairline p-0.5 bg-surface-container-low">
               {LR_CATEGORIES.map((c) => (
                 <button
@@ -461,7 +492,7 @@ export default function NewLR() {
                   type="button"
                   onClick={() => setCategory(c.value)}
                   aria-pressed={type === c.value}
-                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+                  className={`flex items-center gap-1.5 px-4 py-2.5 rounded-md text-sm font-semibold transition-colors ${
                     type === c.value ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:text-ink-secondary"
                   }`}
                 >
@@ -473,15 +504,6 @@ export default function NewLR() {
           </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
-            <Field label="Date" ai={aiFilled.has("lrDate")}>
-              <input
-                type="date"
-                value={form.lrDate}
-                onChange={(e) => updateField("lrDate", e.target.value)}
-                className="input"
-                required
-              />
-            </Field>
             {form.category === "transporter" ? (
               <>
                 <Field label={`${form.transporterKind === "line" ? "Line" : "Local"} transporter (company · owner)`}>
@@ -547,6 +569,15 @@ export default function NewLR() {
               />
             </Field>
             )}
+            <Field label="Date" ai={aiFilled.has("lrDate")}>
+              <input
+                type="date"
+                value={form.lrDate}
+                onChange={(e) => updateField("lrDate", e.target.value)}
+                className="input"
+                required
+              />
+            </Field>
           </div>
           {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
           {crewTruck && (
@@ -564,9 +595,7 @@ export default function NewLR() {
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-lg pt-md border-t border-hairline">
-            <div className="space-y-md">
+          <div className="pt-lg border-t border-hairline space-y-lg">
               <Field label="Consignor Name" ai={aiFilled.has("consignorName")}>
                 <ClientCombobox
                   value={form.consignorName}
@@ -576,56 +605,14 @@ export default function NewLR() {
                   required
                 />
               </Field>
-              <Field label="Consignor Address" ai={aiFilled.has("consignorAddress")}>
-                <input
-                  className="input"
-                  value={form.consignorAddress}
-                  onChange={(e) => updateField("consignorAddress", e.target.value)}
-                />
-              </Field>
-              <Field label="Consignor GST No." ai={aiFilled.has("consignorGstin")}>
-                <input
-                  className="input uppercase"
-                  value={form.consignorGstin}
-                  onChange={(e) => updateField("consignorGstin", e.target.value)}
-                  maxLength={15}
-                  placeholder="15-digit GSTIN"
-                />
-              </Field>
-            </div>
-            <div className="space-y-md">
-              <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
-                <input
-                  className="input"
-                  value={form.consigneeName}
-                  onChange={(e) => updateField("consigneeName", e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Consignee Address" ai={aiFilled.has("consigneeAddress")}>
-                <input
-                  className="input"
-                  value={form.consigneeAddress}
-                  onChange={(e) => updateField("consigneeAddress", e.target.value)}
-                />
-              </Field>
-              <Field label="Consignee GST No." ai={aiFilled.has("consigneeGstin")}>
-                <input
-                  className="input uppercase"
-                  value={form.consigneeGstin}
-                  onChange={(e) => updateField("consigneeGstin", e.target.value)}
-                  maxLength={15}
-                  placeholder="15-digit GSTIN"
-                />
-              </Field>
-            </div>
-          </div>
-
+            {!form.consignorName.trim() && form.category !== "transporter" && (
+              <p className="text-[13px] text-on-surface-variant !mt-2">Pick the company first: its routes come here by themselves.</p>
+            )}
           {rateRoutes.length > 0 && (
-            <div className="pt-md border-t border-hairline">
+            <div>
               <label className="flex flex-col gap-xs text-sm">
                 <span className="font-medium text-on-surface-variant flex items-center gap-2 flex-wrap">
-                  Route (rate card)
+                  Route
                   {route.id && route.how === "auto" && (
                     <span className="inline-flex items-center rounded bg-[#e8f7ee] text-[#15803d] text-[10.5px] font-bold uppercase tracking-wide px-1.5 py-0.5">
                       Suggested · check
@@ -658,8 +645,7 @@ export default function NewLR() {
               </p>
             </div>
           )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-lg pt-md border-t border-hairline">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-sm md:gap-md items-end">
             <Field label="From" ai={aiFilled.has("fromLocation")}>
               <input
                 className="input"
@@ -668,6 +654,7 @@ export default function NewLR() {
                 required
               />
             </Field>
+            <ArrowRight className="hidden md:block w-5 h-5 mb-3.5 text-primary" aria-hidden="true" />
             <Field label="To" ai={aiFilled.has("toLocation")}>
               <input
                 className="input"
@@ -677,14 +664,70 @@ export default function NewLR() {
               />
             </Field>
           </div>
-        </section>
+          </div>
+          </div>
+        </Step>
 
-        <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
-          <div className="flex justify-between items-center">
-            <h3 className="font-semibold text-ink-secondary flex items-center gap-2 flex-wrap">
-              Goods & Freight
-              {aiFilled.has("items") && <CheckTag />}
-            </h3>
+        <Step n={2} title="Scan the papers" hint="The photo fills the rest. What you picked above stays." done={Boolean(scanNote?.legible && scanNote.count)}>
+          <ScanLR onResult={applyScan} />
+          {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
+        </Step>
+
+        <Step n={3} title="Receiving company" hint="Consignee, addresses and GST numbers" done={Boolean(form.consigneeName.trim())}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
+            <div className="space-y-md">
+              <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
+                <input
+                  className="input"
+                  value={form.consigneeName}
+                  onChange={(e) => updateField("consigneeName", e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Consignee Address" ai={aiFilled.has("consigneeAddress")}>
+                <input
+                  className="input"
+                  value={form.consigneeAddress}
+                  onChange={(e) => updateField("consigneeAddress", e.target.value)}
+                />
+              </Field>
+              <Field label="Consignee GST No." ai={aiFilled.has("consigneeGstin")}>
+                <input
+                  className="input uppercase"
+                  value={form.consigneeGstin}
+                  onChange={(e) => updateField("consigneeGstin", e.target.value)}
+                  maxLength={15}
+                  placeholder="15-digit GSTIN"
+                />
+              </Field>
+            </div>
+            <div className="space-y-md">
+              <div className="text-sm">
+                <p className="font-medium text-on-surface-variant mb-xs">Sending company (from step 1)</p>
+                <p className="input bg-surface-container truncate">{form.consignorName || "Not picked yet"}</p>
+              </div>
+              <Field label="Consignor Address" ai={aiFilled.has("consignorAddress")}>
+                <input
+                  className="input"
+                  value={form.consignorAddress}
+                  onChange={(e) => updateField("consignorAddress", e.target.value)}
+                />
+              </Field>
+              <Field label="Consignor GST No." ai={aiFilled.has("consignorGstin")}>
+                <input
+                  className="input uppercase"
+                  value={form.consignorGstin}
+                  onChange={(e) => updateField("consignorGstin", e.target.value)}
+                  maxLength={15}
+                  placeholder="15-digit GSTIN"
+                />
+              </Field>
+            </div>
+          </div>
+        </Step>
+
+        <Step n={4} title="Goods" hint="One line for each material or invoice" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => setItems((rows) => [...rows, emptyItem()])}
@@ -780,9 +823,9 @@ export default function NewLR() {
             <span>Transactional Value: ₹{invoiceValue.toLocaleString("en-IN")}</span>
             <span>Total Freight: ₹{totalAmount.toLocaleString("en-IN")}</span>
           </div>
-        </section>
+        </Step>
 
-        <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
+        <Step n={5} title="Invoice and other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceNo.trim())}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
             <Field label="Transactional Value (₹) — sum of goods lines">
               <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
@@ -856,9 +899,24 @@ export default function NewLR() {
               onChange={(e) => updateField("remarks", e.target.value)}
             />
           </Field>
-        </section>
+        </Step>
 
-        <div className="flex justify-end gap-md">
+        <section className="bg-surface rounded-xl border-2 border-primary/30 p-lg space-y-md">
+          <dl className="grid grid-cols-2 md:grid-cols-4 gap-md text-[14px]">
+            {[
+              ["Truck", truckNo || "No truck yet"],
+              ["Driver", booking ? booking.driver_name : (driver || own)?.name || "—"],
+              ["Company", form.consignorName || "—"],
+              ["Route", form.fromLocation || form.toLocation ? `${form.fromLocation || "?"} → ${form.toLocation || "?"}` : "—"],
+            ].map(([k, v]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-[12px] text-on-surface-variant">{k}</dt>
+                <dd className="font-bold text-ink-secondary break-words">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {error && <p role="alert" className="text-error font-medium bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
+        <div className="flex justify-end gap-md [&>button]:min-h-12">
           <button
             type="button"
             onClick={() => router.back()}
@@ -869,11 +927,12 @@ export default function NewLR() {
           <button
             type="submit"
             disabled={saving}
-            className="px-xl py-md rounded-full bg-primary hover:bg-primary-press text-on-primary font-medium disabled:opacity-60"
+            className="flex-1 sm:flex-none px-xl py-md rounded-full bg-primary hover:bg-primary-press text-on-primary font-bold disabled:opacity-60"
           >
             {saving ? "Saving…" : "Create Lorry Receipt"}
           </button>
         </div>
+        </section>
       </form>
       </>
       )}
@@ -975,6 +1034,27 @@ function CategoryChooser({ onPick }) {
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+// One numbered part of the form; the number turns into a green tick when its main boxes are filled.
+function Step({ n, title, hint, tag, done, children }) {
+  return (
+    <section aria-label={`Step ${n}: ${title}`} className="bg-surface rounded-xl border border-hairline p-lg space-y-lg">
+      <div className="flex items-center gap-3">
+        <span className={`w-9 h-9 shrink-0 rounded-[999px] flex items-center justify-center text-[16px] font-bold text-white ${done ? "bg-[#15803d]" : "bg-primary"}`}>
+          {done ? <Check className="w-5 h-5" strokeWidth={3} aria-label="Filled" /> : n}
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[18px] leading-tight font-bold text-ink-secondary flex items-center gap-2 flex-wrap">
+            {title}
+            {tag}
+          </h2>
+          {hint && <p className="text-[13px] text-on-surface-variant">{hint}</p>}
+        </div>
+      </div>
+      {children}
     </section>
   );
 }
