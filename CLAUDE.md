@@ -82,7 +82,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
 ## Features to know
 - **Invoice**: `/lrs/[id]/invoice`, formal A4 design (`src/views/LRInvoice.jsx`), opens after
   creating an LR; scales to fit phones, prints at A4.
-- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan → 2 VERY IMPORTANT (truck + driver, consignor, route, From | To, Invoice No.) → 3 consignee → 4 goods → 5 other details;
+- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan (✕ on a photo removes it and its goods lines, `_photo` tag) → 2 VERY IMPORTANT (truck + driver card with "Change driver", consignor, route, From | To, Invoice No.) → 3 consignee → 4 goods → 5 other details (LR Date first; Remarks opens on tap);
   picking a route never changes From / To (route = billing rate, From / To = places). The scan result box shows only when the photo could not be read,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
   Top: brown strip with the chosen type + Back (to the type list); no page title, no tablet-app banner (`TabletAppBanner` kept, unused). "Ref No." is shown as
