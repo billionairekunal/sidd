@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Plus, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
@@ -60,7 +60,7 @@ const emptyItem = () => ({
   invoiceNo: "",
   invoiceValue: "",
 });
-const isBlankItem = (i) => !Object.values(i).some((v) => String(v).trim());
+const isBlankItem = (i) => !Object.entries(i).some(([k, v]) => k !== "_photo" && String(v).trim()); // _photo = the scanned photo that added it
 const toNum = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
 
 function todayLocalDate() {
@@ -140,7 +140,12 @@ export default function NewLR() {
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // "Other" LR suggestions
   const [extras, setExtras] = useState({ packing: false, seal: false, webcam: false }); // boxes Office switches on in Settings
   const [driver, setDriver] = useState(null);
-  useEffect(() => setDriver(null), [form.vehicleId]);
+  const [changingDriver, setChangingDriver] = useState(false); // "Change driver" opened
+  const [showRemarks, setShowRemarks] = useState(false); // Remarks box opens on tap
+  useEffect(() => {
+    setDriver(null);
+    setChangingDriver(false);
+  }, [form.vehicleId]);
   const crewTruck = form.category !== "transporter" && !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
   const own = crewTruck ? ownDriver(crewTruck, crew.drivers) : null;
   // A booking picked from the list: its truck and LR type.
@@ -325,7 +330,7 @@ export default function NewLR() {
 
   // photoIndex 0 = first photo: it may overwrite the form. Later photos (more tax invoices for the
   // same truck) only fill empty boxes, add their goods lines and add their taxes.
-  function applyScan({ legible, fields, items: scannedItems, unclearFields }, photoIndex = 0) {
+  function applyScan({ legible, fields, items: scannedItems, unclearFields }, photoIndex = 0, photoId = null) {
     const first = photoIndex === 0;
     const form = formRef.current;
     const kept = (k) => hand.current.has(k) && Boolean(String(form[k] ?? "").trim());
@@ -420,7 +425,7 @@ export default function NewLR() {
     });
     if (scannedItems.length) {
       // Drop empty rows, keep what's there, add this photo's lines below.
-      setItems((rows) => [...rows.filter((r) => !isBlankItem(r)), ...scannedItems.map((i) => ({ ...emptyItem(), ...i }))]);
+      setItems((rows) => [...rows.filter((r) => !isBlankItem(r)), ...scannedItems.map((i) => ({ ...emptyItem(), ...i, _photo: photoId }))]);
       filled.add("items");
     }
     setAiFilled((prev) => (first ? filled : new Set([...prev, ...filled])));
@@ -502,7 +507,15 @@ export default function NewLR() {
       <form onSubmit={handleSubmit} className="space-y-lg">
 
         <Step n={1} title="Scan" accent done={Boolean(scanNote?.legible && scanNote.count)}>
-          <ScanLR onResult={applyScan} plain webcam={extras.webcam} />
+          <ScanLR
+            onResult={applyScan}
+            onRemove={(id) => setItems((rows) => {
+              const left = rows.filter((r) => r._photo !== id);
+              return left.length ? left : [emptyItem()];
+            })}
+            plain
+            webcam={extras.webcam}
+          />
           {scanNote && !(scanNote.legible && scanNote.count) && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
         </Step>
 
@@ -591,28 +604,40 @@ export default function NewLR() {
               />
             </Field>
             )}
-            <Field label="Date" ai={aiFilled.has("lrDate")}>
-              <input
-                type="date"
-                value={form.lrDate}
-                onChange={(e) => updateField("lrDate", e.target.value)}
-                className="input"
-                required
-              />
-            </Field>
           </div>
           {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
           {crewTruck && (
-            <div className="rounded-lg border border-hairline bg-surface-container-low p-md space-y-sm">
-              <DriverPick crew={crew} truck={crewTruck} value={driver || own} onChange={setDriver} />
-              {crewTruck.away ? (
-                <p className="text-[12.5px] font-medium text-[#9a3412]">
-                  {crewTruck.vehicle_no} has no driver now: its driver is on a trip with {crewTruck.away.vehicle_no} (LR {crewTruck.away.lr_no}). Pick or type the driver.
-                </p>
-              ) : (
-                <p className="text-[12px] text-on-surface-variant">Driver changed today? Pick another driver, or &quot;+ New driver&quot; to type the name and mobile.</p>
-              )}
-            </div>
+            !crewTruck.away && own.name && !changingDriver ? (
+              // The truck's own driver, with one clear button when he is not available today.
+              <div className="rounded-lg border border-hairline bg-white p-md flex flex-wrap items-center gap-md">
+                <span className="w-11 h-11 rounded-[999px] bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <UserRound className="w-5 h-5" strokeWidth={2.2} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-medium text-on-surface-variant">Driver</p>
+                  <p className="text-[16px] font-bold text-ink-secondary truncate">{own.name}</p>
+                  <p className="text-[13px] text-on-surface-variant">{own.phone || "No mobile saved"}</p>
+                </div>
+                <button type="button" onClick={() => setChangingDriver(true)} className="min-h-11 px-5 rounded-[999px] border-2 border-primary text-primary font-bold text-[14px] hover:bg-primary-container active:scale-95 transition">
+                  Change driver
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-hairline bg-white p-md space-y-sm">
+                <DriverPick crew={crew} truck={crewTruck} value={driver || own} onChange={setDriver} />
+                {crewTruck.away ? (
+                  <p className="text-[12.5px] font-medium text-[#9a3412]">
+                    {crewTruck.vehicle_no} has no driver now: its driver is on a trip with {crewTruck.away.vehicle_no} (LR {crewTruck.away.lr_no}). Pick or type the driver.
+                  </p>
+                ) : (
+                  own.name && (
+                    <button type="button" onClick={() => (setDriver(null), setChangingDriver(false))} className="text-[13px] font-semibold text-primary underline">
+                      Keep {own.name}
+                    </button>
+                  )
+                )}
+              </div>
+            )
           )}
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
@@ -846,6 +871,15 @@ export default function NewLR() {
 
         <Step n={5} title="Other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
+            <Field label="LR Date" ai={aiFilled.has("lrDate")}>
+              <input
+                type="date"
+                value={form.lrDate}
+                onChange={(e) => updateField("lrDate", e.target.value)}
+                className="input"
+                required
+              />
+            </Field>
             <Field label="Transactional Value (₹) — sum of goods lines">
               <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
             </Field>
@@ -906,14 +940,21 @@ export default function NewLR() {
             With a vehicle selected, the LR goes straight to <strong>In Transit</strong>. Without
             one it's saved as <strong>Draft</strong> — mark it In Transit later from the LR page.
           </p>
-          <Field label="Remarks" ai={aiFilled.has("remarks")}>
-            <textarea
-              className="input"
-              rows={2}
-              value={form.remarks}
-              onChange={(e) => updateField("remarks", e.target.value)}
-            />
-          </Field>
+          {showRemarks || form.remarks ? (
+            <Field label="Remarks" ai={aiFilled.has("remarks")}>
+              <textarea
+                className="input"
+                rows={2}
+                autoFocus={showRemarks && !form.remarks}
+                value={form.remarks}
+                onChange={(e) => updateField("remarks", e.target.value)}
+              />
+            </Field>
+          ) : (
+            <button type="button" onClick={() => setShowRemarks(true)} className="inline-flex items-center gap-1.5 min-h-11 text-[15px] font-semibold text-primary">
+              <Plus className="w-4 h-4" strokeWidth={2.6} /> Remarks
+            </button>
+          )}
         </Step>
 
         <section className="bg-surface rounded-xl border-2 border-primary/30 p-lg space-y-md">

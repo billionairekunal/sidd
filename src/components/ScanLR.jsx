@@ -37,10 +37,12 @@ export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85) {
  * Photos are read one after another; onResult(result, photoIndex) — index 0 is the first photo.
  */
 // plain = just the buttons (New LR: its step already says "Scan"); webcam = show the live camera button.
-export default function ScanLR({ onResult, plain = false, webcam = true }) {
+// onRemove(id): the ✕ on a photo; the page drops what that photo added (New LR: its goods lines).
+export default function ScanLR({ onResult, onRemove, plain = false, webcam = true }) {
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
-  const [previews, setPreviews] = useState([]);
+  const [previews, setPreviews] = useState([]); // [{ id, src }]
+  const nextId = useRef(1);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [live, setLive] = useState(false); // the app's own camera: phone, laptop or USB webcam
@@ -60,8 +62,9 @@ export default function ScanLR({ onResult, plain = false, webcam = true }) {
       try {
         const { base64, preview } = await toJpegBase64(file);
         const result = await api.lrs.scan({ image: base64, mimeType: "image/jpeg" });
-        setPreviews((p) => [...p, preview]);
-        onResult(result, index++);
+        const id = nextId.current++;
+        setPreviews((p) => [...p, { id, src: preview }]);
+        onResult(result, index++, id);
       } catch (err) {
         setError(files.length > 1 ? `Photo ${n + 1}: ${err.message}` : err.message);
       }
@@ -77,14 +80,24 @@ export default function ScanLR({ onResult, plain = false, webcam = true }) {
     <section className={plain ? "" : "rounded-xl border border-dashed border-primary/50 bg-primary-container/40 p-4 md:p-5"}>
       <div className={`flex flex-col gap-4 ${plain ? "" : "sm:flex-row sm:items-center"}`}>
         {preview ? (
-          <div className="flex gap-2 shrink-0 overflow-x-auto max-w-full sm:max-w-[260px]">
-            {previews.map((src, i) => (
-              <img
-                key={i}
-                src={src}
-                alt={`Scanned photo ${i + 1}`}
-                className="w-20 h-20 object-cover rounded-lg border border-hairline bg-white shrink-0"
-              />
+          <div className={`flex gap-2 shrink-0 overflow-x-auto max-w-full ${plain ? "" : "sm:max-w-[260px]"}`}>
+            {previews.map(({ id, src }, i) => (
+              <div key={id} className="relative shrink-0 pt-2 pr-2">
+                <img src={src} alt={`Scanned photo ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border border-hairline bg-white" />
+                {!busy && (
+                  <button
+                    type="button"
+                    aria-label={`Remove photo ${i + 1}`}
+                    onClick={() => {
+                      setPreviews((p) => p.filter((x) => x.id !== id));
+                      onRemove?.(id);
+                    }}
+                    className="absolute top-0 right-0 w-7 h-7 rounded-[999px] bg-[#b91c1c] text-white flex items-center justify-center shadow ring-2 ring-white active:scale-90 transition"
+                  >
+                    <X className="w-4 h-4" strokeWidth={3} />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         ) : plain ? null : (
