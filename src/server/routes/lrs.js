@@ -98,10 +98,9 @@ function localDateString(date) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-// LR numbers continue the printed LR books (Sr. No. 34441, 34442, …): highest plain number + 1.
+// LR numbers: 01, 02, … 99, 100 (fresh start 16 Dec 2026): highest plain number + 1.
 // Runs inside the create transaction; the lock makes two LRs saved at the same moment wait in
 // turn, so they never get the same number. Old "LR-2611-101" style numbers are ignored.
-const FIRST_LR_NO = 34441; // first book number entered in the app (Dec 2026)
 async function nextLrNumber() {
   await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
   // Truck Booking numbers (own series, e.g. 90001…) are not part of the book series.
@@ -109,7 +108,7 @@ async function nextLrNumber() {
   const r = await db
     .prepare("SELECT MAX(lr_no::bigint) AS n FROM lrs l WHERE lr_no ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM truck_bookings b WHERE b.lr_no = l.lr_no)")
     .get();
-  return String(r?.n ? Number(r.n) + 1 : FIRST_LR_NO);
+  return String(Number(r?.n || 0) + 1).padStart(2, "0");
 }
 
 // Transporter LRs: their own series (NEH-1, NEH-2, …) so our printed LR books stay in order.

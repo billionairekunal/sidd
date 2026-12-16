@@ -46,6 +46,7 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 
 LR status machine lives in `TRANSITIONS` in `src/server/routes/lrs.js`. An LR created **with a
 vehicle** starts **In Transit**; without one it is **Draft** until Office marks it In Transit.
+LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked trucks and transporters have their own series.
 
 ## Database notes
 - `DATABASE_URL` must be the Supabase **session pooler, port 5432** (only 15 clients in all: Vercel keeps 3 per
