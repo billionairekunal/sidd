@@ -1,12 +1,12 @@
 "use client";
 
-import BrandLogo from "../components/BrandLogo";
+import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName";
 import { lrKind } from "./CreativePrint";
 
 // Consignment Note — laid out like the consignment notes Kalyani's other transporters give
 // (one boxed form: party blocks on the left, trip / invoice boxes on the right).
-const INK = "#111827";
-const B = "border-[#111827]";
+const INK = "#000000";
+const B = "border-[#000000]";
 
 const dmy = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
 const num = (v) => Number.parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
@@ -20,7 +20,7 @@ const COPY_TICKS = [
 function KV({ k, children, className = "" }) {
   return (
     <div className={`px-2 py-[5px] text-[12px] leading-snug ${className}`}>
-      <span className="font-bold">{k} </span>
+      <span className="font-extrabold">{k} </span>
       <span>{children}</span>
     </div>
   );
@@ -29,11 +29,11 @@ function KV({ k, children, className = "" }) {
 function Party({ title, name, address, gstin, children }) {
   return (
     <div className="px-2 py-1.5 text-[12px] leading-snug flex flex-col h-full">
-      <p className="font-bold">{title} :</p>
+      <p className="font-extrabold">{title} :</p>
       <p className="uppercase">{name}</p>
       <p className="uppercase whitespace-pre-line">{address}</p>
       <p className="mt-auto pt-2">
-        <span className="font-bold">GST No.</span> <span className="uppercase">{gstin}</span>
+        <span className="font-extrabold">GST No.</span> <span className="uppercase">{gstin}</span>
       </p>
       {children}
     </div>
@@ -54,56 +54,51 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
 
   return (
     <article
-      className={`invoice-sheet bg-white mx-auto w-[210mm] min-h-[297mm] shadow-xl print:shadow-none px-[10mm] py-[10mm] ${last ? "" : "print:break-after-page"}`}
+      className={`invoice-sheet bg-white mx-auto w-[210mm] min-h-[297mm] shadow-xl print:shadow-none font-medium px-[10mm] py-[10mm] ${last ? "" : "print:break-after-page"}`}
       style={{ color: INK, zoom: fit }}
     >
-      <div className={`border-[1.5px] ${B}`}>
+      <div className={`border-2 ${B}`}>
         {/* Header */}
-        <header className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
-          <div className="flex gap-3 px-3 pt-3 pb-2">
-            <BrandLogo size={64} />
-            <div className="min-w-0 text-[11.5px] leading-[1.55]">
-              <p className="text-[15px] font-black tracking-wide">{company.name}</p>
-              <p>{company.address}</p>
-              {company.cell && <p>{company.cell}</p>}
-              <p className="mt-2 text-[12px]">
-                {pan && (
-                  <>
-                    <span className="font-bold">PAN :</span> {pan}
-                    <span className="inline-block w-6" />
-                  </>
-                )}
-                <span className="font-bold">GSTIN:</span> {company.gstin}
-              </p>
-            </div>
+        <header className={`border-b ${B}`}>
+          <svg viewBox={`0 0 ${BRAND_W} ${BRAND_H}`} role="img" aria-label={company.name} className="block w-full px-3 pt-3.5 pb-2.5 box-border">
+            <circle cx="56" cy="56" r="56" fill="#000000" />
+            <path d={BRAND_ST} fill="#ffffff" />
+            <path d={BRAND_NAME} fill="#000000" />
+          </svg>
+          <div className={`flex justify-between gap-3 border-t ${B} px-3 py-[6px] text-[12.5px] font-semibold`}>
+            <span>{company.address}</span>
+            {company.cell && <span>{company.cell}</span>}
+            {pan && <span><b className="font-extrabold">PAN :</b> {pan}</span>}
+            <span><b className="font-extrabold">GSTIN :</b> {company.gstin}</span>
           </div>
-          <div className="px-3 pt-3 pb-2 text-[12px] leading-[1.7]">
+          <div className={`flex justify-between items-center gap-3 border-t ${B} px-3 py-[6px] text-[12px] font-extrabold`}>
             {COPY_TICKS.map(([key, label]) => (
-              <p key={key} className="font-bold flex items-center gap-1.5">
-                <span className={`inline-flex w-[11px] h-[11px] border ${B} items-center justify-center text-[10px] leading-none`}>
+              <span key={key} className="flex items-center gap-1.5">
+                <span className={`inline-flex w-[13px] h-[13px] border-[1.5px] ${B} items-center justify-center text-[11px] leading-none`}>
                   {copyLabel === key ? "✓" : ""}
                 </span>
                 {label}
-              </p>
+              </span>
             ))}
-            {lrKind(lr) && <p className={`mt-1.5 inline-block border-2 ${B} px-2 font-black uppercase`}>{lrKind(lr)}</p>}
-            <p className="font-bold mt-1.5">TRANSIT INSURANCE</p>
-            <p>AT OWNER'S RISK</p>
-            <p className="mt-1">
-              <span className="font-bold">Freight :</span> <span className="uppercase">{lr.freight_terms}</span>
-              {freight > 0 && <span className="block">{rs(freight)}</span>}
-            </p>
+            {lrKind(lr) && <span className={`border-2 ${B} px-2.5 py-px uppercase`}>{lrKind(lr)}</span>}
+          </div>
+          <div className={`flex justify-between gap-3 border-t ${B} px-3 py-[6px] text-[12px] font-semibold`}>
+            <span><b className="font-extrabold">TRANSIT INSURANCE</b> AT OWNER'S RISK</span>
+            <span>
+              <b className="font-extrabold">Freight :</b> <span className="uppercase">{lr.freight_terms}</span>
+              {freight > 0 && ` ${rs(freight)}`}
+            </span>
           </div>
         </header>
 
         {/* Note no. / date | From, To */}
         <div className={`grid grid-cols-[1fr_1fr_62mm] border-b ${B} text-[12px]`}>
           <div className={`border-r ${B}`}>
-            <p className={`px-2 py-[5px] font-bold border-b ${B}`}>LR No.</p>
-            <p className="px-2 py-[5px] font-bold text-[13px]">{lr.lr_no}</p>
+            <p className={`px-2 py-[5px] font-extrabold border-b ${B}`}>LR No.</p>
+            <p className="px-2 py-[5px] font-extrabold text-[17px] leading-none">{lr.lr_no}</p>
           </div>
           <div className={`border-r ${B}`}>
-            <p className={`px-2 py-[5px] font-bold border-b ${B}`}>Consignment Note Date</p>
+            <p className={`px-2 py-[5px] font-extrabold border-b ${B}`}>Consignment Note Date</p>
             <p className="px-2 py-[5px]">{dmy(lr.lr_date)}</p>
           </div>
           <div>
@@ -117,7 +112,7 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
           <div className={`border-r ${B}`}>
             <Party title="Consignor" name={lr.consignor_name} address={lr.consignor_address} gstin={lr.consignor_gstin} />
           </div>
-          <div className={`divide-y divide-[#111827]`}>
+          <div className={`divide-y divide-[#000000]`}>
             <KV k="Vehicle No :">{v.vehicle_no}</KV>
             <KV k="Vehicle Type :">{v.vehicle_type}</KV>
             <div>
@@ -160,17 +155,17 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
         <div className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
           <div className={`border-r ${B}`}>
             <div className={`grid grid-cols-[42%_1fr] border-b ${B} text-[12px]`}>
-              <p className={`px-2 py-[5px] font-bold border-r ${B}`}>Weight as per Invoice</p>
+              <p className={`px-2 py-[5px] font-extrabold border-r ${B}`}>Weight as per Invoice</p>
               <p className="px-2 py-[5px]">{kg ? `${(kg / 1000).toFixed(3)} Ton` : ""}</p>
             </div>
             <div className="px-2 py-1.5 text-[12px] min-h-[64px]">
-              <p className="font-bold">DESCRIPTION (Said to Contain)</p>
+              <p className="font-extrabold">DESCRIPTION (Said to Contain)</p>
               <p>{what}</p>
             </div>
           </div>
           <div className="flex flex-col text-[12px]">
             <div className="px-2 py-1.5 flex-1">
-              <p className="font-bold">Method of Packing</p>
+              <p className="font-extrabold">Method of Packing</p>
               <p>{lr.packing}</p>
             </div>
             <KV k="GST By" className={`border-t ${B}`}>CONSIGNOR / CONSIGNEE</KV>
@@ -183,13 +178,13 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
             <thead>
               <tr className={`border-b ${B} text-left`}>
                 {["Sr", "Said to Contain", "Pkgs", "Weight (Kg)", "Invoice No.", "Invoice Value", "Rate/Kg", "Freight", "Remarks"].map((h) => (
-                  <th key={h} className={`px-1.5 py-1 font-bold border-r ${B} last:border-r-0`}>{h}</th>
+                  <th key={h} className={`px-1.5 py-1 font-extrabold border-r ${B} last:border-r-0`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {items.map((i, n) => (
-                <tr key={i.id ?? n} className="border-b border-[#9ca3af] last:border-b-0 align-top">
+                <tr key={i.id ?? n} className="border-b border-[#000000] last:border-b-0 align-top">
                   {[n + 1, i.said_to_contain, i.no_of_pkgs, i.weight_kg, i.invoice_no, i.invoice_value ? rs(i.invoice_value) : "", i.rate_per_kg, i.freight_amount ? rs(i.freight_amount) : "", i.remarks].map((c, k) => (
                     <td key={k} className={`px-1.5 py-1 border-r ${B} last:border-r-0 break-words`}>{c}</td>
                   ))}
@@ -202,13 +197,13 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
         {lr.remarks && (
           <KV k="Remarks :" className={`border-b ${B}`}>{lr.remarks}</KV>
         )}
-        <p className={`text-center font-bold text-[12px] py-[5px] border-b ${B}`}>SUBJECT TO PUNE JURISDICTION ONLY</p>
+        <p className={`text-center font-extrabold text-[12px] py-[5px] border-b ${B}`}>SUBJECT TO PUNE JURISDICTION ONLY</p>
 
         {/* Signature */}
         <div className="grid grid-cols-[1fr_62mm] min-h-[34mm]">
           <div />
           <div className="px-2 py-1.5 flex flex-col justify-between text-[12px]">
-            <p className="font-bold">For {company.name}</p>
+            <p className="font-extrabold">For {company.name}</p>
             <p className="text-center">Authorised Signatory</p>
           </div>
         </div>

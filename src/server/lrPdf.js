@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
+import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName.js";
 import { COMPANY, lrKind } from "../lib/lrFields.js";
 
 // The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy
@@ -12,7 +13,7 @@ const M = 28.35; // 10 mm margin
 const CW = W - 2 * M;
 const RC = 175.75; // right column, 62 mm
 const LW = CW - RC;
-const INK = rgb(0.067, 0.094, 0.153);
+const INK = rgb(0, 0, 0); // pure black: the LR is photocopied
 const RED = rgb(0.78, 0.1, 0.1);
 const FS = 8.8; // body text (12 px on screen)
 const LH = 11.5; // line height
@@ -101,50 +102,48 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const top = M;
   let y = M;
 
-  // Header: logo + company | copy ticks, kind, insurance, freight
-  const left = [
-    [COMPANY.name, { font: bold, size: 11.3 }],
-    [COMPANY.address],
-    ...(COMPANY.cell ? [[COMPANY.cell]] : []),
-    [[pan && `PAN : ${pan}`, `GSTIN: ${COMPANY.gstin}`].filter(Boolean).join("      ")],
-  ];
-  const right = [
-    ...(mark ? [[mark, { font: bold, color: RED, size: 10 }]] : []),
-    ...COPIES.slice().reverse().map((c) => [`      ${c.toUpperCase()}`, { font: bold, tick: c === copyLabel }]),
-    ...(lrKind(lr) ? [[lrKind(lr).toUpperCase(), { font: bold, kind: true }]] : []),
-    ["TRANSIT INSURANCE", { font: bold }],
-    ["AT OWNER'S RISK"],
-    [`Freight : ${String(lr.freight_terms || "").toUpperCase()}`, { font: bold }],
-    ...(freight > 0 ? [[rs(freight)]] : []),
-  ];
-  const lx = M + 62; // text after the logo
-  const hh = Math.max(block(left, lx, LW - 62) + 8, block(right, R, RC) + 4, 62);
-  page.drawCircle({ x: M + 32, y: H - y - 32, size: 23, color: rgb(0, 0, 0) });
-  center("ST", M + 32, y + 24, { size: 17, font: bold, color: rgb(1, 1, 1) });
-  block(left, lx, LW - 62, y + 6);
-  // right column, drawn line by line so the tick boxes and kind box sit beside their text
-  let ry = y + 6;
-  for (const [s, o = {}] of right) {
-    const size = o.size || FS;
-    if (o.tick != null) {
-      page.drawRectangle({ x: R + PAD, y: H - ry - 8.5, width: 8, height: 8, borderColor: INK, borderWidth: 0.7 });
-      if (o.tick) {
-        page.drawLine({ start: { x: R + PAD + 1.6, y: H - ry - 4.6 }, end: { x: R + PAD + 3.4, y: H - ry - 6.8 }, thickness: 1.1, color: INK });
-        page.drawLine({ start: { x: R + PAD + 3.4, y: H - ry - 6.8 }, end: { x: R + PAD + 6.8, y: H - ry - 1.6 }, thickness: 1.1, color: INK });
+  // Header: the big name, then one line each: address / copies / insurance + freight. `spread` = evenly across the page.
+  const k = (CW - 18) / BRAND_W;
+  const art = { x: M + 9, y: H - y - 10, scale: k };
+  page.drawCircle({ x: art.x + 56 * k, y: art.y - 56 * k, size: 56 * k, color: INK });
+  page.drawSvgPath(BRAND_ST, { ...art, color: rgb(1, 1, 1) });
+  page.drawSvgPath(BRAND_NAME, { ...art, color: INK });
+  y += BRAND_H * k + 18;
+  const spread = (parts) => {
+    const widths = parts.map((p) => (p.box != null ? 13 : 0) + (p.kind ? 12 : 0) + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS) + reg.widthOfTextAtSize(clean(p.t || ""), FS));
+    const gap = (CW - 18 - widths.reduce((a, b) => a + b, 0)) / Math.max(1, parts.length - 1);
+    hline(M, W - M, y);
+    let x = M + 9;
+    parts.forEach((p, i) => {
+      let tx = x;
+      if (p.box != null) {
+        page.drawRectangle({ x, y: H - y - 14, width: 9, height: 9, borderColor: INK, borderWidth: 1 });
+        if (p.box) {
+          page.drawLine({ start: { x: x + 1.8, y: H - y - 9.6 }, end: { x: x + 3.8, y: H - y - 12 }, thickness: 1.4, color: INK });
+          page.drawLine({ start: { x: x + 3.8, y: H - y - 12 }, end: { x: x + 7.5, y: H - y - 6.4 }, thickness: 1.4, color: INK });
+        }
+        tx += 13;
       }
-    }
-    if (o.kind) {
-      const kw = bold.widthOfTextAtSize(s, size) + 8;
-      page.drawRectangle({ x: R + PAD, y: H - ry - size - 3, width: kw, height: size + 5, borderColor: INK, borderWidth: 1.4 });
-      text(s, R + PAD + 4, ry + 0.5, { font: bold, size });
-      ry += size + 6;
-      continue;
-    }
-    text(s, R + PAD, ry, { ...o, size });
-    ry += size + 2.7;
-  }
-  vline(R, y, y + hh);
-  y += hh;
+      if (p.kind) {
+        page.drawRectangle({ x, y: H - y - 16, width: widths[i], height: 13, borderColor: INK, borderWidth: 1.4 });
+        tx += 6;
+      }
+      text(p.b || "", tx, y + 6, { font: bold, size: p.size || FS, color: p.color || INK });
+      text(p.t || "", tx + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS), y + 6);
+      x += widths[i] + gap;
+    });
+    y += 19;
+  };
+  spread([{ t: COMPANY.address }, ...(COMPANY.cell ? [{ t: COMPANY.cell }] : []), ...(pan ? [{ b: "PAN : ", t: pan }] : []), { b: "GSTIN : ", t: COMPANY.gstin }]);
+  spread([
+    ...COPIES.slice().reverse().map((c) => ({ b: c.toUpperCase(), box: c === copyLabel })),
+    ...(lrKind(lr) ? [{ b: lrKind(lr).toUpperCase(), kind: true }] : []),
+  ]);
+  spread([
+    { b: "TRANSIT INSURANCE ", t: "AT OWNER'S RISK" },
+    ...(mark ? [{ b: mark, size: 10, color: RED }] : []),
+    { b: "Freight : ", t: `${String(lr.freight_terms || "").toUpperCase()}${freight > 0 ? ` ${rs(freight)}` : ""}` },
+  ]);
   hline(M, W - M, y);
 
   // Note no. | date | From / To
@@ -155,7 +154,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   text("LR No.", M + PAD, y + 4, { font: bold });
   text("Consignment Note Date", M + third + PAD, y + 4, { font: bold });
   hline(M, R, y + LH + 6);
-  text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: 9.8 });
+  text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: 12 });
   text(dmy(lr.lr_date), M + third + PAD, y + LH + 10);
   kv("From :", lr.from_location, R, RC, y);
   hline(R, W - M, y + fromH);
@@ -277,6 +276,12 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   page.drawRectangle({ x: M, y: H - y, width: CW, height: y - top, borderColor: INK, borderWidth: 1.5 });
   if (mark === "CANCELLED") {
     page.drawText("CANCELLED", { x: 110, y: 290, size: 90, font: bold, color: RED, opacity: 0.18, rotate: degrees(35) });
+  }
+  // Many goods lines: shrink the whole form so it still fits on its one page.
+  if (y > H - M) {
+    const f = (H - 2 * M) / (y - M);
+    page.scaleContent(f, f);
+    page.translateContent((W * (1 - f)) / 2, (H - M) * (1 - f));
   }
 }
 
