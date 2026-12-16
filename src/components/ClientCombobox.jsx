@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { Building2, Check, Plus } from "lucide-react";
+import { Building2, CircleCheck, Plus } from "lucide-react";
 
 function matchesOf(clients, query) {
   const list = query
@@ -61,7 +61,7 @@ export default function ClientCombobox({ value, onChange, onPick, clients, requi
           aria-controls={listId}
           aria-autocomplete="list"
           autoComplete="off"
-          className={`input ${exact ? "pr-28" : ""}`}
+          className={`input ${exact ? "pr-32" : ""}`}
           placeholder="Type name or pick saved client"
           value={value}
           required={required}
@@ -83,8 +83,8 @@ export default function ClientCombobox({ value, onChange, onPick, clients, requi
           onKeyDown={onKeyDown}
         />
         {exact && (
-          <span className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded bg-primary-container text-primary text-[11px] font-semibold px-1.5 py-0.5 pointer-events-none">
-            <Check className="w-3 h-3" strokeWidth={3} /> Saved client
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-full bg-[#dcf7e5] text-[#14672f] text-[12px] font-semibold px-2.5 py-1.5 pointer-events-none">
+            <CircleCheck className="w-4 h-4 [&_circle]:fill-[#15803d] [&_circle]:stroke-[#15803d] [&_path]:stroke-white" strokeWidth={2.4} /> Saved client
           </span>
         )}
       </div>

@@ -30,6 +30,9 @@ import {
   BadgeCheck,
   CalendarPlus,
   KeyRound,
+  CalendarDays,
+  History,
+  House,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -164,9 +167,9 @@ const BOTTOM_TABS = {
     { to: "/expenses", label: "Expenses", icon: Receipt },
   ],
   creator: [
-    { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
-    { to: "/bookings", label: "Booking", icon: CalendarPlus },
-    { to: "/lrs", label: "History", icon: Truck, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
+    { to: "/lrs/new", label: "New LR", icon: House, solid: true },
+    { to: "/bookings", label: "Booking", icon: CalendarDays },
+    { to: "/lrs", label: "History", icon: History, match: (p) => p === "/lrs" || (p.startsWith("/lrs/") && p !== "/lrs/new") },
   ],
   transporter: [
     { to: "/lrs/new", label: "New LR", icon: FilePlus2 },
@@ -198,6 +201,8 @@ export default function Layout({ children }) {
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
   const roleKey = isOffice ? "office" : user?.role;
   const canSearch = isOffice || user?.role === "creator" || user?.role === "transporter";
+  // The blue look: everything in the LR Creator login, and the New LR screen for Office.
+  const blue = user?.role === "creator" || (isOffice && pathname === "/lrs/new");
   const groups = NAV_BY_ROLE[roleKey] || NAV_BY_ROLE.office;
   const bottomTabs = BOTTOM_TABS[roleKey] || BOTTOM_TABS.office;
   const isActive = (item) => (item.match ? item.match(pathname) : pathname === item.to);
@@ -289,7 +294,7 @@ export default function Layout({ children }) {
                     <Link
                       href={to}
                       className={`flex items-center gap-2.5 h-11 md:h-9 px-2.5 rounded-md text-[14px] md:text-[13.5px] transition-colors ${
-                        active ? "bg-[#cfe5ed] text-ink-secondary font-semibold" : "text-[#34495a] hover:bg-white/70"
+                        active ? `${blue ? "bg-[#d5e3ff]" : "bg-[#cfe5ed]"} text-ink-secondary font-semibold` : "text-[#34495a] hover:bg-white/70"
                       }`}
                     >
                       <Icon
@@ -330,9 +335,9 @@ export default function Layout({ children }) {
   );
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-canvas-soft font-sans text-on-surface">
+    <div data-theme={blue ? "blue" : undefined} className="flex h-[100dvh] overflow-hidden bg-canvas-soft font-sans text-on-surface">
       {/* Desktop sidebar */}
-      <nav className="hidden md:flex flex-col h-full w-[248px] fixed left-0 top-0 z-40 border-r border-[#dbe5ea] bg-gradient-to-b from-[#eef5f8] to-[#e3edf2]">
+      <nav className={`hidden md:flex flex-col h-full w-[248px] fixed left-0 top-0 z-40 border-r border-[#dbe5ea] bg-gradient-to-b ${blue ? "from-[#f3f7ff] to-[#e2ecff]" : "from-[#eef5f8] to-[#e3edf2]"}`}>
         {sidebar}
       </nav>
 
@@ -348,7 +353,7 @@ export default function Layout({ children }) {
           }`}
         />
         <nav
-          className={`absolute left-0 top-0 h-full w-[84%] max-w-[300px] flex flex-col bg-gradient-to-b from-[#eef5f8] to-[#e3edf2] shadow-2xl transition-transform duration-200 ease-out ${
+          className={`absolute left-0 top-0 h-full w-[84%] max-w-[300px] flex flex-col bg-gradient-to-b ${blue ? "from-[#f3f7ff] to-[#e2ecff]" : "from-[#eef5f8] to-[#e3edf2]"} shadow-2xl transition-transform duration-200 ease-out ${
             drawerOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -379,7 +384,7 @@ export default function Layout({ children }) {
 
         {/* Phone bottom tabs: a white floating bar; the open tab gets a filled teal pill. Office has the round ＋ (Add Expense) in the middle. */}
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pointer-events-none">
-          <ul className="pointer-events-auto relative flex h-[68px] px-1 rounded-[24px] bg-white/95 backdrop-blur border border-[#dfe8ec] shadow-[0_10px_30px_-10px_rgba(15,42,53,0.35)]">
+          <ul className={`pointer-events-auto relative flex h-[68px] ${blue ? "p-1.5 gap-1" : "px-1"} rounded-[24px] bg-white/95 backdrop-blur border border-[#dfe8ec] shadow-[0_10px_30px_-10px_rgba(15,42,53,0.35)]`}>
             {bottomTabs.map((item) => {
               const { to, label, icon: Icon, fab } = item;
               const active = isActive(item);
@@ -400,12 +405,12 @@ export default function Layout({ children }) {
                   <Link
                     href={to}
                     aria-current={active ? "page" : undefined}
-                    className={`h-full flex flex-col items-center justify-center gap-1 text-[11px] transition-colors active:scale-95 ${
+                    className={`h-full flex flex-col items-center justify-center ${blue ? "gap-0.5 text-[12px] rounded-[20px]" : "gap-1 text-[11px]"} transition active:scale-95 ${blue && active ? "bg-primary-container" : ""} ${
                       active ? "text-primary font-bold" : "text-[#64748b] font-semibold"
                     }`}
                   >
-                    <span className={`h-8 w-14 rounded-[999px] flex items-center justify-center transition-colors ${active ? "bg-primary text-white shadow-[0_4px_10px_-3px_rgba(19,130,159,0.7)]" : ""}`}>
-                      <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.4 : 1.9} />
+                    <span className={`h-8 w-14 rounded-[999px] flex items-center justify-center transition-colors ${active && !blue ? "bg-primary text-white shadow-[0_4px_10px_-3px_rgba(19,130,159,0.7)]" : ""}`}>
+                      <Icon className={blue ? "w-6 h-6" : "w-[21px] h-[21px]"} strokeWidth={active ? 2.4 : 1.9} fill={active && item.solid ? "currentColor" : "none"} />
                     </span>
                     <span className="truncate max-w-full px-0.5">{label}</span>
                   </Link>

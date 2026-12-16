@@ -7,7 +7,7 @@ import { Check, ChevronDown } from "lucide-react";
  * Styled dropdown that never grows wider than its field (native <select> popups
  * do on narrow screens). options: [{ value, label, hint? }]
  */
-export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "" }) {
+export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null }) {
   const listId = useId();
   const rootRef = useRef(null);
   const listRef = useRef(null);
@@ -98,6 +98,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
           open ? "border-primary ring-2 ring-primary/20" : "border-hairline"
         } ${sm ? "h-9 px-2.5 rounded-md text-[13px]" : "min-h-[42px] px-md py-sm rounded-lg text-sm"}`}
       >
+        {icon}
         <span className="flex-1 min-w-0 truncate">
           {selected ? (
             <>

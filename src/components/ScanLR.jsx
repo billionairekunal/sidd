@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Camera, ImageUp, Loader2, ScanText, Plus, Video, X } from "lucide-react";
+import { Camera, ChevronRight, CloudUpload, ImageUp, Loader2, ScanText, Plus, Video, X } from "lucide-react";
 import { api } from "../lib/api";
 import DocCamera, { shootTabletUsb, tabletUsb } from "./DocCamera";
 
@@ -128,7 +128,14 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
         </div>
         )}
 
-        <div className={`grid grid-cols-2 gap-2 shrink-0 ${plain ? "[&>button]:h-14 [&>button]:text-[16px]" : "sm:flex sm:flex-wrap"}`}>
+        <div className={`grid grid-cols-2 shrink-0 ${plain ? "gap-3 md:gap-4" : "gap-2 sm:flex sm:flex-wrap"}`}>
+          {plain ? (
+            <>
+              <BigCard blue disabled={!!busy} onClick={() => pick(cameraRef)} Icon={busy ? Loader2 : Camera} spin={!!busy} title={busy ? "Reading…" : preview ? "Add Photo" : "Scan"} sub={preview ? "Next page or invoice" : "Capture documents"} />
+              <BigCard disabled={!!busy} onClick={() => pick(uploadRef)} Icon={CloudUpload} title={preview ? "Upload More" : "Upload Photo"} sub="From gallery" />
+            </>
+          ) : (
+            <>
           <button
             type="button"
             onClick={() => pick(cameraRef)}
@@ -144,8 +151,10 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
             disabled={busy}
             className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-md border border-primary/60 bg-white text-primary hover:bg-primary-container text-[14px] font-semibold disabled:opacity-60"
           >
-            <ImageUp className="w-4 h-4" /> {preview ? "Upload more" : plain ? "Upload photo" : "Upload"}
+            <ImageUp className="w-4 h-4" /> {preview ? "Upload more" : "Upload"}
           </button>
+            </>
+          )}
           {webcam && (
           <button
             type="button"
@@ -182,5 +191,34 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
       <input ref={uploadRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFile} />
     </section>
+  );
+}
+
+// New LR: one of the two big cards on top. Phone: icon above the words; wider screens: side by side.
+function BigCard({ blue = false, Icon, spin = false, title, sub, ...rest }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={`relative min-h-[116px] sm:min-h-[92px] p-4 sm:px-6 rounded-[22px] text-left flex flex-col sm:flex-row sm:items-center justify-between sm:justify-start gap-2 sm:gap-5 active:scale-[0.98] transition focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/40 disabled:opacity-70 ${
+        blue ? "btn-blue" : "bg-white text-ink-secondary border border-hairline shadow-[0_10px_22px_-14px_rgb(4_20_92/0.45)]"
+      }`}
+    >
+      <span className={`relative w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 ${blue ? "" : "text-primary"}`}>
+        {blue && (
+          <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" aria-hidden="true" className="absolute inset-0 w-full h-full">
+            <path d="M3 14V9a6 6 0 0 1 6-6h5M34 3h5a6 6 0 0 1 6 6v5M45 34v5a6 6 0 0 1-6 6h-5M14 45H9a6 6 0 0 1-6-6v-5" />
+          </svg>
+        )}
+        <Icon className={`${blue ? "w-6 h-6" : "w-full h-full"} ${spin ? "animate-spin" : ""}`} strokeWidth={blue ? 2.4 : 1.9} />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[17px] sm:text-[19px] leading-tight font-extrabold">{title}</span>
+        <span className={`block text-[12.5px] mt-0.5 ${blue ? "text-white/80" : "text-on-surface-variant"}`}>{sub}</span>
+      </span>
+      <span className={`absolute right-3 top-4 sm:static sm:ml-auto w-8 h-8 rounded-[999px] flex items-center justify-center shrink-0 ${blue ? "bg-white/15" : "bg-primary-container text-primary"}`}>
+        <ChevronRight className="w-[18px] h-[18px]" strokeWidth={2.6} />
+      </span>
+    </button>
   );
 }

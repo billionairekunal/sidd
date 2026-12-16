@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, CarFront, Check, CircleCheck, Hash, Info, Plus, Route, Star, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import OfficeHeader from "../components/OfficeHeader";
 import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
+import SolidIcon from "../components/SolidIcon";
 import ScanLR from "../components/ScanLR";
 import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
 import { tripNote, truckFree } from "../lib/lrFields";
@@ -477,6 +478,14 @@ export default function NewLR() {
     byHand("consignorName", ...(client.address ? ["consignorAddress"] : []), ...(client.gstin ? ["consignorGstin"] : []));
   }
 
+  // Continue: shows the first empty must-fill box of this step, else goes on to the next step.
+  function nextStep(e) {
+    const step = e.currentTarget.closest("section");
+    const empty = [...step.querySelectorAll("input[required]")].find((i) => !i.checkValidity());
+    if (empty) return empty.reportValidity();
+    step.nextElementSibling.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
@@ -539,7 +548,7 @@ export default function NewLR() {
 
       <form onSubmit={handleSubmit} className="space-y-lg">
 
-        <Step n={1} title="Scan" accent done={Boolean(scanNote?.legible && scanNote.count)}>
+        <section aria-label="Step 1: Scan" className="space-y-md">
           <ScanLR
             onResult={applyScan}
             onRemove={(id) => setItems((rows) => {
@@ -550,31 +559,31 @@ export default function NewLR() {
             webcam={extras.webcam}
           />
           {scanNote && !(scanNote.legible && scanNote.count) && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
-        </Step>
+        </section>
 
-        <Step n={2} title="Truck, route and invoice" vip done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.fromLocation.trim() && form.toLocation.trim() && form.invoiceNo.trim())}>
-          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
+        <Step n={2} title="Truck, Route and Invoice" vip done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.fromLocation.trim() && form.toLocation.trim() && form.invoiceNo.trim())}>
+          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_.input]:placeholder:text-[14px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             {form.category === "other" ? (
               <>
-                <Field label="Truck owner's company" ai={aiFilled.has("otherCompany")}>
+                <Field icon="user" label="Truck owner's company" ai={aiFilled.has("otherCompany")}>
                   <input className="input" list="other-companies" autoComplete="off" value={form.otherCompany} onChange={(e) => updateField("otherCompany", e.target.value)} placeholder="Pick from the list, or type a new name" maxLength={80} required />
                   <datalist id="other-companies">{others.companies.map((n) => <option key={n} value={n} />)}</datalist>
                 </Field>
-                <Field label="Truck number" ai={aiFilled.has("otherVehicleNo")}>
+                <Field icon="truck" label="Truck number" ai={aiFilled.has("otherVehicleNo")}>
                   <input className="input uppercase" list="other-trucks" autoComplete="off" value={form.otherVehicleNo} onChange={(e) => pickOtherTruck(e.target.value)} placeholder="MH-14-XX-0000" maxLength={20} required />
                   <datalist id="other-trucks">{others.trucks.map((t) => <option key={t.vehicle_no} value={t.vehicle_no}>{[t.company, t.driver_name].filter(Boolean).join(" · ")}</option>)}</datalist>
                 </Field>
-                <Field label="Driver name">
+                <Field icon="user" label="Driver name">
                   <input className="input" value={form.otherDriverName} onChange={(e) => updateField("otherDriverName", e.target.value)} placeholder="Name" maxLength={60} required />
                 </Field>
-                <Field label="Driver mobile">
+                <Field icon="user" label="Driver mobile">
                   <input className="input" inputMode="tel" value={form.otherDriverPhone} onChange={(e) => updateField("otherDriverPhone", e.target.value)} placeholder="10-digit mobile" maxLength={14} required />
                 </Field>
               </>
             ) : form.category === "transporter" ? (
               <>
-                <Field label={`${form.transporterKind === "line" ? "Line" : "Local"} transporter (company · owner)`}>
+                <Field icon="user" label={`${form.transporterKind === "line" ? "Line" : "Local"} transporter (company · owner)`}>
                   {isTransporterUser ? (
                     <div className="input bg-surface-container">{transporter ? `${transporter.name} · ${transporter.owner_name || ""}` : "Loading…"}</div>
                   ) : (
@@ -590,7 +599,7 @@ export default function NewLR() {
                     />
                   )}
                 </Field>
-                <Field label="Truck" ai={aiFilled.has("vehicleId")}>
+                <Field icon="truck" label="Truck" ai={aiFilled.has("vehicleId")}>
                   <Select
                     value={form.vehicleId}
                     onChange={pickTruck}
@@ -602,7 +611,7 @@ export default function NewLR() {
                     }))}
                   />
                 </Field>
-                <Field label="Trip">
+                <Field icon="pin" label="Trip">
                   <Select
                     value={form.transporterRateId}
                     onChange={pickTrip}
@@ -616,8 +625,9 @@ export default function NewLR() {
                 </Field>
               </>
             ) : (
-            <Field label={form.category === "local" ? "Local vehicle (all, with driver)" : "Line vehicle (available only)"} ai={aiFilled.has("vehicleId")}>
+            <Field icon="truck" label={form.category === "local" ? "Local Vehicle" : "Line Vehicle"} sub={form.category === "local" ? "(All, with driver)" : "(Available only)"} ai={aiFilled.has("vehicleId")}>
               <Select
+                icon={<CarFront className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
                 value={form.vehicleId}
                 onChange={(v) => updateField("vehicleId", v)}
                 placeholder="Select vehicle"
@@ -675,8 +685,8 @@ export default function NewLR() {
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
-          <div className="border-t-2 border-dashed border-[#f1cf7a]" aria-hidden="true" />
-              <Field label="Consignor Name" ai={aiFilled.has("consignorName")}>
+          <div className="border-t border-hairline" aria-hidden="true" />
+              <Field icon="user" label="Consignor Name" ai={aiFilled.has("consignorName")}>
                 <ClientCombobox
                   value={form.consignorName}
                   onChange={(v) => updateField("consignorName", v)}
@@ -689,7 +699,8 @@ export default function NewLR() {
           {form.category !== "transporter" && (
             <div>
               <label className="flex flex-col gap-xs text-sm">
-                <span className="font-medium text-on-surface-variant flex items-center gap-2 flex-wrap">
+                <span className="text-[15px] font-bold text-ink-secondary flex items-center gap-2 flex-wrap">
+                  <SolidIcon name="pin" className="w-[22px] h-[22px] text-primary" />
                   Route
                   {route.id && route.how === "auto" && (
                     <span className="inline-flex items-center rounded bg-[#e8f7ee] text-[#15803d] text-[10.5px] font-bold uppercase tracking-wide px-1.5 py-0.5">
@@ -698,6 +709,7 @@ export default function NewLR() {
                   )}
                 </span>
                 <Select
+                  icon={<Route className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
                   value={route.how === "off" ? "none" : route.id ? String(route.id) : ""}
                   onChange={pickRoute}
                   placeholder={form.consignorName.trim() ? "Pick the route" : "Pick the company first"}
@@ -707,7 +719,8 @@ export default function NewLR() {
                   ]}
                 />
               </label>
-              <p className="text-[12px] text-on-surface-variant mt-1">
+              <p className="text-[13px] text-on-surface-variant mt-1.5 flex items-start gap-1.5">
+                <Info className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden="true" />
                 {route.id
                   ? (() => {
                       const r = rateRoutes.find((x) => x.id === route.id);
@@ -728,31 +741,43 @@ export default function NewLR() {
             </div>
           )}
           <div className="grid grid-cols-[1fr_auto_1fr] gap-2 md:gap-md items-end">
-            <Field label="From" ai={aiFilled.has("fromLocation")}>
+            <Field icon="pin" label="From" ai={aiFilled.has("fromLocation")}>
               <input
                 className="input"
                 value={form.fromLocation}
                 onChange={(e) => updateField("fromLocation", e.target.value)}
+                placeholder="Enter place"
                 required
               />
             </Field>
-            <ArrowRight className="w-4 h-4 md:w-5 md:h-5 mb-4 md:mb-3.5 text-primary" aria-hidden="true" />
-            <Field label="To" ai={aiFilled.has("toLocation")}>
+            <span className="w-9 h-9 mb-1.5 rounded-[999px] bg-primary-container text-primary flex items-center justify-center" aria-hidden="true">
+              <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} />
+            </span>
+            <Field icon="pin" label="To" ai={aiFilled.has("toLocation")}>
               <input
                 className="input"
                 value={form.toLocation}
                 onChange={(e) => updateField("toLocation", e.target.value)}
+                placeholder="Enter destination"
                 required
               />
             </Field>
           </div>
-          <Field label="Invoice No." ai={aiFilled.has("invoiceNo")}>
-            <input className="input" value={form.invoiceNo} onChange={(e) => updateField("invoiceNo", e.target.value)} placeholder="Tax invoice number" />
+          <Field icon="doc" label="Invoice No." ai={aiFilled.has("invoiceNo")}>
+            <span className="relative block">
+            <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-mute pointer-events-none" aria-hidden="true" />
+            <input className="input !pl-11" value={form.invoiceNo} onChange={(e) => updateField("invoiceNo", e.target.value)} placeholder="Tax invoice number" />
+            </span>
           </Field>
+          <button type="button" onClick={nextStep} className="btn-blue w-full min-h-[56px] rounded-[18px] px-5 flex items-center justify-center gap-3 text-[18px] font-bold relative active:scale-[0.98] transition focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/40">
+            <CircleCheck className="w-6 h-6 [&_circle]:fill-white [&_circle]:stroke-white [&_path]:stroke-[#0843bd]" strokeWidth={2.6} aria-hidden="true" />
+            Continue
+            <ArrowRight className="absolute right-5 w-5 h-5" aria-hidden="true" />
+          </button>
           </div>
         </Step>
 
-        <Step n={3} title="Receiving company" done={Boolean(form.consigneeName.trim())}>
+        <Step n={3} title="Receiving Company" done={Boolean(form.consigneeName.trim())}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             <div className="space-y-md">
               <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
@@ -904,7 +929,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={5} title="Other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
+        <Step n={5} title="Other Details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
             <Field label="LR Date" ai={aiFilled.has("lrDate")}>
               <input
@@ -992,7 +1017,7 @@ export default function NewLR() {
           )}
         </Step>
 
-        <section className="bg-surface rounded-xl border-2 border-primary/30 p-lg space-y-md">
+        <section className="bg-surface rounded-xl border border-hairline shadow-[0_12px_30px_-18px_rgb(4_20_92/0.5)] p-lg space-y-md">
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-md text-[14px]">
             {[
               ["Truck", truckNo || "No truck yet"],
@@ -1018,7 +1043,7 @@ export default function NewLR() {
           <button
             type="submit"
             disabled={saving}
-            className="flex-1 sm:flex-none px-xl py-md rounded-full bg-primary hover:bg-primary-press text-on-primary font-bold disabled:opacity-60"
+            className="flex-1 sm:flex-none btn-blue px-xl py-md rounded-full font-bold disabled:opacity-60"
           >
             {saving ? "Saving…" : "Create Lorry Receipt"}
           </button>
@@ -1144,41 +1169,35 @@ function CategoryChooser({ onPick }) {
 }
 
 // One numbered part of the form; the number turns into a green tick when its main boxes are filled.
-function Step({ n, title, hint, tag, done, accent, vip, children }) {
+function Step({ n, title, tag, done, vip, children }) {
   return (
-    <section
-      aria-label={`Step ${n}: ${title}`}
-      className={`rounded-xl p-lg space-y-lg ${
-        vip
-          ? "border-2 border-[#e9b949] bg-[#fff8e6] shadow-[0_6px_20px_-10px_rgba(180,120,0,0.45)]"
-          : accent
-            ? "border-2 border-primary/40 bg-gradient-to-b from-primary-container/50 to-surface shadow-sm"
-            : "bg-surface border border-hairline"
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <span className={`w-9 h-9 shrink-0 rounded-[999px] flex items-center justify-center text-[16px] font-bold text-white ${done ? "bg-[#15803d]" : "bg-primary"}`}>
+    <section aria-label={`Step ${n}: ${title}`} className={`rounded-[24px] scroll-mt-3 md:scroll-mt-[68px] border shadow-[0_14px_34px_-20px_rgb(4_20_92/0.55)] ${vip ? "bg-[#04145c] border-[#04145c]" : "bg-primary-container border-hairline"}`}>
+      <div className="flex items-center gap-3 px-lg py-3 min-h-[64px]">
+        <span className={`w-10 h-10 shrink-0 rounded-[999px] flex items-center justify-center text-[18px] font-extrabold text-white ${done ? "bg-[#15803d]" : "bg-gradient-to-b from-[#1f6bff] to-[#0b4fd6]"}`}>
           {done ? <Check className="w-5 h-5" strokeWidth={3} aria-label="Filled" /> : n}
         </span>
-        <div className="min-w-0">
-          <h2 className="text-[19px] leading-tight font-extrabold text-ink-secondary flex items-center gap-2 flex-wrap">
-            {title}
-            {vip && <span className="rounded-[999px] bg-[#b45309] text-white text-[10.5px] font-bold uppercase tracking-wide px-2 py-0.5">Very important</span>}
-            {tag}
-          </h2>
-          {hint && <p className="text-[13px] text-on-surface-variant">{hint}</p>}
-        </div>
+        <h2 className={`flex-1 min-w-0 text-[18px] max-[359px]:text-[15px] md:text-[20px] leading-tight font-extrabold flex items-center gap-2 flex-wrap ${vip ? "text-white" : "text-ink-secondary"}`}>
+          {title}
+          {tag}
+        </h2>
+        {vip && (
+          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-[999px] bg-gradient-to-b from-[#ffd84d] to-[#ffb800] text-[#2a1c00] text-[12px] font-bold px-3 py-2 whitespace-nowrap">
+            <Star className="w-3.5 h-3.5" fill="currentColor" aria-hidden="true" /> Very Important
+          </span>
+        )}
       </div>
-      {children}
+      <div className="bg-white rounded-[22px] p-lg space-y-lg">{children}</div>
     </section>
   );
 }
 
-function Field({ label, ai = false, children }) {
+function Field({ label, sub, icon, ai = false, children }) {
   return (
     <label className="flex flex-col gap-xs text-sm">
-      <span className="font-medium text-on-surface-variant flex items-center gap-2">
+      <span className={`flex items-center gap-x-2 gap-y-1 flex-wrap ${icon ? "text-[15px] font-bold text-ink-secondary" : "font-semibold text-on-surface-variant"}`}>
+        {icon && <SolidIcon name={icon} className={icon === "truck" ? "w-7 h-7 text-primary" : "w-[22px] h-[22px] text-primary"} />}
         {label}
+        {sub && <span className="text-[13px] font-medium text-on-surface-variant">{sub}</span>}
         {ai && <CheckTag />}
       </span>
       {/* Filled from the scanned photo: highlighted until edited */}
