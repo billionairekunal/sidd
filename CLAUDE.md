@@ -82,7 +82,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
 ## Features to know
 - **Invoice**: `/lrs/[id]/invoice`, formal A4 design (`src/views/LRInvoice.jsx`), opens after
   creating an LR; scales to fit phones, prints at A4.
-- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 truck, driver, company, route / From–To (picked by hand) → 2 scan → 3 consignee → 4 goods → 5 invoice,
+- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan → 2 truck + driver → 3 company, route / From–To → 4 consignee → 5 goods → 6 invoice,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
 - **Other LR** (category `other`): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a

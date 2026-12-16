@@ -493,7 +493,7 @@ export default function NewLR() {
       <header>
         <h1 className="text-3xl font-semibold text-ink-secondary">Direct Dispatch — New Lorry Receipt</h1>
         <p className="text-on-surface-variant text-sm mt-xs">
-          Pick the truck and route, scan the papers, then check and create.
+          Scan the papers, pick the truck and route, then check and create.
         </p>
       </header>
 
@@ -508,11 +508,8 @@ export default function NewLR() {
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
 
       <form onSubmit={handleSubmit} className="space-y-lg">
-        <Step n={1} title="Truck and route" hint="Pick these first" done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
-          {/* The boxes people fill by hand: bigger, easy to tap */}
-          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           {!isTransporterUser && (
-          <div className="flex flex-wrap items-center gap-md pb-md border-b border-hairline">
+          <section aria-label="LR type" className="bg-surface rounded-xl border border-hairline px-lg py-md flex flex-wrap items-center gap-md">
             <span className="text-[15px] font-semibold text-ink-secondary">LR type</span>
             <div className="inline-flex flex-wrap rounded-lg border border-hairline p-0.5 bg-surface-container-low">
               {LR_CATEGORIES.map((c) => (
@@ -530,8 +527,16 @@ export default function NewLR() {
                 </button>
               ))}
             </div>
-          </div>
+          </section>
           )}
+
+        <Step n={1} title="Scan the papers" hint="Start here: the photo fills the boxes below. No paper? Skip to step 2." accent done={Boolean(scanNote?.legible && scanNote.count)}>
+          <ScanLR onResult={applyScan} />
+          {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
+        </Step>
+
+        <Step n={2} title="Truck and driver" hint="Pick the truck number and date. A truck read from the photo is picked by itself: check it." done={Boolean(form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim()))}>
+          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             {form.category === "other" ? (
               <>
@@ -641,7 +646,11 @@ export default function NewLR() {
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
-          <div className="pt-lg border-t border-hairline space-y-lg">
+          </div>
+        </Step>
+
+        <Step n={3} title="Company and route" hint="Sending company, then From → To" done={Boolean(form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
+          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
               <Field label="Consignor Name" ai={aiFilled.has("consignorName")}>
                 <ClientCombobox
                   value={form.consignorName}
@@ -711,15 +720,9 @@ export default function NewLR() {
             </Field>
           </div>
           </div>
-          </div>
         </Step>
 
-        <Step n={2} title="Scan the papers" hint="The photo fills the rest. What you picked above stays." done={Boolean(scanNote?.legible && scanNote.count)}>
-          <ScanLR onResult={applyScan} />
-          {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
-        </Step>
-
-        <Step n={3} title="Receiving company" hint="Consignee, addresses and GST numbers" done={Boolean(form.consigneeName.trim())}>
+        <Step n={4} title="Receiving company" hint="Consignee, addresses and GST numbers" done={Boolean(form.consigneeName.trim())}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             <div className="space-y-md">
               <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
@@ -772,7 +775,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={4} title="Goods" hint="One line for each material or invoice" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
+        <Step n={5} title="Goods" hint="One line for each material or invoice" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
           <div className="flex justify-end">
             <button
               type="button"
@@ -871,7 +874,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={5} title="Invoice and other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceNo.trim())}>
+        <Step n={6} title="Invoice and other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceNo.trim())}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
             <Field label="Transactional Value (₹) — sum of goods lines">
               <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
@@ -1085,9 +1088,12 @@ function CategoryChooser({ onPick }) {
 }
 
 // One numbered part of the form; the number turns into a green tick when its main boxes are filled.
-function Step({ n, title, hint, tag, done, children }) {
+function Step({ n, title, hint, tag, done, accent, children }) {
   return (
-    <section aria-label={`Step ${n}: ${title}`} className="bg-surface rounded-xl border border-hairline p-lg space-y-lg">
+    <section
+      aria-label={`Step ${n}: ${title}`}
+      className={`rounded-xl p-lg space-y-lg ${accent ? "border-2 border-primary/40 bg-gradient-to-b from-primary-container/50 to-surface shadow-sm" : "bg-surface border border-hairline"}`}
+    >
       <div className="flex items-center gap-3">
         <span className={`w-9 h-9 shrink-0 rounded-[999px] flex items-center justify-center text-[16px] font-bold text-white ${done ? "bg-[#15803d]" : "bg-primary"}`}>
           {done ? <Check className="w-5 h-5" strokeWidth={3} aria-label="Filled" /> : n}
