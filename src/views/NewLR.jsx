@@ -622,7 +622,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={3} title="Company and route" hint="Sending company, then From → To" done={Boolean(form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
+        <Step n={3} title="Company and route" done={Boolean(form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
           <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
               <Field label="Consignor Name" ai={aiFilled.has("consignorName")}>
                 <ClientCombobox
@@ -695,7 +695,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={4} title="Receiving company" hint="Consignee, addresses and GST numbers" done={Boolean(form.consigneeName.trim())}>
+        <Step n={4} title="Receiving company" done={Boolean(form.consigneeName.trim())}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             <div className="space-y-md">
               <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
@@ -748,7 +748,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={5} title="Goods" hint="One line for each material or invoice" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
+        <Step n={5} title="Goods" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
           <div className="flex justify-end">
             <button
               type="button"
@@ -1029,22 +1029,19 @@ function BookingPicker({ list, onPick }) {
   );
 }
 
-// Top of the form: the chosen LR type on a brown strip, with Back to the type list.
+// Top of the form: the chosen LR type on its own colour strip, with a Back arrow to the type list.
 function TypeStrip({ type, onBack }) {
   const c = LR_CATEGORIES.find((x) => x.value === type);
   if (!c) return null;
   return (
-    <div role="status" aria-label={`LR type: ${c.label}`} className="rounded-xl bg-[#7c4a21] text-white px-md py-md md:px-lg flex items-center gap-md shadow-sm">
+    <div role="status" aria-label={`LR type: ${c.label}`} className={`rounded-xl px-md py-sm md:px-lg flex items-center gap-md shadow-sm min-h-[72px] ${c.strip}`}>
       {onBack && (
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-4 min-h-11 text-[14px] font-semibold shrink-0">
-          <ArrowLeft className="w-4 h-4" strokeWidth={2.5} /> Back
+        <button type="button" onClick={onBack} aria-label="Back" title="Back" className="w-11 h-11 rounded-[999px] bg-[var(--back)] flex items-center justify-center shrink-0 hover:brightness-110 active:scale-95 transition">
+          <ArrowLeft className="w-6 h-6" strokeWidth={2.5} />
         </button>
       )}
-      <c.Icon className="w-6 h-6 shrink-0 text-[#fcd9b8]" strokeWidth={2} />
-      <div className="min-w-0">
-        <p className="text-[22px] md:text-[26px] font-extrabold leading-tight tracking-wide uppercase">{c.label}</p>
-        <p className="text-[12.5px] text-[#f5e1cf] leading-snug">{c.label} LR selected</p>
-      </div>
+      <c.Icon className="w-7 h-7 shrink-0 opacity-90" strokeWidth={2} />
+      <p className="min-w-0 text-[22px] md:text-[26px] font-extrabold leading-tight tracking-wide uppercase">{c.label}</p>
     </div>
   );
 }
@@ -1060,15 +1057,12 @@ function CategoryChooser({ onPick }) {
             key={c.value}
             type="button"
             onClick={() => onPick(c.value)}
-            className="group text-left bg-surface rounded-xl border-2 border-hairline hover:border-primary focus-visible:border-primary focus:outline-none p-xl flex items-center gap-lg transition-colors"
+            className={`group text-left rounded-xl border-2 ${c.tile} hover:shadow-md hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-primary focus:outline-none p-xl flex items-center gap-lg transition`}
           >
-            <span className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 ${c.cls}`}>
+            <span className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 shadow-sm ${c.tileIcon}`}>
               <c.Icon className="w-7 h-7" strokeWidth={2} />
             </span>
-            <span className="min-w-0">
-              <span className="block text-2xl font-bold text-ink-secondary group-hover:text-primary">{c.label}</span>
-              <span className="block text-sm text-on-surface-variant mt-0.5">{c.hint}</span>
-            </span>
+            <span className="block min-w-0 text-2xl font-extrabold text-ink-secondary">{c.label}</span>
           </button>
         ))}
       </div>

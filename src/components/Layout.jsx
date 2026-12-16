@@ -377,46 +377,50 @@ export default function Layout({ children }) {
           {children}
         </main>
 
-        {/* Phone bottom tabs: a dark floating bar; Office gets the round ＋ (Add Expense) in the middle. */}
+        {/* Phone bottom tabs: a white floating bar; the open tab gets a filled teal pill. Office has the round ＋ (Add Expense) in the middle. */}
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pointer-events-none">
-          <ul className="pointer-events-auto relative flex h-[62px] rounded-[22px] bg-[#0f2a35]/95 backdrop-blur shadow-[0_12px_32px_-8px_rgba(15,42,53,0.55)] ring-1 ring-white/5">
+          <ul className="pointer-events-auto relative flex h-[68px] px-1 rounded-[24px] bg-white/95 backdrop-blur border border-[#dfe8ec] shadow-[0_10px_30px_-10px_rgba(15,42,53,0.35)]">
             {bottomTabs.map((item) => {
               const { to, label, icon: Icon, fab } = item;
               const active = isActive(item);
               if (fab) {
                 return (
                   <li key={to} className="flex-1 flex justify-center">
-                    <Link href={to} aria-label="Add expense" className="relative -mt-6 flex flex-col items-center gap-1">
-                      <span className="w-[58px] h-[58px] rounded-[999px] bg-gradient-to-br from-[#2dd4bf] via-[#13829f] to-[#0e6a83] text-white flex items-center justify-center ring-[5px] ring-canvas-soft shadow-[0_8px_20px_-4px_rgba(19,130,159,0.8)] active:scale-95 transition-transform">
+                    <Link href={to} aria-label="Add expense" className="relative -mt-5 flex flex-col items-center gap-0.5">
+                      <span className="w-[58px] h-[58px] rounded-[999px] bg-gradient-to-br from-[#1aa3b8] to-[#0e6a83] text-white flex items-center justify-center ring-[5px] ring-white shadow-[0_8px_18px_-4px_rgba(19,130,159,0.7)] active:scale-95 transition-transform">
                         <Icon className="w-7 h-7" strokeWidth={2.6} />
                       </span>
-                      <span className="text-[10.5px] font-bold text-[#7ee0d3] -mt-0.5">{label}</span>
+                      <span className="text-[11px] font-bold text-primary">{label}</span>
                     </Link>
                   </li>
                 );
               }
               return (
-                <li key={to} className="flex-1">
+                <li key={to} className="flex-1 min-w-0">
                   <Link
                     href={to}
-                    className={`relative h-full flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors ${
-                      active ? "text-white" : "text-white/55"
+                    aria-current={active ? "page" : undefined}
+                    className={`h-full flex flex-col items-center justify-center gap-1 text-[11px] transition-colors active:scale-95 ${
+                      active ? "text-primary font-bold" : "text-[#64748b] font-semibold"
                     }`}
                   >
-                    {active && <span className="absolute top-1.5 w-8 h-[3px] rounded-[999px] bg-[#2dd4bf] shadow-[0_0_10px_rgba(45,212,191,0.9)]" />}
-                    <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.3 : 1.8} />
-                    {label}
+                    <span className={`h-8 w-14 rounded-[999px] flex items-center justify-center transition-colors ${active ? "bg-primary text-white shadow-[0_4px_10px_-3px_rgba(19,130,159,0.7)]" : ""}`}>
+                      <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.4 : 1.9} />
+                    </span>
+                    <span className="truncate max-w-full px-0.5">{label}</span>
                   </Link>
                 </li>
               );
             })}
             {!bottomTabs.some((t) => t.fab) && (
-              <li className="flex-1">
+              <li className="flex-1 min-w-0">
                 <button
                   onClick={() => setDrawerOpen(true)}
-                  className="w-full h-full flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold text-white/55"
+                  className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#64748b] active:scale-95 transition"
                 >
-                  <Menu className="w-[21px] h-[21px]" strokeWidth={1.8} />
+                  <span className="h-8 w-14 rounded-[999px] flex items-center justify-center">
+                    <Menu className="w-[21px] h-[21px]" strokeWidth={1.9} />
+                  </span>
                   More
                 </button>
               </li>
