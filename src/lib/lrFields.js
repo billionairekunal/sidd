@@ -25,7 +25,7 @@ export function lrDetails(lr) {
 // ponytail: blessing / cell are blank until confirmed from the paper; each line hides while empty.
 export const COMPANY = {
   blessing: "",
-  name: "SIDDHESHWER TRANSPORT",
+  name: "SIDDHESHWAR TRANSPORT",
   address: "A/p. Kuruli, Tal. Khed, Dist. Pune – 410 501",
   gstin: "27AWVPM0141M1Z2",
   cell: "",

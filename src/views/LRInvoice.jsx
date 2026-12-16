@@ -79,7 +79,7 @@ export default function LRInvoice() {
   }, [id]);
 
   useEffect(() => {
-    if (lr) document.title = `${lr.lr_no} — Siddheshwer Transport Way Bill`;
+    if (lr) document.title = `${lr.lr_no} — Siddheshwar Transport Way Bill`;
   }, [lr]);
 
   // Phones: shrink the A4 sheet (794px) to fit the screen. Printing resets this to 1 (see globals.css).

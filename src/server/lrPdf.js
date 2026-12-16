@@ -152,7 +152,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const fromH = kv("From :", lr.from_location, R, RC);
   const toH = kv("To :", lr.to_location, R, RC);
   const r2 = Math.max(fromH + toH, 2 * (LH + 6));
-  text("Consignment Note No.", M + PAD, y + 4, { font: bold });
+  text("LR No.", M + PAD, y + 4, { font: bold });
   text("Consignment Note Date", M + third + PAD, y + 4, { font: bold });
   hline(M, R, y + LH + 6);
   text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: 9.8 });
@@ -283,7 +283,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
 /** lr = the LR as getFull() returns it. mark = "" | "REVISED" | "CANCELLED". All 3 copies, one page each. */
 export async function lrPdf(lr, { mark = "" } = {}) {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(clean(`Consignment Note ${lr.lr_no} - ${COMPANY.name}`));
+  pdf.setTitle(clean(`LR ${lr.lr_no} - ${COMPANY.name}`));
   pdf.setAuthor(COMPANY.name);
   const [reg, bold] = await Promise.all([pdf.embedFont(StandardFonts.Helvetica), pdf.embedFont(StandardFonts.HelveticaBold)]);
   for (const c of COPIES) drawCopy(pdf.addPage([W, H]), reg, bold, lr, c, mark);

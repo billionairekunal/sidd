@@ -335,7 +335,7 @@ export default function AddExpense() {
                 <p className="text-[12.5px] text-ink-mute leading-relaxed">
                   <b className="text-ink-secondary">iPhone:</b> screenshot the payment in GPay / PhonePe → long-press it → <b>Copy</b> → come here → <b>Paste copied screenshot</b>.
                   <br />
-                  <b className="text-ink-secondary">Android:</b> in PhonePe / GPay open the payment → <b>Share</b> → pick <b>Siddheshwer</b>.
+                  <b className="text-ink-secondary">Android:</b> in PhonePe / GPay open the payment → <b>Share</b> → pick <b>Siddheshwar</b>.
                 </p>
               </div>
             </div>

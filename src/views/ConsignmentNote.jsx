@@ -99,7 +99,7 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
         {/* Note no. / date | From, To */}
         <div className={`grid grid-cols-[1fr_1fr_62mm] border-b ${B} text-[12px]`}>
           <div className={`border-r ${B}`}>
-            <p className={`px-2 py-[5px] font-bold border-b ${B}`}>Consignment Note No.</p>
+            <p className={`px-2 py-[5px] font-bold border-b ${B}`}>LR No.</p>
             <p className="px-2 py-[5px] font-bold text-[13px]">{lr.lr_no}</p>
           </div>
           <div className={`border-r ${B}`}>

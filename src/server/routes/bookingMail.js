@@ -25,7 +25,7 @@ async function send(subject, html, text, attachments = []) {
   if (!to.length) return { ok: null, error: NOBODY };
   try {
     await transport(cfg.from, cfg.pass).sendMail({
-      from: { name: "Siddheshwer Transport", address: cfg.from },
+      from: { name: "Siddheshwar Transport", address: cfg.from },
       replyTo: cfg.from,
       to,
       subject: clean(subject),

@@ -1,5 +1,5 @@
 // Service worker: (1) opens the app's screens from the phone at once, (2) catches photos shared to the app (Android
-// share list → "Siddheshwer"), (3) shows phone alerts ("Send to my phone" payment-screenshot requests).
+// share list → "Siddheshwar"), (3) shows phone alerts ("Send to my phone" payment-screenshot requests).
 
 // (1) SAVED SCREENS. The screens' HTML is the same for everyone (no LRs, no money: those come from /api, which is never
 // saved here). A saved screen shows at once; the newest one is fetched behind it for the next open.
@@ -139,7 +139,7 @@ self.addEventListener("push", (e) => {
     d = e.data ? e.data.json() : {};
   } catch {}
   e.waitUntil(
-    self.registration.showNotification(d.title || "Siddheshwer Transport", {
+    self.registration.showNotification(d.title || "Siddheshwar Transport", {
       body: d.body || "",
       tag: d.tag,
       data: { url: d.url || "/" },

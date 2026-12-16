@@ -315,7 +315,7 @@ function Saved({ r }) {
 function Share({ r, loginId, password, isNew, mine }) {
   const [copied, setCopied] = useState(false);
   const role = r.role || (groupOf(r) === "driver" ? "driver" : r.kind);
-  const text = `Siddheshwer Transport app\n${location.origin}/login\n\nChoose: ${LOGIN_TAB[role] || "Office"}\nLogin ID: ${loginId}\nPassword: ${password}\n\nPlease don't share this with anyone.`;
+  const text = `Siddheshwar Transport app\n${location.origin}/login\n\nChoose: ${LOGIN_TAB[role] || "Office"}\nLogin ID: ${loginId}\nPassword: ${password}\n\nPlease don't share this with anyone.`;
   const digits = String(r.phone || "").replace(/\D/g, "").slice(-10);
   const copy = () => navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => {});
   return (

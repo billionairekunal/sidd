@@ -1,8 +1,8 @@
-// Siddheshwer Transport logo: black circle with a bold white "ST".
+// Siddheshwar Transport logo: black circle with a bold white "ST".
 // `ring` adds a white outline for dark backgrounds. Same drawing as public/favicon.svg.
 export default function BrandLogo({ size = 32, ring = false, className = "" }) {
   return (
-    <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label="Siddheshwer Transport" className={`shrink-0 ${className}`}>
+    <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label="Siddheshwar Transport" className={`shrink-0 ${className}`}>
       {ring && <circle cx="50" cy="50" r="50" fill="#ffffff" />}
       <circle cx="50" cy="50" r={ring ? 45 : 50} fill="#000000" />
       <text

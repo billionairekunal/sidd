@@ -418,7 +418,7 @@ export default function NewLR() {
       <header>
         <h1 className="text-3xl font-semibold text-ink-secondary">Direct Dispatch — New Lorry Receipt</h1>
         <p className="text-on-surface-variant text-sm mt-xs">
-          Digital replacement for the Siddheshwer Transport carbon-copy LR.
+          Digital replacement for the Siddheshwar Transport carbon-copy LR.
         </p>
       </header>
 

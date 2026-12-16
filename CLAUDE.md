@@ -1,6 +1,6 @@
-# Siddheshwer Transport ERP — project brief (read first)
+# Siddheshwar Transport ERP — project brief (read first)
 
-Lorry Receipt (LR) system for Siddheshwer Transport (Kuruli, Khed, Pune). Replaces the paper
+Lorry Receipt (LR) system for Siddheshwar Transport (Kuruli, Khed, Pune). Replaces the paper
 carbon-copy LR: create LRs, print freight invoices, track dispatch → delivery → payment.
 
 ## Stack

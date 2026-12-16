@@ -9,9 +9,9 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 const sans = Manrope({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
 export const metadata = {
-  title: "Siddheshwer Transport — Transport ERP",
+  title: "Siddheshwar Transport — Transport ERP",
   icons: { icon: "/favicon.svg", apple: "/apple-icon.png" },
-  appleWebApp: { capable: true, title: "Siddheshwer", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Siddheshwar", statusBarStyle: "default" },
 };
 
 // Feels like an app: no pinch / double-tap zoom, no zoom into a tapped field, content under the notch handled by safe-area padding.

@@ -2,7 +2,7 @@
 
 A working implementation of Phase 1 ("Replace paper") from `Transport_ERP_System_Design.md`:
 digital Lorry Receipt creation, a fleet/LR dashboard, and vehicle/client masters — built from
-the Siddheshwer Transport mockups. Also includes a logged-in (not link-based) version of the
+the Siddheshwar Transport mockups. Also includes a logged-in (not link-based) version of the
 Phase 2 warehouse delivery confirmation.
 
 ## Stack

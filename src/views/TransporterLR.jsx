@@ -171,7 +171,7 @@ export default function TransporterLR() {
       <OfficeHeader />
       <div className="p-lg md:p-xxl max-w-2xl w-full space-y-lg">
         {t === null && !error && <Skeleton />}
-        {t === false && <p className="text-error">This login isn't linked to a transporter. Please call the Siddheshwer office.</p>}
+        {t === false && <p className="text-error">This login isn't linked to a transporter. Please call the Siddheshwar office.</p>}
         {t && (
           <>
             <header className="rounded-xl bg-[#7e22ce] text-white px-lg py-md">
@@ -210,7 +210,7 @@ export default function TransporterLR() {
               <Step n="2" title="Trip">
                 <div className="grid grid-cols-1 gap-sm">
                   {needsTruck && <p className="text-sm text-on-surface-variant">Tap your truck first — trips depend on SXL / MXL.</p>}
-                  {!needsTruck && !trips.length && <p className="text-sm text-error">No trips for this truck. Please call the Siddheshwer office.</p>}
+                  {!needsTruck && !trips.length && <p className="text-sm text-error">No trips for this truck. Please call the Siddheshwar office.</p>}
                   {!needsTruck && trips.map((r) => (
                     <Pick key={r.id} on={f.rateId === String(r.id)} onClick={() => setF((x) => ({ ...x, ...tripFields(r) }))}>
                       <Route className="w-5 h-5 shrink-0" />

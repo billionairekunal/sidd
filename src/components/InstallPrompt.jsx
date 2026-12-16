@@ -77,7 +77,7 @@ export default function InstallPrompt() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/icon-192.png" alt="" className="w-14 h-14 rounded-2xl shadow-md" />
           <div>
-            <p className="text-[17px] font-extrabold text-ink-secondary leading-tight">Install Siddheshwer app</p>
+            <p className="text-[17px] font-extrabold text-ink-secondary leading-tight">Install Siddheshwar app</p>
             <p className="text-[12.5px] text-ink-mute">Free · works like a normal app</p>
           </div>
         </div>

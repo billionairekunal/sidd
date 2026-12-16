@@ -240,7 +240,7 @@ export default function Layout({ children }) {
       <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
         <Logo />
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-bold text-ink-secondary leading-tight truncate">Siddheshwer Transport</p>
+          <p className="text-[14px] font-bold text-ink-secondary leading-tight truncate">Siddheshwar Transport</p>
           <p className="text-[10.5px] text-ink-mute font-medium">Transport ERP</p>
         </div>
         <button
@@ -366,7 +366,7 @@ export default function Layout({ children }) {
             <Menu className="w-5 h-5" />
           </button>
           <Logo />
-          <p className="flex-1 min-w-0 text-[15px] font-bold text-ink-secondary truncate">Siddheshwer Transport</p>
+          <p className="flex-1 min-w-0 text-[15px] font-bold text-ink-secondary truncate">Siddheshwar Transport</p>
           <div className="w-8 h-8 mr-1 rounded-md bg-primary text-white flex items-center justify-center text-[13px] font-bold shrink-0">
             {user?.name?.[0] || "U"}
           </div>

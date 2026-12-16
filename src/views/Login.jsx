@@ -121,7 +121,7 @@ export default function Login() {
         <div className="relative flex items-center gap-3">
           <BrandLogo size={44} ring />
           <div>
-            <p className="font-bold text-[16px] tracking-wide">SIDDHESHWER TRANSPORT</p>
+            <p className="font-bold text-[16px] tracking-wide">SIDDHESHWAR TRANSPORT</p>
             <p className="text-[12px] text-white/60">Fleet Owners &amp; Transport Contractors</p>
           </div>
         </div>
@@ -167,7 +167,7 @@ export default function Login() {
           <div className="relative flex items-center gap-3">
             <BrandLogo size={46} ring />
             <div>
-              <p className="font-extrabold text-[15px] tracking-wide">SIDDHESHWER TRANSPORT</p>
+              <p className="font-extrabold text-[15px] tracking-wide">SIDDHESHWAR TRANSPORT</p>
               <p className="text-[11.5px] text-white/60">Fleet Owners &amp; Transport Contractors</p>
             </div>
           </div>
@@ -274,7 +274,7 @@ export default function Login() {
           </form>
 
           <p className="mt-4 text-[12px] text-ink-mute text-center">
-            Your login ID and password are given by the Siddheshwer office.
+            Your login ID and password are given by the Siddheshwar office.
           </p>
         </div>
 

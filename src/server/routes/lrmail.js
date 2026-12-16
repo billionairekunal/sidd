@@ -88,7 +88,7 @@ async function sendOne(lr, kind, to, cfg) {
   const { subject, text, html } = message(lr, kind);
   const pdf = await lrPdf(lr, { mark: kind === "new" ? "" : kind.toUpperCase() });
   await transport(cfg.from, cfg.pass).sendMail({
-    from: { name: "Siddheshwer Transport", address: cfg.from },
+    from: { name: "Siddheshwar Transport", address: cfg.from },
     replyTo: cfg.from,
     to,
     subject,

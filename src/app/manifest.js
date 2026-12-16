@@ -1,8 +1,8 @@
 // Lets phones install the site as an app (Android "Install app", iPhone "Add to Home Screen").
 export default function manifest() {
   return {
-    name: "Siddheshwer Transport",
-    short_name: "Siddheshwer",
+    name: "Siddheshwar Transport",
+    short_name: "Siddheshwar",
     start_url: "/",
     display: "standalone",
     background_color: "#ffffff",
