@@ -14,7 +14,7 @@ export function lrDetails(lr) {
     ["Invoice Date", lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
     ["Taxes (GST)", tax ? `₹${tax.toLocaleString("en-IN")}` : ""],
     ["E-way Bill No.", lr.eway_bill_no],
-    ["Ref No.", lr.ref_no],
+    ["PO No.", lr.ref_no],
     ["Seal No.", lr.seal_no],
     ["Packing", lr.packing],
     ...(lr.transporter?.name ? [["Transporter", lr.transporter.name]] : []),

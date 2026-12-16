@@ -119,7 +119,7 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
               <KV k="Driver Name :" className="pb-0">{lr.driver?.name || v.driver_name}</KV>
               <KV k="Mob No. :">{lr.driver?.phone || v.driver_phone}</KV>
             </div>
-            <KV k="Ref No. :">{lr.ref_no}</KV>
+            <KV k="PO No. :">{lr.ref_no}</KV>
           </div>
         </div>
 

@@ -356,6 +356,8 @@ export const api = {
     update: (id, payload) => request(`/lrs/${id}`, { method: "PATCH", body: payload }),
     change: (id, payload) => request(`/lrs/${id}/change`, { method: "POST", body: payload }),
     others: () => request("/lrs/others"), // "Other" LR: outside truck companies + trucks used before
+    extras: () => request("/lrs/extras"), // New LR: packing / seal boxes on or off (Settings)
+    saveExtras: (v) => request("/lrs/extras", { method: "PUT", body: v }),
     crew: () => request("/lrs/crew"), // trucks with their driver, all drivers, names typed before
     setStatus: (id, status, note) =>
       request(`/lrs/${id}/status`, { method: "PATCH", body: { status, note } }),

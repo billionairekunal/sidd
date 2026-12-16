@@ -191,7 +191,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     [["Vehicle No :", v.vehicle_no]],
     [["Vehicle Type :", v.vehicle_type]],
     [["Driver Name :", lr.driver?.name || v.driver_name], ["Mob No. :", lr.driver?.phone || v.driver_phone]],
-    [["Ref No. :", lr.ref_no]],
+    [["PO No. :", lr.ref_no]],
   ]);
   partyRow("Consignee", lr.consignee_name, lr.consignee_address, lr.consignee_gstin, [
     [["Invoice Dt. :", dmy(lr.invoice_date)], ["Invoice No. :", lr.invoice_no], ["Eway Bill No. :", lr.eway_bill_no]],

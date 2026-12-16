@@ -734,3 +734,22 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
   if (mailChanged(lr, full).length) after(() => mailLr(full, "revised", { userId: req.user?.id }));
   res.json(forUser(full, req.user));
 });
+
+// New LR boxes Office can switch on in Settings (app_meta.lr_form_extras). Off = hidden on New LR.
+const EXTRAS = "lr_form_extras";
+const readExtras = async () => {
+  try {
+    const v = JSON.parse((await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(EXTRAS))?.value || "{}");
+    return { packing: v.packing === true, seal: v.seal === true };
+  } catch {
+    return { packing: false, seal: false };
+  }
+};
+export const extras = route(async (_req, res) => res.json(await readExtras()));
+export const saveExtras = route({ roles: ["owner", "dispatcher"] }, async (req, res) => {
+  const v = { packing: req.body?.packing === true, seal: req.body?.seal === true };
+  await db
+    .prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key")
+    .run(EXTRAS, JSON.stringify(v));
+  res.json(v);
+});

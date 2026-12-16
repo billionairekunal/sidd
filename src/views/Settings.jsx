@@ -27,6 +27,7 @@ export default function Settings() {
       <ClientsPanel />
       <LrEmailPanel />
       <OwnerOnly><BookingSeriesPanel /></OwnerOnly>
+      <LrExtrasPanel />
       <AiKeyPanel />
       </div>
     </div>
@@ -172,6 +173,45 @@ function AiKeyPanel() {
         )}
       </form>
       {msg && <p className="text-sm text-ink-secondary">{msg}</p>}
+    </section>
+  );
+}
+
+// New LR: boxes that are hidden unless Office ticks them here.
+function LrExtrasPanel() {
+  const [v, setV] = useState(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api.lrs.extras().then(setV).catch((e) => setMsg(e.message));
+  }, []);
+  async function toggle(key) {
+    const before = v;
+    const next = { ...v, [key]: !v[key] };
+    setV(next);
+    setMsg("");
+    try {
+      setV(await api.lrs.saveExtras(next));
+      setMsg("Saved. New LR shows the ticked boxes.");
+    } catch (e) {
+      setV(before);
+      setMsg(e.message);
+    }
+  }
+  return (
+    <section className="bg-surface rounded-xl border border-hairline p-lg space-y-sm">
+      <h2 className="text-lg font-semibold text-ink-secondary">New LR extra boxes</h2>
+      <p className="text-[13px] text-on-surface-variant">Tick a box to show it on New LR. Untick to hide it.</p>
+      {v &&
+        [
+          ["packing", "Method of Packing"],
+          ["seal", "Vehicle Seal No."],
+        ].map(([k, label]) => (
+          <label key={k} className="flex items-center gap-3 min-h-11 cursor-pointer">
+            <input type="checkbox" className="w-5 h-5 accent-primary" checked={v[k]} onChange={() => toggle(k)} />
+            <span className="text-[15px] font-medium text-ink-secondary">{label}</span>
+          </label>
+        ))}
+      {msg && <p className="text-[13px]">{msg}</p>}
     </section>
   );
 }

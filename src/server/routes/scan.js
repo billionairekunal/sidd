@@ -41,7 +41,7 @@ Rules:
   invoiceValue = the transactional / taxable value of that line in rupees, BEFORE GST.
 - taxAmount: on a tax invoice, the total GST of the whole document (CGST + SGST, or IGST), digits only.
 - totalValue: on a tax invoice, the grand total / invoice value after tax, digits only.
-- refNo: the customer's reference / PO / order no. ("Ref No."), if written.
+- refNo: the purchase order no. ("PO No.", also written as Ref No. / order no.), if written.
 - invoiceDate: the tax invoice date as YYYY-MM-DD.
 - sealNo: the vehicle seal number. packing: the method of packing ONLY if written (e.g. loose, pallets,
   crates, boxes) — a unit like NOS / PCS / KGS / EA is not packing.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
@@ -9,7 +9,6 @@ import OfficeHeader from "../components/OfficeHeader";
 import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
-import { TabletAppBanner } from "../components/DocCamera";
 import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
 import { tripNote, truckFree } from "../lib/lrFields";
 import { LR_CATEGORIES, lrType } from "../components/LRCategory";
@@ -26,7 +25,7 @@ const SCANNABLE = {
   fromLocation: "From",
   toLocation: "To",
   ewayBillNo: "E-way bill no.",
-  refNo: "Ref no.",
+  refNo: "PO no.",
   invoiceDate: "Invoice date",
   sealNo: "Seal no.",
   packing: "Packing",
@@ -132,11 +131,13 @@ export default function NewLR() {
     if (!isTransporterUser) swr(() => api.bookings.open(), setBookings).catch(() => {});
     if (!isTransporterUser) swr(() => api.lrs.crew(), setCrew).catch(() => {});
     if (!isTransporterUser) swr(() => api.lrs.others(), setOthers).catch(() => {});
+    swr(() => api.lrs.extras(), setExtras).catch(() => {});
   }, [isTransporterUser]);
   const booking = form.category !== "transporter" && bookings.find((b) => String(b.vehicle_id) === form.vehicleId && b.id !== skipBooking);
   // Driver: the truck's own comes by itself; another one can be picked or typed. driver = null until it is changed by hand.
   const [crew, setCrew] = useState(null);
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // "Other" LR suggestions
+  const [extras, setExtras] = useState({ packing: false, seal: false }); // boxes Office switches on in Settings
   const [driver, setDriver] = useState(null);
   useEffect(() => setDriver(null), [form.vehicleId]);
   const crewTruck = form.category !== "transporter" && !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
@@ -389,7 +390,7 @@ export default function NewLR() {
       } else {
         vehicleNote = v
           ? v.category !== form.category
-            ? `Vehicle ${v.vehicle_no} is a ${v.category === "local" ? "Local" : "Line"} vehicle, so it wasn't selected. Switch the LR type at the top to use it.`
+            ? `Vehicle ${v.vehicle_no} is a ${v.category === "local" ? "Local" : "Line"} vehicle, so it wasn't selected. Tap Back at the top and pick ${v.category === "local" ? "Local" : "Line"} to use it.`
             : `Vehicle ${v.vehicle_no} is ${v.status.toLowerCase()} right now, so it wasn't selected.`
           : `Vehicle "${fields.vehicleNo}" isn't in your vehicle list — pick it by hand or add it in Vehicles & Clients.`;
       }
@@ -490,14 +491,7 @@ export default function NewLR() {
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
       <div className="p-lg md:p-xxl space-y-xl max-w-5xl">
-      <header>
-        <h1 className="text-3xl font-semibold text-ink-secondary">Direct Dispatch — New Lorry Receipt</h1>
-        <p className="text-on-surface-variant text-sm mt-xs">
-          Scan the papers, pick the truck and route, then check and create.
-        </p>
-      </header>
-
-      {user?.role === "creator" && <TabletAppBanner />}
+      {form.category && <TypeStrip type={type} onBack={isTransporterUser ? null : () => setCategory("")} />}
 
       {bookings.length > 0 && !booking && <BookingPicker list={bookings} onPick={pickBooking} />}
 
@@ -508,27 +502,6 @@ export default function NewLR() {
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
 
       <form onSubmit={handleSubmit} className="space-y-lg">
-          {!isTransporterUser && (
-          <section aria-label="LR type" className="bg-surface rounded-xl border border-hairline px-lg py-md flex flex-wrap items-center gap-md">
-            <span className="text-[15px] font-semibold text-ink-secondary">LR type</span>
-            <div className="inline-flex flex-wrap rounded-lg border border-hairline p-0.5 bg-surface-container-low">
-              {LR_CATEGORIES.map((c) => (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() => setCategory(c.value)}
-                  aria-pressed={type === c.value}
-                  className={`flex items-center gap-1.5 px-4 py-2.5 rounded-md text-sm font-semibold transition-colors ${
-                    type === c.value ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:text-ink-secondary"
-                  }`}
-                >
-                  <c.Icon className="w-4 h-4" strokeWidth={2} />
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </section>
-          )}
 
         <Step n={1} title="Scan the papers" hint="Start here: the photo fills the boxes below. No paper? Skip to step 2." accent done={Boolean(scanNote?.legible && scanNote.count)}>
           <ScanLR onResult={applyScan} />
@@ -874,7 +847,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={6} title="Invoice and other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceNo.trim())}>
+        <Step n={6} title="Invoice and other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
             <Field label="Transactional Value (₹) — sum of goods lines">
               <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
@@ -895,14 +868,6 @@ export default function NewLR() {
                 onChange={(e) => updateField("invoiceTotal", e.target.value)}
               />
             </Field>
-            <Field label="Invoice No.">
-              <input
-                className="input"
-                value={form.invoiceNo}
-                onChange={(e) => updateField("invoiceNo", e.target.value)}
-                placeholder="Tax invoice number"
-              />
-            </Field>
             <Field label="E-way Bill No." ai={aiFilled.has("ewayBillNo")}>
               <input
                 className="input"
@@ -913,15 +878,19 @@ export default function NewLR() {
             <Field label="Invoice Date" ai={aiFilled.has("invoiceDate")}>
               <input type="date" className="input" value={form.invoiceDate} onChange={(e) => updateField("invoiceDate", e.target.value)} />
             </Field>
-            <Field label="Ref No." ai={aiFilled.has("refNo")}>
-              <input className="input" value={form.refNo} onChange={(e) => updateField("refNo", e.target.value)} placeholder="PO / order no." />
+            <Field label="PO No." ai={aiFilled.has("refNo")}>
+              <input className="input" value={form.refNo} onChange={(e) => updateField("refNo", e.target.value)} placeholder="Purchase order no." />
             </Field>
+            {extras.seal && (
             <Field label="Vehicle Seal No." ai={aiFilled.has("sealNo")}>
               <input className="input" value={form.sealNo} onChange={(e) => updateField("sealNo", e.target.value)} />
             </Field>
+            )}
+            {extras.packing && (
             <Field label="Method of Packing" ai={aiFilled.has("packing")}>
               <input className="input" value={form.packing} onChange={(e) => updateField("packing", e.target.value)} placeholder="Loose / pallets / crates" />
             </Field>
+            )}
             {showFreightTerms && (
             <Field label="Freight Terms" ai={aiFilled.has("freightTerms")}>
               <Select
@@ -1057,6 +1026,26 @@ function BookingPicker({ list, onPick }) {
         ))}
       </div>
     </section>
+  );
+}
+
+// Top of the form: the chosen LR type on a brown strip, with Back to the type list.
+function TypeStrip({ type, onBack }) {
+  const c = LR_CATEGORIES.find((x) => x.value === type);
+  if (!c) return null;
+  return (
+    <div role="status" aria-label={`LR type: ${c.label}`} className="rounded-xl bg-[#7c4a21] text-white px-md py-md md:px-lg flex items-center gap-md shadow-sm">
+      {onBack && (
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-4 min-h-11 text-[14px] font-semibold shrink-0">
+          <ArrowLeft className="w-4 h-4" strokeWidth={2.5} /> Back
+        </button>
+      )}
+      <c.Icon className="w-6 h-6 shrink-0 text-[#fcd9b8]" strokeWidth={2} />
+      <div className="min-w-0">
+        <p className="text-[22px] md:text-[26px] font-extrabold leading-tight tracking-wide uppercase">{c.label}</p>
+        <p className="text-[12.5px] text-[#f5e1cf] leading-snug">{c.label} LR selected</p>
+      </div>
+    </div>
   );
 }
 
