@@ -735,19 +735,27 @@ export const update = route(requireRole(["owner", "dispatcher"]), async (req, re
   res.json(forUser(full, req.user));
 });
 
-// New LR boxes Office can switch on in Settings (app_meta.lr_form_extras). Off = hidden on New LR.
+// New LR choices Office makes in Settings (app_meta.lr_form_extras): boxes that are on (off = hidden), and the
+// company filled in by default (client = clients.id) with its usual From place.
 const EXTRAS = "lr_form_extras";
+const cleanExtras = (v) => ({
+  packing: v?.packing === true,
+  seal: v?.seal === true,
+  webcam: v?.webcam === true,
+  client: Number.isInteger(v?.client) && v.client > 0 ? v.client : null,
+  from: String(v?.from || "").trim().slice(0, 80),
+});
 const readExtras = async () => {
+  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(EXTRAS);
   try {
-    const v = JSON.parse((await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(EXTRAS))?.value || "{}");
-    return { packing: v.packing === true, seal: v.seal === true, webcam: v.webcam === true };
+    return cleanExtras(JSON.parse(row?.value || "{}"));
   } catch {
-    return { packing: false, seal: false, webcam: false };
+    return cleanExtras({});
   }
 };
 export const extras = route(async (_req, res) => res.json(await readExtras()));
 export const saveExtras = route({ roles: ["owner", "dispatcher"] }, async (req, res) => {
-  const v = { packing: req.body?.packing === true, seal: req.body?.seal === true, webcam: req.body?.webcam === true };
+  const v = cleanExtras({ ...(await readExtras()), ...req.body }); // only what was sent changes
   await db
     .prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key")
     .run(EXTRAS, JSON.stringify(v));

@@ -27,6 +27,7 @@ export default function Settings() {
       <ClientsPanel />
       <LrEmailPanel />
       <OwnerOnly><BookingSeriesPanel /></OwnerOnly>
+      <LrDefaultPanel />
       <LrExtrasPanel />
       <AiKeyPanel />
       </div>
@@ -177,6 +178,54 @@ function AiKeyPanel() {
   );
 }
 
+// New LR: the company (and its From place) already filled in when the screen opens.
+function LrDefaultPanel() {
+  const [clients, setClients] = useState([]);
+  const [v, setV] = useState(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    Promise.all([api.lrs.extras(), api.clients.list()])
+      .then(([x, list]) => (setV(x), setClients(list)))
+      .catch((e) => setMsg(e.message));
+  }, []);
+  async function save() {
+    setMsg("");
+    try {
+      setV(await api.lrs.saveExtras({ client: v.client, from: v.from }));
+      setMsg("Saved. New LR starts with this.");
+    } catch (e) {
+      setMsg(e.message);
+    }
+  }
+  return (
+    <section className="bg-surface rounded-xl border border-hairline p-lg space-y-sm">
+      <h2 className="text-lg font-semibold text-ink-secondary">New LR default company</h2>
+      <p className="text-[13px] text-on-surface-variant">This company and From place are filled in when New LR opens. They can still be changed on each LR.</p>
+      {v && (
+        <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_auto] gap-sm items-end">
+          <label className="flex flex-col gap-xs text-sm font-medium text-on-surface-variant">
+            Company
+            <select className="input" value={v.client || ""} onChange={(e) => setV({ ...v, client: Number(e.target.value) || null })}>
+              <option value="">No default</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-xs text-sm font-medium text-on-surface-variant">
+            From
+            <input className="input" value={v.from} maxLength={80} onChange={(e) => setV({ ...v, from: e.target.value })} />
+          </label>
+          <button type="button" onClick={save} className="px-lg min-h-11 rounded-full bg-primary text-on-primary font-medium">
+            Save
+          </button>
+        </div>
+      )}
+      {msg && <p className="text-[13px]">{msg}</p>}
+    </section>
+  );
+}
+
 // New LR: boxes that are hidden unless Office ticks them here.
 function LrExtrasPanel() {
   const [v, setV] = useState(null);
@@ -190,7 +239,7 @@ function LrExtrasPanel() {
     setV(next);
     setMsg("");
     try {
-      setV(await api.lrs.saveExtras(next));
+      setV(await api.lrs.saveExtras({ [key]: next[key] }));
       setMsg("Saved. New LR shows the ticked boxes.");
     } catch (e) {
       setV(before);

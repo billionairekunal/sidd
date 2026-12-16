@@ -86,7 +86,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
   picking a route never changes From / To (route = billing rate, From / To = places). The scan result box shows only when the photo could not be read,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
   Top: brown strip with the chosen type + Back (to the type list); no page title, no tablet-app banner (`TabletAppBanner` kept, unused). "Ref No." is shown as
-  "PO No." (column `ref_no`). Packing / Seal boxes and the Scan step's webcam button hidden unless Office ticks them in Settings (`app_meta.lr_form_extras`, `GET/PUT /lrs/extras`).
+  "PO No." (column `ref_no`). Packing / Seal boxes and the Scan step's webcam button hidden unless Office ticks them in Settings (`app_meta.lr_form_extras`, `GET/PUT /lrs/extras`). Same setting: default company + From (Settings → New LR default company,
+  `client` / `from`), filled in when New LR opens; another company typed, picked or scanned drops its address, GST and From. The Route box always shows (transporter LRs have Trip).
 - **Other LR** (category `other`): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
   `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,

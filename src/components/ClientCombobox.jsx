@@ -3,6 +3,15 @@
 import { useId, useMemo, useState } from "react";
 import { Building2, Check, Plus } from "lucide-react";
 
+function matchesOf(clients, query) {
+  const list = query
+    ? clients.filter((c) => c.name.toLowerCase().includes(query) || c.gstin?.toLowerCase().includes(query))
+    : clients;
+  // Kalyani (main client) always at the top; the rest keep their order.
+  const isTop = (c) => /kalyani/i.test(c.name);
+  return [...list.filter(isTop), ...list.filter((c) => !isTop(c))];
+}
+
 /**
  * One field for the consignor: type any name, or pick a saved client from the
  * suggestions (picking also fills the address via onPick).
@@ -12,17 +21,13 @@ export default function ClientCombobox({ value, onChange, onPick, clients, requi
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
 
-  const query = value.trim().toLowerCase();
-  const matches = useMemo(() => {
-    const list = query
-      ? clients.filter((c) => c.name.toLowerCase().includes(query) || c.gstin?.toLowerCase().includes(query))
-      : clients;
-    // Kalyani (main client) always at the top; the rest keep their order.
-    const isTop = (c) => /kalyani/i.test(c.name);
-    return [...list.filter(isTop), ...list.filter((c) => !isTop(c))];
-  }, [clients, query]);
-  const exact = clients.find((c) => c.name.toLowerCase() === query);
-  const showNewRow = query && !exact;
+  const [typed, setTyped] = useState(false); // false = just tapped: show every client, not only the one filled in
+
+  const name = value.trim().toLowerCase();
+  const query = typed ? name : "";
+  const matches = useMemo(() => matchesOf(clients, query), [clients, query]);
+  const exact = clients.find((c) => c.name.toLowerCase() === name);
+  const showNewRow = name && !exact;
   const rowCount = matches.length + (showNewRow ? 1 : 0);
 
   function pick(client) {
@@ -62,10 +67,18 @@ export default function ClientCombobox({ value, onChange, onPick, clients, requi
           required={required}
           onChange={(e) => {
             onChange(e.target.value);
+            setTyped(true);
             setOpen(true);
             setActive(0);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={(e) => {
+            setTyped(false);
+            setOpen(true);
+            // Enter keeps what is filled in; typing replaces it.
+            const all = matchesOf(clients, "");
+            setActive(!name ? 0 : exact ? all.indexOf(exact) : all.length);
+            e.target.select();
+          }}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
         />

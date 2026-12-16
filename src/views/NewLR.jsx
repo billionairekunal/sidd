@@ -61,6 +61,7 @@ const emptyItem = () => ({
   invoiceValue: "",
 });
 const isBlankItem = (i) => !Object.entries(i).some(([k, v]) => k !== "_photo" && String(v).trim()); // _photo = the scanned photo that added it
+const firstWord = (n) => String(n || "").trim().toLowerCase().split(/\s+/)[0];
 const toNum = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
 
 function todayLocalDate() {
@@ -138,7 +139,7 @@ export default function NewLR() {
   // Driver: the truck's own comes by itself; another one can be picked or typed. driver = null until it is changed by hand.
   const [crew, setCrew] = useState(null);
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // "Other" LR suggestions
-  const [extras, setExtras] = useState({ packing: false, seal: false, webcam: false }); // boxes Office switches on in Settings
+  const [extras, setExtras] = useState({ packing: false, seal: false, webcam: false, client: null, from: "" }); // Office's choices in Settings
   const [driver, setDriver] = useState(null);
   const [changingDriver, setChangingDriver] = useState(false); // "Change driver" opened
   const [showRemarks, setShowRemarks] = useState(false); // Remarks box opens on tap
@@ -154,6 +155,32 @@ export default function NewLR() {
     byHand("vehicleId");
     setSkipBooking(null);
   }
+
+  // The company Office chose as default (Settings) is filled in with its address, GST and usual From.
+  // Another company (typed, picked or scanned) must not keep any of them.
+  const home = !isTransporterUser && clients.find((c) => c.id === extras.client);
+  const autoFrom = useRef(false); // From was filled by this default, not by a person, a trip or a photo
+  useEffect(() => {
+    if (!home) return;
+    const f = formRef.current;
+    const blank = !f.consignorName.trim();
+    const patch = {};
+    if (blank ? !hand.current.has("consignorName") : firstWord(f.consignorName) === firstWord(home.name)) {
+      if (blank) patch.consignorName = home.name;
+      if (!f.consignorAddress.trim()) patch.consignorAddress = home.address || "";
+      if (!f.consignorGstin.trim()) patch.consignorGstin = home.gstin || "";
+      if (!f.fromLocation.trim() && extras.from && !hand.current.has("fromLocation")) {
+        patch.fromLocation = extras.from;
+        autoFrom.current = true;
+      }
+    } else {
+      if (home.address && f.consignorAddress === home.address) patch.consignorAddress = "";
+      if (home.gstin && f.consignorGstin === home.gstin) patch.consignorGstin = "";
+      if (autoFrom.current && f.fromLocation === extras.from) patch.fromLocation = "";
+      autoFrom.current = false;
+    }
+    if (Object.keys(patch).length) setForm((cur) => ({ ...cur, ...patch }));
+  }, [form.consignorName, home, extras.from]);
 
   // Rate-card routes of the consignor's client (e.g. Kalyani). The LR saves the chosen route so
   // Billing charges exactly that rate. how: "auto" = suggested from From/To + truck,
@@ -180,10 +207,15 @@ export default function NewLR() {
   useEffect(() => {
     const name = form.consignorName.trim();
     if (!name || isTransporterUser) return setRateRoutes([]);
+    let stale = false; // a slow answer for the company before must not replace this one's routes
+    const show = (list) => !stale && setRateRoutes(list);
     const t = setTimeout(() => {
-      api.lrs.routes(name).then((d) => setRateRoutes(d.routes)).catch(() => setRateRoutes([]));
+      api.lrs.routes(name).then((d) => show(d.routes)).catch(() => show([]));
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
   }, [form.consignorName, isTransporterUser]);
 
   const truck = [...vehicles, ...(transporter?.vehicles || [])].find((v) => String(v.id) === form.vehicleId);
@@ -323,6 +355,7 @@ export default function NewLR() {
   }
 
   function updateField(field, value) {
+    if (field === "fromLocation") autoFrom.current = false;
     setForm((f) => ({ ...f, [field]: value }));
     clearAi(field);
     byHand(field);
@@ -333,7 +366,7 @@ export default function NewLR() {
   function applyScan({ legible, fields, items: scannedItems, unclearFields }, photoIndex = 0, photoId = null) {
     const first = photoIndex === 0;
     const form = formRef.current;
-    const kept = (k) => hand.current.has(k) && Boolean(String(form[k] ?? "").trim());
+    const kept = (k) => hand.current.has(k) && !(k === "fromLocation" && autoFrom.current && form.fromLocation === extras.from) && Boolean(String(form[k] ?? "").trim());
     const filled = new Set();
     const patch = {};
     for (const key of Object.keys(SCANNABLE)) {
@@ -397,8 +430,7 @@ export default function NewLR() {
     }
 
     // Same for the company: another company's address and GST must not come with it.
-    const word = (n) => String(n || "").trim().toLowerCase().split(/\s+/)[0];
-    if (kept("consignorName") && fields.consignorName && word(fields.consignorName) !== word(form.consignorName)) {
+    if (kept("consignorName") && fields.consignorName && firstWord(fields.consignorName) !== firstWord(form.consignorName)) {
       vehicleNote = [vehicleNote, `Please check: the paper shows company ${fields.consignorName}, but you picked ${form.consignorName}.`].filter(Boolean).join(" ");
       ["consignorAddress", "consignorGstin"].forEach((k) => (delete patch[k], filled.delete(k)));
     }
@@ -408,6 +440,7 @@ export default function NewLR() {
       else hand.current.delete(k);
     }
 
+    if (patch.fromLocation) autoFrom.current = false;
     if (fields.taxAmount) filled.add("invoiceTax");
     // Updater form: photos are read one after another, each must see the form the last one left.
     setForm((f) => {
@@ -652,10 +685,8 @@ export default function NewLR() {
                   required
                 />
               </Field>
-            {!form.consignorName.trim() && form.category !== "transporter" && (
-              <p className="text-[13px] text-on-surface-variant !mt-2">Pick the company first: its routes come here by themselves.</p>
-            )}
-          {rateRoutes.length > 0 && (
+          {/* Always there; a transporter LR has its Trip instead. */}
+          {form.category !== "transporter" && (
             <div>
               <label className="flex flex-col gap-xs text-sm">
                 <span className="font-medium text-on-surface-variant flex items-center gap-2 flex-wrap">
@@ -669,7 +700,7 @@ export default function NewLR() {
                 <Select
                   value={route.how === "off" ? "none" : route.id ? String(route.id) : ""}
                   onChange={pickRoute}
-                  placeholder="Pick the route"
+                  placeholder={form.consignorName.trim() ? "Pick the route" : "Pick the company first"}
                   options={[
                     { value: "none", label: "Not on rate card", hint: "Office sets the route at billing" },
                     ...rateRoutes.map((r) => ({ value: String(r.id), label: routeLabel(r) })),
@@ -688,7 +719,11 @@ export default function NewLR() {
                     })()
                   : route.how === "off"
                     ? "Not on the rate card — Office will set the route when billing."
-                    : "Pick the route for billing."}
+                    : !form.consignorName.trim()
+                      ? "The routes of the company you pick come here."
+                      : rateRoutes.length
+                        ? "Pick the route for billing."
+                        : "No saved routes for this company. Office will set the route when billing."}
               </p>
             </div>
           )}
