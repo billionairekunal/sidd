@@ -10,6 +10,7 @@ import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
 import { TabletAppBanner } from "../components/DocCamera";
 import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
+import { tripNote, truckFree } from "../lib/lrFields";
 import { LR_CATEGORIES, lrType } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
@@ -198,7 +199,7 @@ export default function NewLR() {
   const availableVehicles = useMemo(
     () =>
       vehicles.filter(
-        (v) => v.category === form.category && (v.status === "Available" || String(v.id) === form.vehicleId)
+        (v) => v.category === form.category && (truckFree(v) || String(v.id) === form.vehicleId)
       ),
     [vehicles, form.vehicleId, form.category]
   );
@@ -336,7 +337,7 @@ export default function NewLR() {
     } else if (fields.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
       const booked = v && bookings.find((b) => b.vehicle_id === v.id);
-      if (v && v.status === "Available" && (v.category === form.category || booked)) {
+      if (v && truckFree(v) && (v.category === form.category || booked)) {
         // A booked truck brings its LR type along (the e-way bill's truck finds the booking).
         if (booked) patch.category = v.category;
         patch.vehicleId = String(v.id);
@@ -525,7 +526,7 @@ export default function NewLR() {
                 </Field>
               </>
             ) : (
-            <Field label={`${form.category === "local" ? "Local" : "Line"} vehicle (available only)`} ai={aiFilled.has("vehicleId")}>
+            <Field label={form.category === "local" ? "Local vehicle (all, with driver)" : "Line vehicle (available only)"} ai={aiFilled.has("vehicleId")}>
               <Select
                 value={form.vehicleId}
                 onChange={(v) => updateField("vehicleId", v)}
@@ -539,7 +540,7 @@ export default function NewLR() {
                     return {
                       value: String(v.id),
                       label: v.vehicle_no,
-                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, name].filter(Boolean).join(" · "),
+                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, name, tripNote(t)].filter(Boolean).join(" · "),
                     };
                   }),
                 ]}

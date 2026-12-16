@@ -25,11 +25,17 @@ export function pickFor(drivers, id, name, phone) {
 
 export default function DriverPick({ crew, truck, value, onChange, className = "grid grid-cols-1 md:grid-cols-3 gap-md" }) {
   const own = truck && !truck.away && crew.drivers.find((p) => p.id === truck.driver_id);
-  const rest = crew.drivers.filter((p) => p !== own);
+  // Every driver, always: the ones of this kind of truck (local / line) first, each with his own truck.
+  const kind = truck?.category === "line" ? "line_driver" : "local_driver";
+  const rest = crew.drivers.filter((p) => p !== own).sort((a, b) => (b.kind === kind) - (a.kind === kind));
   const opt = (p) => ({
     value: String(p.id),
     label: p.name,
-    hint: p === own ? "This truck's driver" : p.out_with ? `On a trip now with ${p.out_with.vehicle_no}` : crew.trucks.find((t) => t.id === p.vehicle_id) ? `Driver of ${crew.trucks.find((t) => t.id === p.vehicle_id).vehicle_no}` : p.phone || "",
+    hint: [
+      crew.trucks.find((t) => t.id === p.vehicle_id)?.vehicle_no || "no own truck",
+      p === own && "this truck's driver",
+      p.out_with && `on trip now${p.out_with.vehicle_id === p.vehicle_id ? "" : ` with ${p.out_with.vehicle_no}`}`,
+    ].filter(Boolean).join(" · "),
   });
   function pick(v) {
     if (v === OTHER) return onChange({ pick: OTHER, name: "", phone: "" });

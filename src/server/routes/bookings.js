@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
+import { truckFree } from "../../lib/lrFields.js";
 
 // Truck Booking (see truck_bookings in db.js): the client gets our LR no., truck and driver first, then
 // sends the invoice + e-way bill; New LR finds the booking by the truck and uses its number and driver.
@@ -30,7 +31,7 @@ async function freeNumbers(count) {
 
 const phoneOf = (s) => String(s || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
 
-// The truck must be ours, not sold, not on a trip and not booked already (except by this booking).
+// The truck must be ours, not sold, not on a trip (local trucks may be) and not booked already (except by this booking).
 export async function truckProblem(vehicleId, bookingId = null) {
   const v = await db
     .prepare(
@@ -40,7 +41,7 @@ export async function truckProblem(vehicleId, bookingId = null) {
     )
     .get(bookingId, Number(vehicleId) || -1);
   if (!v || v.transporter_id) return "Pick one of our trucks.";
-  if (v.status !== "Available") return `${v.vehicle_no} is ${String(v.status).toLowerCase()} right now.`;
+  if (!truckFree(v)) return `${v.vehicle_no} is ${String(v.status).toLowerCase()} right now.`;
   if (v.booked) return `${v.vehicle_no} is already booked (LR ${v.booked}).`;
   return null;
 }
@@ -71,7 +72,8 @@ export async function driverOf(vehicleId, b) {
 }
 
 // Own trucks with their driver, every driver, and names typed before. A driver who is out on ANOTHER truck's running LR is
-// "away": his own truck has no driver until that LR is delivered (nothing is stored, so it comes back by itself).
+// "away": his own LINE truck has no driver until that LR is delivered (nothing is stored, so it comes back by itself).
+// Local trucks always keep their driver: local drivers make many trips a day.
 // Phone = the driver's own, else the last one typed for him on an LR.
 const LAST_PHONE = (p) => `COALESCE(NULLIF(${p}.phone, ''), (SELECT l.driver_phone FROM lrs l WHERE l.driver_id = ${p}.id AND l.driver_phone IS NOT NULL
   AND lower(trim(l.driver_name)) = lower(trim(${p}.name)) ORDER BY l.id DESC LIMIT 1))`;
@@ -83,6 +85,7 @@ export async function crew() {
       .prepare(
         `SELECT v.id, v.vehicle_no, v.vehicle_type, v.category, v.status, v.driver_name, v.driver_phone,
                 (SELECT b.lr_no FROM truck_bookings b WHERE b.vehicle_id = v.id AND b.status = 'booked' LIMIT 1) AS booked,
+                (SELECT json_agg(l.lr_no ORDER BY l.id DESC) FROM lrs l WHERE l.vehicle_id = v.id AND l.status = 'In Transit') AS trips,
                 (SELECT p.id FROM payees p WHERE p.vehicle_id = v.id AND p.active AND p.kind <> 'staff' ORDER BY p.id LIMIT 1) AS driver_id
            FROM vehicles v WHERE v.transporter_id IS NULL AND v.status <> 'Sold' ORDER BY v.vehicle_no`
       )
@@ -100,7 +103,7 @@ export async function crew() {
   ]);
   for (const t of trucks) {
     const out = drivers.find((d) => d.id === t.driver_id)?.out_with;
-    if (out && out.vehicle_id !== t.id) t.away = out;
+    if (t.category !== "local" && out && out.vehicle_id !== t.id) t.away = out;
   }
   return { trucks, drivers, typed };
 }
@@ -213,7 +216,7 @@ export const change = route(who, async (req, res) => {
           .prepare(`UPDATE lrs SET vehicle_id = ?, driver_id = ?, driver_name = ?, driver_phone = ?, updated_at = ${NOW} WHERE id = ?`)
           .run(vehicleId, d.driver_id, d.driver_name, d.driver_phone, b.lr_id);
         if (vehicleId !== b.vehicle_id) {
-          await db.prepare("UPDATE vehicles SET status = 'Available' WHERE id = ?").run(b.vehicle_id);
+          await db.prepare("UPDATE vehicles SET status = 'Available' WHERE id = ? AND NOT EXISTS (SELECT 1 FROM lrs x WHERE x.vehicle_id = vehicles.id AND x.status = 'In Transit')").run(b.vehicle_id);
           await db.prepare("UPDATE vehicles SET status = 'In Transit' WHERE id = ?").run(vehicleId);
         }
         await db

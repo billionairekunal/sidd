@@ -616,7 +616,8 @@ export const setStatus = route(async (req, res) => {
       if (status === "In Transit") {
         await db.prepare("UPDATE vehicles SET status = 'In Transit' WHERE id = ?").run(lr.vehicle_id);
       } else if (VEHICLE_STATUS_BY_LR_STATUS[status]) {
-        await db.prepare("UPDATE vehicles SET status = ? WHERE id = ?").run(VEHICLE_STATUS_BY_LR_STATUS[status], lr.vehicle_id);
+        // A local truck can have several running LRs: it is free after the last one.
+        await db.prepare("UPDATE vehicles SET status = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM lrs x WHERE x.vehicle_id = vehicles.id AND x.status = 'In Transit')").run(VEHICLE_STATUS_BY_LR_STATUS[status], lr.vehicle_id);
       }
     }
   });

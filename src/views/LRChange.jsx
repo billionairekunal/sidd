@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { LR_REASONS, lrCanChange } from "../lib/lrFields";
+import { LR_REASONS, lrCanChange, tripNote, truckFree } from "../lib/lrFields";
 import { axleOf } from "../lib/billing";
 import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
@@ -69,7 +69,7 @@ export default function LRChange() {
   const hired = lr.category === "transporter";
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const truck = crew.trucks.find((t) => String(t.id) === f.vehicleId);
-  const trucks = crew.trucks.filter((t) => t.id === lr.vehicle_id || (t.category === lr.category && t.status === "Available" && !t.booked));
+  const trucks = crew.trucks.filter((t) => t.id === lr.vehicle_id || (t.category === lr.category && truckFree(t) && !t.booked));
   const truckChanged = f.vehicleId !== s(lr.vehicle_id);
   const before = pickFor(crew.drivers, lr.driver_id, lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone);
   const driverChanged = truckChanged || ["pick", "name", "phone"].some((k) => driver[k] !== before[k]);
@@ -130,14 +130,14 @@ export default function LRChange() {
               options={trucks.map((t) => ({
                 value: String(t.id),
                 label: t.vehicle_no,
-                hint: t.id === lr.vehicle_id ? "On this LR now" : t.away ? "No driver now" : [t.vehicle_type, crew.drivers.find((p) => p.id === t.driver_id)?.name || t.driver_name || "no driver"].filter(Boolean).join(" · "),
+                hint: t.id === lr.vehicle_id ? "On this LR now" : t.away ? "No driver now" : [t.vehicle_type, crew.drivers.find((p) => p.id === t.driver_id)?.name || t.driver_name || "no driver", tripNote(t)].filter(Boolean).join(" · "),
               }))}
             />
           </Field>
         </div>
         {f.vehicleId && <DriverPick crew={crew} truck={truck} value={driver} onChange={setDriver} />}
         {truckChanged && truck?.away && <Note>{truck.vehicle_no} has no driver now: its driver is on a trip with {truck.away.vehicle_no}.</Note>}
-        {truckChanged && lr.vehicle && <Note>{lr.vehicle.vehicle_no} becomes free and {truck?.vehicle_no} goes on this trip.</Note>}
+        {truckChanged && lr.vehicle && <Note>{lr.vehicle.vehicle_no} comes off this trip and {truck?.vehicle_no} goes on it.</Note>}
       </Card>
 
       <Card title="Invoice and e-way bill">

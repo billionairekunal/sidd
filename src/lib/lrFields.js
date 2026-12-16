@@ -34,6 +34,11 @@ export const COMPANY = {
 export const DECLARATION =
   "We confirm that neither credit on input/capital goods nor the benefit of notification 12/2017 has been availed by us.";
 
+// Can this truck go on a new trip? Local trucks make many trips a day, so one that is on a trip can be picked again.
+export const truckFree = (v) => v.status === "Available" || (v.category === "local" && v.status === "In Transit");
+// Its running LRs, for the lists: "on trip now, LR 05" (trips = LR numbers, newest first).
+export const tripNote = (t) => (t?.trips?.length ? `on trip now, LR ${t.trips[0]}${t.trips.length > 1 ? ` +${t.trips.length - 1}` : ""}` : "");
+
 // Change LR: reasons to tap (or type another).
 export const LR_REASONS = ["Truck breakdown", "Driver changed", "Truck changed", "Order cancelled by party", "Invoice changed", "Wrong entry"];
 

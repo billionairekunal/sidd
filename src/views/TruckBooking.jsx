@@ -7,6 +7,7 @@ import { api, swr } from "../lib/api";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
+import { tripNote, truckFree } from "../lib/lrFields";
 import DriverPick, { driverBody, ownDriver, pickFor } from "../components/DriverPick";
 import { askConfirm } from "../components/confirm";
 
@@ -40,7 +41,7 @@ export default function TruckBooking() {
 
   if (!d) return <Shell>{error ? <p className="text-error">{error}</p> : <Skeleton />}</Shell>;
 
-  const freeTrucks = d.trucks.filter((t) => t.status === "Available" && !t.booked);
+  const freeTrucks = d.trucks.filter((t) => truckFree(t) && !t.booked);
   const setCount = (n) => setRows((r) => (n > r.length ? [...r, ...Array.from({ length: n - r.length }, emptyRow)] : r.slice(0, Math.max(1, n))));
   const setRow = (i, patch) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
@@ -150,7 +151,7 @@ function DriverFields({ row, trucks, allTrucks, drivers, typed, onChange, truckL
           value={row.vehicleId}
           onChange={pickTruck}
           placeholder="Pick a free truck"
-          options={trucks.map((t) => ({ value: String(t.id), label: t.vehicle_no, hint: [t.category === "local" ? "Local" : "Line", t.vehicle_type].filter(Boolean).join(" · ") }))}
+          options={trucks.map((t) => ({ value: String(t.id), label: t.vehicle_no, hint: [t.category === "local" ? "Local" : "Line", t.vehicle_type, tripNote(t)].filter(Boolean).join(" · ") }))}
         />
       </label>
       <DriverPick crew={{ trucks: allTrucks, drivers, typed }} truck={truck} value={row} onChange={onChange} className="md:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-sm" />
@@ -323,7 +324,7 @@ function ChangeForm({ b, d, onDone, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   // The booked truck stays in the list; other trucks must be free (same LR type once the LR is made).
-  const trucks = d.trucks.filter((t) => t.id === b.vehicle_id || (t.status === "Available" && !t.booked && (!b.lr_id || t.category === b.category)));
+  const trucks = d.trucks.filter((t) => t.id === b.vehicle_id || (truckFree(t) && !t.booked && (!b.lr_id || t.category === b.category)));
 
   async function save() {
     setBusy(true);

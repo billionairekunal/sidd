@@ -163,7 +163,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
 - **Change LR / driver** (`/lrs/[id]/change`, `src/views/LRChange.jsx`, server `src/server/routes/lrChange.js`): LR Creator + Office change truck, driver,
   invoice, e-way bill, goods, consignee until Delivered or billed. Same LR no.; needs a reason; `lr_changes` row + status log; one email BEFORE → AFTER
   with the REVISED PDF (booking people too for a booked LR). `DriverPick.jsx` (New LR, Change LR, Truck Booking) reads `GET /lrs/crew`: a driver out on
-  another truck's running LR leaves his own truck "away" = no driver (worked out, never stored). Typed driver = `lrs.driver_name/phone`; the truck's own
+  another truck's running LR leaves his own LINE truck "away" = no driver (worked out, never stored). Local trucks and drivers never vanish (`truckFree`):
+  many LRs at once, the truck is Available again after its last running LR. Typed driver = `lrs.driver_name/phone`; the truck's own
   driver is paid unless he is away (then `driver_id` is empty and Payroll shows the trip as unassigned).
 - **Email footer** (`src/server/mailFooter.js`): thank you + a tiny black truck, kept minimal (`truckGif.js`, inline cid GIF) under every email; add `truckPicture()`
   to the attachments wherever `footerHtml` is used.
