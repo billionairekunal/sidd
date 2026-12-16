@@ -6,6 +6,7 @@ import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
 import { mailChanged } from "../../lib/lrFields.js";
+import { driverOf } from "./bookings.js";
 
 // The email code (Gmail + PDF) loads only when an LR is mailed, after the answer, so saving an LR stays fast.
 const mailLr = (...a) => import("./lrmail.js").then((m) => m.mailLr(...a));
@@ -265,9 +266,10 @@ export const deliveryPending = route(requireRole(["owner", "dispatcher", "receiv
     .prepare(
       `SELECT lrs.id, lrs.lr_no, lrs.lr_date, lrs.consignor_name, lrs.from_location, lrs.to_location,
               lrs.updated_at,
-              vehicles.vehicle_no, vehicles.vehicle_type, vehicles.driver_name, vehicles.driver_phone
+              vehicles.vehicle_no, vehicles.vehicle_type,
+              COALESCE(lrs.driver_name, p.name, vehicles.driver_name) AS driver_name, COALESCE(lrs.driver_phone, p.phone, vehicles.driver_phone) AS driver_phone
        FROM lrs
-       LEFT JOIN vehicles ON vehicles.id = lrs.vehicle_id
+       LEFT JOIN vehicles ON vehicles.id = lrs.vehicle_id LEFT JOIN payees p ON p.id = lrs.driver_id
        WHERE lrs.status = 'In Transit'
        ORDER BY lrs.updated_at ASC`
     )
@@ -290,11 +292,11 @@ export const deliveryLog = route(requireRole(["owner", "dispatcher", "receiver"]
       .prepare(
         `SELECT lr_status_log.status, lr_status_log.changed_at, lr_status_log.note,
                 lrs.id AS lr_id, lrs.lr_no, lrs.consignor_name, lrs.from_location,
-                vehicles.vehicle_no, vehicles.driver_name,
+                vehicles.vehicle_no, COALESCE(lrs.driver_name, p.name, vehicles.driver_name) AS driver_name,
                 users.name AS verified_by
          FROM lr_status_log
          JOIN lrs ON lrs.id = lr_status_log.lr_id
-         LEFT JOIN vehicles ON vehicles.id = lrs.vehicle_id
+         LEFT JOIN vehicles ON vehicles.id = lrs.vehicle_id LEFT JOIN payees p ON p.id = lrs.driver_id
          LEFT JOIN users ON users.id = lr_status_log.changed_by
          WHERE lr_status_log.status IN ('Delivered', 'Disputed')
          ORDER BY lr_status_log.changed_at DESC
@@ -346,7 +348,7 @@ export const get = route(async (req, res) => {
 });
 
 // Rupee field from the form: blank → null, otherwise a number (commas allowed).
-const money = (v) => {
+export const money = (v) => {
   if (v == null || String(v).trim() === "") return null;
   const n = Number(String(v).replace(/,/g, ""));
   return Number.isFinite(n) ? n : null;
@@ -444,6 +446,14 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     }
   }
 
+  // Another driver than the truck's own was picked or typed (a booking brings its own driver).
+  let driver = booking;
+  if (!booking && vehicleId && String(req.body?.driverName || "").trim()) {
+    const [d, err] = await driverOf(Number(vehicleId), req.body);
+    if (err) return res.status(400).json({ error: err });
+    driver = d;
+  }
+
   if (!consignorName || !consigneeName || !fromLocation || !toLocation || !lrDate) {
     return res.status(400).json({
       error: "consignorName, consigneeName, fromLocation, toLocation, and lrDate are required",
@@ -517,10 +527,10 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         trip?.rates.clientRate ?? null,
         trip?.rates.payRate ?? null,
         trip?.gstPct ?? null,
-        booking?.driver_name ?? null,
-        booking?.driver_phone ?? null,
-        booking?.driver_id ?? null,
-        vehicleId || null
+        driver?.driver_name ?? null,
+        driver?.driver_phone ?? null,
+        driver?.driver_id ?? null,
+        driver ? null : vehicleId || null // a picked / typed driver is final: no falling back to the truck's own
       );
 
     const lrId = result.lastInsertRowid;

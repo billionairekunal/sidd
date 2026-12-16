@@ -34,6 +34,13 @@ export const COMPANY = {
 export const DECLARATION =
   "We confirm that neither credit on input/capital goods nor the benefit of notification 12/2017 has been availed by us.";
 
+// Change LR: reasons to tap (or type another).
+export const LR_REASONS = ["Truck breakdown", "Driver changed", "Truck changed", "Order cancelled by party", "Invoice changed", "Wrong entry"];
+
+// "Change LR" is for the LR Creator and Office, until the LR is delivered or billed (the server checks it again).
+export const lrCanChange = (lr, user) =>
+  ["owner", "dispatcher", "creator"].includes(user?.role) && ["Draft", "In Transit"].includes(lr?.status) && !lr.bill_id;
+
 // LR email: a change in one of these fields mails a REVISED LR (src/server/routes/lrmail.js).
 // Money (freight, terms), remarks and our ref no. are left out on purpose.
 const MAIL_FIELDS = [

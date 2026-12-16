@@ -212,6 +212,7 @@ export default function Layout({ children }) {
       warm(() => api.vehicles.list());
       warm(() => api.clients.list());
       warm(() => api.bookings.open());
+      warm(() => api.lrs.crew());
     }, 1500);
     return () => clearTimeout(t);
   }, [isOffice, user?.role]);

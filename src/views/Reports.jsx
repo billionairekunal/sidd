@@ -145,8 +145,8 @@ export default function Reports() {
                         <td className="py-sm px-lg font-medium text-primary">{lr.lr_no}</td>
                         <td className="py-sm px-lg font-semibold">{lr.vehicle?.vehicle_no || "—"}</td>
                         <td className="py-sm px-lg">
-                          <div>{lr.vehicle?.driver_name || "—"}</div>
-                          <div className="text-xs text-on-surface-variant">{maskPhone(lr.vehicle?.driver_phone)}</div>
+                          <div>{lr.driver?.name || lr.vehicle?.driver_name || "—"}</div>
+                          <div className="text-xs text-on-surface-variant">{maskPhone(lr.driver?.phone || lr.vehicle?.driver_phone)}</div>
                         </td>
                         <td className="py-sm px-lg text-on-surface-variant">{lr.from_location}</td>
                         <td className="py-sm px-lg">

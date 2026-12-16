@@ -99,7 +99,7 @@ export default function DeliveryVerification() {
             Vehicle
           </h3>
           <p className="font-medium">{lr.vehicle?.vehicle_no || "Not assigned"}</p>
-          <p className="text-sm text-on-surface-variant">{lr.vehicle?.driver_name}</p>
+          <p className="text-sm text-on-surface-variant">{lr.driver?.name || lr.vehicle?.driver_name}</p>
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">

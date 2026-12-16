@@ -55,8 +55,29 @@ const NOTE = {
 };
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// BEFORE (red, crossed out) → AFTER (green) table; lines that stayed the same in grey. lines: [[label, before, after]]
+export function changeTable(lines) {
+  const cell = "padding:10px 12px;border-bottom:1px solid #e5e7eb;font-size:14px";
+  const rows = lines
+    .map(([k, was, now]) =>
+      (was || "") === (now || "")
+        ? `<tr><td style="${cell};color:#6b7280">${esc(k)}</td><td colspan="2" style="${cell};color:#6b7280;text-align:center">${esc(now || "-")} <span style="font-size:12px">(no change)</span></td></tr>`
+        : `<tr><td style="${cell};color:#374151;font-weight:bold">${esc(k)}</td>
+<td style="${cell};background:#fef2f2;color:#b91c1c;text-decoration:line-through">${esc(was || "-")}</td>
+<td style="${cell};background:#ecfdf5;color:#047857;font-weight:bold;font-size:15px">&#10132; ${esc(now || "-")}</td></tr>`)
+    .join("");
+  return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;border:1px solid #e5e7eb">
+<tr><th style="padding:9px 12px;background:#f3f4f6;text-align:left"></th>
+<th style="padding:9px 12px;background:#dc2626;color:#fff;text-align:left">BEFORE</th>
+<th style="padding:9px 12px;background:#059669;color:#fff;text-align:left">AFTER (use this)</th></tr>${rows}</table>`;
+}
+export const changeText = (lines) =>
+  lines.map(([k, was, now]) => ((was || "") === (now || "") ? `${k}: ${now || "-"} (no change)` : `${k}: BEFORE ${was || "-"}  ->  AFTER ${now || "-"}`)).join("\n");
+export const reasonChip = (r) =>
+  r ? `<p><span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:4px 12px;font-weight:bold">Reason: ${esc(r)}</span></p>` : "";
+
 // Plain, personal-looking mail: spam filters dislike symbols-heavy subjects and bare template text.
-function message(lr, kind) {
+function message(lr, kind, change) {
   const route = [lr.from_location, lr.to_location].filter(Boolean).join(" to ");
   const subject = clean(
     `${WORD[kind]}LR No. ${lr.lr_no} - ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `Invoice ${lr.invoice_no}`].filter(Boolean).join(" - ")}`
@@ -73,19 +94,22 @@ function message(lr, kind) {
     ["Invoice No.", lr.invoice_no],
     ["E-way Bill No.", lr.eway_bill_no],
   ].filter(([, v]) => v);
-  const text = `Dear Sir,\n\n${NOTE[kind]} The PDF has all three copies (consignee, truck and consignor).\n\n${rows
+  // "Change LR": what changed, on top of the full details.
+  const what = change ? `${NOTE[kind]} The changes are below.` : NOTE[kind];
+  const text = `Dear Sir,\n\n${what} The PDF has all three copies (consignee, truck and consignor).\n\n${change ? `WHAT CHANGED${change.reason ? ` (reason: ${change.reason})` : ""}\n${changeText(change.lines)}\n\nLR DETAILS NOW\n` : ""}${rows
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n")}\n\n${footerText}`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111827">
-<p>Dear Sir,</p><p${kind === "cancelled" ? ' style="color:#b91c1c;font-weight:bold"' : ""}>${NOTE[kind]} The PDF has all three copies (consignee, truck and consignor).</p>
+<p>Dear Sir,</p><p${kind === "cancelled" ? ' style="color:#b91c1c;font-weight:bold"' : ""}>${what} The PDF has all three copies (consignee, truck and consignor).</p>
+${change ? `${reasonChip(change.reason)}${changeTable(change.lines)}<p style="margin-top:18px"><b>LR details now</b></p>` : ""}
 <table cellpadding="6" style="border-collapse:collapse;border:1px solid #d1d5db">${rows
     .map(([k, v]) => `<tr><td style="border:1px solid #d1d5db;color:#6b7280">${esc(k)}</td><td style="border:1px solid #d1d5db;font-weight:bold">${esc(v)}</td></tr>`)
     .join("")}</table>${footerHtml}</div>`;
   return { subject, text, html };
 }
 
-async function sendOne(lr, kind, to, cfg) {
-  const { subject, text, html } = message(lr, kind);
+async function sendOne(lr, kind, to, cfg, change) {
+  const { subject, text, html } = message(lr, kind, change);
   const pdf = await lrPdf(lr, { mark: kind === "new" ? "" : kind.toUpperCase() });
   await transport(cfg.from, cfg.pass).sendMail({
     from: { name: "Siddheshwar Transport", address: cfg.from },
@@ -110,27 +134,39 @@ const sentBefore = async (lrId) =>
  * Mail an LR if it should go. kind: "new" | "revised" | "cancelled". Never throws.
  * Revised / cancelled go only when this LR was mailed before. Returns the log row or null.
  */
-export async function mailLr(lrOrId, kind, { userId = null, manual = false } = {}) {
+export async function mailLr(lrOrId, kind, { userId = null, manual = false, changeId = null } = {}) {
   try {
     const cfg = await config();
     if (!ready(cfg)) return null;
     const lr = typeof lrOrId === "object" ? lrOrId : await getFull(lrOrId);
     if (!lr) return null;
-    const to = await peopleFor(lr, cfg);
+    let change = null;
+    if (kind === "revised") {
+      const c = changeId
+        ? await db.prepare("SELECT * FROM lr_changes WHERE id = ?").get(changeId)
+        : manual && (await db.prepare("SELECT * FROM lr_changes WHERE lr_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1").get(lr.id, lr.updated_at)); // Send again: the last change, if still the newest
+      const lines = JSON.parse(c?.changes || "[]");
+      if (lines.length) change = { lines, reason: c.reason };
+    }
+    // A booked truck's LR: the people of the Truck Booking emails must know the new truck / driver too.
+    const books = change && lr.booking_id ? cfg.people.filter((p) => p.books).map((p) => p.email) : [];
+    const to = [...new Set([...(await peopleFor(lr, cfg)), ...books])];
     if (!to.length) return null;
     if (kind !== "new" && !manual && !(await sentBefore(lr.id))) return null;
     let error = null;
     try {
-      await sendOne(lr, kind, to, cfg).catch(async (e) => {
+      await sendOne(lr, kind, to, cfg, change).catch(async (e) => {
         // Gmail not reached at all: try once more. (After connecting a retry could send it twice.)
         if (e?.command !== "CONN" || e.code === "EAUTH") throw e;
         await new Promise((r) => setTimeout(r, 3000));
-        return sendOne(lr, kind, to, cfg);
+        return sendOne(lr, kind, to, cfg, change);
       });
     } catch (e) {
       console.error("lr mail", lr.lr_no, e?.code, e?.message);
       error = mailError(e);
     }
+    // Truck Booking screen: that change's email went (or failed) with this one.
+    if (changeId && lr.booking_id) await db.prepare("UPDATE truck_booking_changes SET mail_ok = ?, mail_error = ? WHERE booking_id = ? AND mail_ok IS NULL AND mail_error IS NULL").run(!error, error, lr.booking_id);
     return await db
       .prepare("INSERT INTO lr_emails (lr_id, kind, recipients, ok, error, sent_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, kind, recipients, ok, error, created_at")
       .get(lr.id, kind, to.join(", "), !error, error, userId);

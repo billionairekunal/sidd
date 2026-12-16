@@ -14,7 +14,7 @@ export const LR_SQL = `
   SELECT l.id, l.lr_no, l.lr_date, l.status, l.category, l.from_location, l.to_location, l.consignee_name,
          l.vehicle_id, v.vehicle_no, v.vehicle_type,
          COALESCE(l.driver_id, (SELECT p.id FROM payees p WHERE p.vehicle_id = l.vehicle_id AND p.active
-                                 AND p.kind <> 'staff' ORDER BY p.id LIMIT 1)) AS driver_id
+                                 AND p.kind <> 'staff' AND l.driver_name IS NULL ORDER BY p.id LIMIT 1)) AS driver_id
     FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
    WHERE l.lr_date BETWEEN ? AND ? AND l.status NOT IN ('Draft', 'Cancelled')`;
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Printer } from "lucide-react";
+import { Pencil, Printer } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
 import { routeLabel } from "../lib/billing";
+import { lrCanChange } from "../lib/lrFields";
 import OfficeHeader from "../components/OfficeHeader";
 import { LrEmailStatus } from "../components/LrEmail";
 import { lrTripMoney, sumWeightKg, rupees, UNIT_LABEL } from "../lib/transporters";
@@ -87,6 +88,11 @@ export default function LRDetail() {
         </div>
         <div className="flex items-center gap-md">
           <StatusBadge status={lr.status} />
+          {lrCanChange(lr, user) && (
+            <Link href={`/lrs/${lr.id}/change`} className="inline-flex items-center gap-1.5 px-lg py-sm rounded-full border border-[#c2410c] text-[#c2410c] text-sm font-medium hover:bg-[#fff7ed]">
+              <Pencil className="w-4 h-4" strokeWidth={1.8} /> Change LR
+            </Link>
+          )}
           <Link
             href={`/lrs/${lr.id}/invoice`}
             className="inline-flex items-center gap-1.5 px-lg py-sm rounded-full bg-primary hover:bg-primary-press text-on-primary text-sm font-medium"
@@ -136,7 +142,7 @@ export default function LRDetail() {
           </h3>
           <p className="font-medium">{lr.vehicle?.vehicle_no || "Not assigned"}</p>
           <p className="text-sm text-on-surface-variant">
-            {lr.transporter ? [lr.transporter.name, lr.transporter.owner_name].filter(Boolean).join(" · ") : lr.vehicle?.driver_name}
+            {lr.transporter ? [lr.transporter.name, lr.transporter.owner_name].filter(Boolean).join(" · ") : [lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div>

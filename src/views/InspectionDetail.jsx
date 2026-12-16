@@ -88,7 +88,7 @@ export default function InspectionDetail() {
                 <User className="w-5 h-5 text-primary" strokeWidth={1.8} />
                 <div>
                   <p className="text-xs text-on-surface-variant">Driver</p>
-                  <p className="font-bold text-ink-secondary text-sm">{lr.vehicle?.driver_name || "—"}</p>
+                  <p className="font-bold text-ink-secondary text-sm">{lr.driver?.name || lr.vehicle?.driver_name || "—"}</p>
                 </div>
               </div>
               <div className="h-px bg-hairline" />

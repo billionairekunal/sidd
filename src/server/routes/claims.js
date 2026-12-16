@@ -26,7 +26,7 @@ const CLAIM_SQL = `
 const recentTrips = (p) =>
   db.prepare(
     `SELECT id, lr_no, lr_date, from_location, to_location, status FROM lrs
-      WHERE (driver_id = ? OR (driver_id IS NULL AND vehicle_id = ?)) AND status NOT IN ('Draft', 'Cancelled')
+      WHERE (driver_id = ? OR (driver_id IS NULL AND driver_name IS NULL AND vehicle_id = ?)) AND status NOT IN ('Draft', 'Cancelled')
         AND lr_date >= ? ORDER BY lr_date DESC, id DESC LIMIT 8`
   ).all(p.id, p.vehicle_id, new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
 

@@ -7,23 +7,18 @@ import { api, swr } from "../lib/api";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
+import DriverPick, { driverBody, ownDriver, pickFor } from "../components/DriverPick";
 import { askConfirm } from "../components/confirm";
 
 // Truck Booking: the client asks for N trucks → we give LR no. (own series) + truck + driver by email
 // first; their invoice / e-way bill comes later and New LR uses the booking. Server: src/server/routes/bookings.js.
 
 const REASONS = ["Truck breakdown", "Driver sick", "Driver on leave", "Driver changed", "Truck needed elsewhere"];
-const OTHER = "other";
 const when = (t) =>
   t ? new Date(`${String(t).replace(" ", "T")}Z`).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 
-// A truck's own driver (Salaries & Trips), else the name typed on the truck.
-function ownDriver(truck, drivers) {
-  const p = drivers.find((d) => d.id === truck?.driver_id);
-  return p ? { pick: String(p.id), name: p.name, phone: p.phone || "" } : { pick: OTHER, name: truck?.driver_name || "", phone: truck?.driver_phone || "" };
-}
 const emptyRow = () => ({ vehicleId: "", pick: "", name: "", phone: "" });
-const toBody = (r) => ({ vehicleId: Number(r.vehicleId) || null, driverId: r.pick && r.pick !== OTHER ? Number(r.pick) : null, driverName: r.name, driverPhone: r.phone });
+const toBody = (r) => ({ vehicleId: Number(r.vehicleId) || null, ...driverBody(r) });
 
 export default function TruckBooking() {
   const [d, setD] = useState(null);
@@ -99,6 +94,7 @@ export default function TruckBooking() {
               trucks={freeTrucks.filter((t) => String(t.id) === r.vehicleId || !rows.some((x) => x.vehicleId === String(t.id)))}
               allTrucks={d.trucks}
               drivers={d.drivers}
+              typed={d.typed}
               onChange={(p) => setRow(i, p)}
             />
           ))}
@@ -140,17 +136,11 @@ function Shell({ children }) {
 }
 
 // Truck + driver pickers (new booking and the change form).
-function DriverFields({ row, trucks, allTrucks, drivers, onChange, truckLabel = "Truck" }) {
+function DriverFields({ row, trucks, allTrucks, drivers, typed, onChange, truckLabel = "Truck" }) {
   const truck = allTrucks.find((t) => String(t.id) === row.vehicleId);
-  const own = drivers.find((p) => p.id === truck?.driver_id);
   function pickTruck(id) {
     const t = allTrucks.find((x) => String(x.id) === id);
     onChange({ vehicleId: id, ...ownDriver(t, drivers) });
-  }
-  function pickDriver(v) {
-    if (v === OTHER) return onChange({ pick: OTHER, name: "", phone: "" });
-    const p = drivers.find((x) => String(x.id) === v);
-    onChange({ pick: v, name: p.name, phone: p.phone || "" });
   }
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-sm">
@@ -163,38 +153,19 @@ function DriverFields({ row, trucks, allTrucks, drivers, onChange, truckLabel = 
           options={trucks.map((t) => ({ value: String(t.id), label: t.vehicle_no, hint: [t.category === "local" ? "Local" : "Line", t.vehicle_type].filter(Boolean).join(" · ") }))}
         />
       </label>
-      <label className="flex flex-col gap-1 text-[12.5px] font-medium text-on-surface-variant">
-        Driver
-        <Select
-          value={row.pick}
-          onChange={pickDriver}
-          placeholder={row.vehicleId ? "Pick the driver" : "Pick the truck first"}
-          options={[
-            ...drivers.map((p) => ({ value: String(p.id), label: p.name, hint: p.id === truck?.driver_id ? "This truck's driver" : p.phone || "" })),
-            { value: OTHER, label: "Someone else (replacement)", hint: own ? `Driving for ${own.name}` : "Type name and mobile" },
-          ]}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-[12.5px] font-medium text-on-surface-variant">
-        Driver name
-        <input className="input" value={row.name} onChange={(e) => onChange({ name: e.target.value })} readOnly={row.pick !== OTHER} placeholder="Name" />
-      </label>
-      <label className="flex flex-col gap-1 text-[12.5px] font-medium text-on-surface-variant">
-        Driver mobile
-        <input className="input" inputMode="tel" maxLength={14} value={row.phone} onChange={(e) => onChange({ phone: e.target.value })} placeholder="10-digit mobile" />
-      </label>
+      <DriverPick crew={{ trucks: allTrucks, drivers, typed }} truck={truck} value={row} onChange={onChange} className="md:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-sm" />
     </div>
   );
 }
 
-function BookRow({ i, no, row, trucks, allTrucks, drivers, onChange }) {
+function BookRow({ i, no, row, trucks, allTrucks, drivers, typed, onChange }) {
   return (
     <div className="rounded-lg border border-hairline bg-surface-container-low p-md space-y-sm">
       <p className="text-[13px] font-semibold text-ink-secondary flex items-center gap-2">
         <Truck className="w-4 h-4" /> Truck {i + 1}
         <span className="ml-auto rounded-full bg-[#dbeafe] text-[#1e3a8a] px-3 py-0.5 text-[13px] font-bold">LR {no || "…"}</span>
       </p>
-      <DriverFields row={row} trucks={trucks} allTrucks={allTrucks} drivers={drivers} onChange={onChange} />
+      <DriverFields row={row} trucks={trucks} allTrucks={allTrucks} drivers={drivers} typed={typed} onChange={onChange} />
     </div>
   );
 }
@@ -347,13 +318,7 @@ function Card({ b, d, reload }) {
 
 // The emergency change: new truck and / or driver + reason → emailed as BEFORE → AFTER.
 function ChangeForm({ b, d, onDone, onCancel }) {
-  const own = d.drivers.find((p) => p.id === b.driver_id);
-  const [row, setRow] = useState({
-    vehicleId: String(b.vehicle_id),
-    pick: own && own.name === b.driver_name ? String(own.id) : OTHER,
-    name: b.driver_name || "",
-    phone: b.driver_phone || "",
-  });
+  const [row, setRow] = useState({ vehicleId: String(b.vehicle_id), ...pickFor(d.drivers, b.driver_id, b.driver_name, b.driver_phone) });
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -375,7 +340,7 @@ function ChangeForm({ b, d, onDone, onCancel }) {
   return (
     <div className="rounded-lg border-2 border-[#fdba74] bg-[#fff7ed] p-md space-y-sm">
       <p className="text-[13px] font-bold text-[#9a3412]">Change for LR {b.lr_no} — the client gets a before / after email{b.lr_id ? " with the revised LR" : ""}.</p>
-      <DriverFields row={row} trucks={trucks} allTrucks={d.trucks} drivers={d.drivers} onChange={(p) => setRow((r) => ({ ...r, ...p }))} truckLabel="New truck" />
+      <DriverFields row={row} trucks={trucks} allTrucks={d.trucks} drivers={d.drivers} typed={d.typed} onChange={(p) => setRow((r) => ({ ...r, ...p }))} truckLabel="New truck" />
       <div className="flex flex-wrap gap-1.5">
         {REASONS.map((r) => (
           <button

@@ -9,6 +9,7 @@ import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import ScanLR from "../components/ScanLR";
 import { TabletAppBanner } from "../components/DocCamera";
+import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
 import { LR_CATEGORIES, lrType } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
@@ -118,8 +119,15 @@ export default function NewLR() {
     swr(() => api.vehicles.list(), setVehicles).catch((err) => setError(err.message));
     swr(() => api.clients.list(), setClients).catch((err) => setError(err.message));
     if (!isTransporterUser) swr(() => api.bookings.open(), setBookings).catch(() => {});
+    if (!isTransporterUser) swr(() => api.lrs.crew(), setCrew).catch(() => {});
   }, [isTransporterUser]);
   const booking = form.category !== "transporter" && bookings.find((b) => String(b.vehicle_id) === form.vehicleId && b.id !== skipBooking);
+  // Driver: the truck's own comes by itself; another one can be picked or typed. driver = null until it is changed by hand.
+  const [crew, setCrew] = useState(null);
+  const [driver, setDriver] = useState(null);
+  useEffect(() => setDriver(null), [form.vehicleId]);
+  const crewTruck = form.category !== "transporter" && !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
+  const own = crewTruck ? ownDriver(crewTruck, crew.drivers) : null;
   // A booking picked from the list: its truck and LR type.
   function pickBooking(b) {
     setForm((f) => ({ ...f, category: b.category, transporterKind: "", transporterId: "", transporterRateId: "", vehicleId: String(b.vehicle_id) }));
@@ -390,6 +398,9 @@ export default function NewLR() {
         return setError(`${trip.place} is paid by weight — fill the Weight (Kg) in the goods lines.`);
       }
     }
+    const driverNow = crewTruck && (driver || own);
+    const sendDriver = driverNow && (crewTruck.away || (driver && ["pick", "name", "phone"].some((k) => driver[k] !== own[k])));
+    if (sendDriver && driverProblem(driverNow)) return setError(driverProblem(driverNow));
     setSaving(true);
     try {
       const { freightTerms, ...rest } = form;
@@ -402,6 +413,7 @@ export default function NewLR() {
         invoiceTotal,
         items: items.filter((i) => !isBlankItem(i)),
         bookingId: booking ? booking.id : null,
+        ...(sendDriver ? driverBody(driverNow) : {}),
       });
       router.push(`/lrs/${lr.id}/invoice`);
     } catch (err) {
@@ -522,10 +534,12 @@ export default function NewLR() {
                   { value: "", label: "No vehicle yet", hint: "Assign one later" },
                   ...availableVehicles.map((v) => {
                     const b = bookings.find((x) => x.vehicle_id === v.id);
+                    const t = crew?.trucks.find((x) => x.id === v.id);
+                    const name = t?.away ? `No driver (on trip with ${t.away.vehicle_no})` : crew?.drivers.find((p) => p.id === t?.driver_id)?.name || v.driver_name || "no driver";
                     return {
                       value: String(v.id),
                       label: v.vehicle_no,
-                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, v.driver_name || "no driver"].filter(Boolean).join(" · "),
+                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, name].filter(Boolean).join(" · "),
                     };
                   }),
                 ]}
@@ -534,6 +548,18 @@ export default function NewLR() {
             )}
           </div>
           {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
+          {crewTruck && (
+            <div className="rounded-lg border border-hairline bg-surface-container-low p-md space-y-sm">
+              <DriverPick crew={crew} truck={crewTruck} value={driver || own} onChange={setDriver} />
+              {crewTruck.away ? (
+                <p className="text-[12.5px] font-medium text-[#9a3412]">
+                  {crewTruck.vehicle_no} has no driver now: its driver is on a trip with {crewTruck.away.vehicle_no} (LR {crewTruck.away.lr_no}). Pick or type the driver.
+                </p>
+              ) : (
+                <p className="text-[12px] text-on-surface-variant">Driver changed today? Pick another driver, or &quot;+ New driver&quot; to type the name and mobile.</p>
+              )}
+            </div>
+          )}
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}

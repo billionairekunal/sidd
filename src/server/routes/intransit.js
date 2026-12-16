@@ -11,11 +11,11 @@ export const overview = route({ roles: ["owner", "dispatcher"] }, async (_req, r
   const [onRoad, idle, claims, diesel, paid] = await Promise.all([
     db.prepare(
       `SELECT l.id, l.lr_no, l.lr_date, l.category, l.from_location, l.to_location, l.consignee_name, l.vehicle_id,
-              v.vehicle_no, v.vehicle_type, p.id AS driver_id, COALESCE(p.name, v.driver_name) AS driver, COALESCE(p.phone, v.driver_phone) AS driver_phone,
+              v.vehicle_no, v.vehicle_type, p.id AS driver_id, COALESCE(l.driver_name, p.name, v.driver_name) AS driver, COALESCE(l.driver_phone, p.phone, v.driver_phone) AS driver_phone,
               s.advance, s.maintenance, s.given_on
          FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id
          LEFT JOIN payees p ON p.id = COALESCE(l.driver_id, (SELECT q.id FROM payees q WHERE q.vehicle_id = l.vehicle_id AND q.active
-                                                              AND q.kind <> 'staff' ORDER BY q.id LIMIT 1))
+                                                              AND q.kind <> 'staff' AND l.driver_name IS NULL ORDER BY q.id LIMIT 1))
          LEFT JOIN trip_sheets s ON s.lr_id = l.id
         WHERE l.status = 'In Transit' AND v.transporter_id IS NULL
         ORDER BY l.lr_date, l.id`

@@ -1,5 +1,5 @@
 import { db } from "../db.js";
-import { config, transport, esc, mailError } from "./lrmail.js";
+import { config, transport, esc, mailError, changeTable, changeText, reasonChip } from "./lrmail.js";
 import { lrPdf, clean } from "../lrPdf.js";
 import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
@@ -86,27 +86,13 @@ export async function mailChange(changeId) {
     const truckChanged = before.vehicle_no !== after.vehicle_no;
     const what = truckChanged && before.driver_name !== after.driver_name ? "Truck and driver" : truckChanged ? "Truck" : "Driver";
     const subject = `Change of ${what.toLowerCase()} - LR No. ${b.lr_no} - ${truckChanged ? `${before.vehicle_no} to ${after.vehicle_no}` : after.vehicle_no}`;
-    const cell = "padding:10px 12px;border-bottom:1px solid #e5e7eb;font-size:14px";
-    const rows = lines
-      .map(([k, was, now]) =>
-        (was || "") === (now || "")
-          ? `<tr><td style="${cell};color:#6b7280">${esc(k)}</td><td colspan="2" style="${cell};color:#6b7280;text-align:center">${esc(now || "-")} <span style="font-size:12px">(no change)</span></td></tr>`
-          : `<tr><td style="${cell};color:#374151;font-weight:bold">${esc(k)}</td>
-<td style="${cell};background:#fef2f2;color:#b91c1c;text-decoration:line-through">${esc(was || "-")}</td>
-<td style="${cell};background:#ecfdf5;color:#047857;font-weight:bold;font-size:15px">&#10132; ${esc(now || "-")}</td></tr>`)
-      .join("");
     const lr = b.lr_id ? await getFull(b.lr_id) : null;
     const html = page(`${what} changed - LR No. ${b.lr_no}`, "#c2410c", `<p>Dear Sir,</p>
 <p>For <b>LR No. ${esc(b.lr_no)}</b> we had to change the ${esc(what.toLowerCase())}. Please note the new details below.</p>
-${c.reason ? `<p><span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:4px 12px;font-weight:bold">Reason: ${esc(c.reason)}</span></p>` : ""}
-<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;border:1px solid #e5e7eb">
-<tr><th style="padding:9px 12px;background:#f3f4f6;text-align:left"></th>
-<th style="padding:9px 12px;background:#dc2626;color:#fff;text-align:left">BEFORE</th>
-<th style="padding:9px 12px;background:#059669;color:#fff;text-align:left">AFTER (use this)</th></tr>${rows}</table>
+${reasonChip(c.reason)}
+${changeTable(lines)}
 ${lr ? "<p>The revised LR (all three copies) is attached.</p>" : ""}`);
-    const text = `Dear Sir,\n\nFor LR No. ${b.lr_no} we had to change the ${what.toLowerCase()}.${c.reason ? ` Reason: ${c.reason}.` : ""}\n\n${lines
-      .map(([k, was, now]) => ((was || "") === (now || "") ? `${k}: ${now || "-"} (no change)` : `${k}: BEFORE ${was || "-"}  ->  AFTER ${now || "-"}`))
-      .join("\n")}`;
+    const text = `Dear Sir,\n\nFor LR No. ${b.lr_no} we had to change the ${what.toLowerCase()}.${c.reason ? ` Reason: ${c.reason}.` : ""}\n\n${changeText(lines)}`;
     const files = lr
       ? [{ filename: `LR-${clean(lr.lr_no).replace(/[^\w-]/g, "")}-revised.pdf`, content: Buffer.from(await lrPdf(lr, { mark: "REVISED" })), contentType: "application/pdf" }]
       : [];

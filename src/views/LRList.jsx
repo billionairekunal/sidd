@@ -1,6 +1,6 @@
 "use client";
 
-import { Truck, IndianRupee, FileText, AlertTriangle } from "lucide-react";
+import { Pencil, Truck, IndianRupee, FileText, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
@@ -8,6 +8,7 @@ import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import OfficeHeader from "../components/OfficeHeader";
 import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
+import { lrCanChange } from "../lib/lrFields";
 
 const STATUS_TABS = ["All", "Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
 
@@ -153,6 +154,11 @@ export default function LRList() {
                     <span className="shrink-0">{lr.lr_date}</span>
                   </div>
                 </button>
+                {lrCanChange(lr, user) && (
+                  <div className="px-4 pb-3 -mt-1">
+                    <ChangeButton onClick={() => router.push(`/lrs/${lr.id}/change`)} />
+                  </div>
+                )}
               </li>
             ))
           ) : (
@@ -183,7 +189,14 @@ export default function LRList() {
                     className="hover:bg-surface-container-low transition-colors cursor-pointer"
                     onClick={() => router.push(`/lrs/${lr.id}`)}
                   >
-                    <td className="py-sm px-lg font-medium text-primary">#{lr.lr_no}</td>
+                    <td className="py-sm px-lg font-medium text-primary">
+                      #{lr.lr_no}
+                      {lrCanChange(lr, user) && (
+                        <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                          <ChangeButton onClick={() => router.push(`/lrs/${lr.id}/change`)} />
+                        </div>
+                      )}
+                    </td>
                     <td className="py-sm px-lg">
                       <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
                     </td>
@@ -254,6 +267,15 @@ export default function LRList() {
       )}
       </div>
     </div>
+  );
+}
+
+// Truck, driver, invoice… changed after the LR was made (LRChange.jsx).
+function ChangeButton({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#c2410c] text-[#c2410c] px-3 py-1.5 text-[13px] font-semibold hover:bg-[#fff7ed]">
+      <Pencil className="w-3.5 h-3.5" /> Change LR
+    </button>
   );
 }
 

@@ -31,7 +31,7 @@ async function freeNumbers(count) {
 const phoneOf = (s) => String(s || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
 
 // The truck must be ours, not sold, not on a trip and not booked already (except by this booking).
-async function truckProblem(vehicleId, bookingId = null) {
+export async function truckProblem(vehicleId, bookingId = null) {
   const v = await db
     .prepare(
       `SELECT v.vehicle_no, v.status, v.category, v.transporter_id,
@@ -46,19 +46,63 @@ async function truckProblem(vehicleId, bookingId = null) {
 }
 
 // Who drives: name + mobile always; driverId = who is paid (picked driver, else the truck's own driver).
-async function driverOf(vehicleId, b) {
+export async function driverOf(vehicleId, b) {
   let driverId = Number(b.driverId) || null;
   if (driverId) {
     const p = await db.prepare("SELECT id FROM payees WHERE id = ? AND active AND kind <> 'staff'").get(driverId);
     if (!p) return [null, "That driver is not in the drivers list."];
   } else {
-    driverId = (await db.prepare("SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1").get(vehicleId))?.id ?? null;
+    // Typed by hand: the truck's own driver is paid (he sent a replacement), but not while he drives another truck.
+    driverId =
+      (
+        await db
+          .prepare(
+            `SELECT q.id FROM (SELECT * FROM payees p WHERE p.vehicle_id = ? AND p.active AND p.kind <> 'staff' ORDER BY p.id LIMIT 1) q
+              WHERE COALESCE((${OUT_WITH("q")} ->> 'vehicle_id')::int, ?::int) = ?::int`
+          )
+          .get(vehicleId, vehicleId, vehicleId)
+      )?.id ?? null;
   }
   const name = String(b.driverName || "").trim().slice(0, 60);
   const phone = phoneOf(b.driverPhone);
   if (!name) return [null, "Type the driver's name."];
   if (phone.length !== 10) return [null, `Type ${name}'s 10-digit mobile number.`];
   return [{ driver_id: driverId, driver_name: name, driver_phone: phone }];
+}
+
+// Own trucks with their driver, every driver, and names typed before. A driver who is out on ANOTHER truck's running LR is
+// "away": his own truck has no driver until that LR is delivered (nothing is stored, so it comes back by itself).
+// Phone = the driver's own, else the last one typed for him on an LR.
+const LAST_PHONE = (p) => `COALESCE(NULLIF(${p}.phone, ''), (SELECT l.driver_phone FROM lrs l WHERE l.driver_id = ${p}.id AND l.driver_phone IS NOT NULL
+  AND lower(trim(l.driver_name)) = lower(trim(${p}.name)) ORDER BY l.id DESC LIMIT 1))`;
+const OUT_WITH = (p) => `(SELECT json_build_object('vehicle_id', l.vehicle_id, 'vehicle_no', x.vehicle_no, 'lr_no', l.lr_no) FROM lrs l JOIN vehicles x ON x.id = l.vehicle_id
+  WHERE l.status = 'In Transit' AND l.driver_id = ${p}.id AND (l.driver_name IS NULL OR lower(trim(l.driver_name)) = lower(trim(${p}.name))) ORDER BY l.id DESC LIMIT 1)`;
+export async function crew() {
+  const [trucks, drivers, typed] = await Promise.all([
+    db
+      .prepare(
+        `SELECT v.id, v.vehicle_no, v.vehicle_type, v.category, v.status, v.driver_name, v.driver_phone,
+                (SELECT b.lr_no FROM truck_bookings b WHERE b.vehicle_id = v.id AND b.status = 'booked' LIMIT 1) AS booked,
+                (SELECT p.id FROM payees p WHERE p.vehicle_id = v.id AND p.active AND p.kind <> 'staff' ORDER BY p.id LIMIT 1) AS driver_id
+           FROM vehicles v WHERE v.transporter_id IS NULL AND v.status <> 'Sold' ORDER BY v.vehicle_no`
+      )
+      .all(),
+    db.prepare(`SELECT p.id, p.name, ${LAST_PHONE("p")} AS phone, p.vehicle_id, p.kind, ${OUT_WITH("p")} AS out_with FROM payees p WHERE p.active AND p.kind <> 'staff' ORDER BY p.name`).all(),
+    // Drivers typed by hand on LRs (not in the drivers list), newest phone first.
+    db
+      .prepare(
+        `SELECT DISTINCT ON (lower(trim(l.driver_name))) trim(l.driver_name) AS name, l.driver_phone AS phone FROM lrs l
+          WHERE l.driver_name IS NOT NULL AND l.driver_phone IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM payees p WHERE lower(trim(p.name)) = lower(trim(l.driver_name)))
+          ORDER BY lower(trim(l.driver_name)), l.id DESC LIMIT 200`
+      )
+      .all(),
+  ]);
+  for (const t of trucks) {
+    const out = drivers.find((d) => d.id === t.driver_id)?.out_with;
+    if (out && out.vehicle_id !== t.id) t.away = out;
+  }
+  return { trucks, drivers, typed };
 }
 
 const LIST_SQL = `
@@ -69,22 +113,14 @@ const canChange = (b) => b.status === "booked" || (b.status === "lr" && b.lr_sta
 
 // Screen data: open bookings (and those that left in the last 3 days), trucks, drivers, next numbers.
 export const list = route(who, async (req, res) => {
-  const [bookings, trucks, drivers, next, start, cfg] = await Promise.all([
+  const [bookings, { trucks, drivers, typed }, next, start, cfg] = await Promise.all([
     db
       .prepare(
         `${LIST_SQL} WHERE b.status <> 'left' OR b.left_at >= to_char(now() at time zone 'utc' - interval '3 days', 'YYYY-MM-DD HH24:MI:SS')
           ORDER BY b.id DESC LIMIT 200`
       )
       .all(),
-    db
-      .prepare(
-        `SELECT v.id, v.vehicle_no, v.vehicle_type, v.category, v.status, v.driver_name, v.driver_phone,
-                (SELECT b.lr_no FROM truck_bookings b WHERE b.vehicle_id = v.id AND b.status = 'booked' LIMIT 1) AS booked,
-                (SELECT p.id FROM payees p WHERE p.vehicle_id = v.id AND p.active AND p.kind <> 'staff' ORDER BY p.id LIMIT 1) AS driver_id
-           FROM vehicles v WHERE v.transporter_id IS NULL AND v.status <> 'Sold' ORDER BY v.vehicle_no`
-      )
-      .all(),
-    db.prepare("SELECT id, name, phone, vehicle_id, kind FROM payees WHERE active AND kind <> 'staff' ORDER BY name").all(),
+    crew(),
     freeNumbers(30),
     seriesStart(),
     db.prepare("SELECT value FROM app_meta WHERE key = 'lr_mail'").get(),
@@ -93,7 +129,7 @@ export const list = route(who, async (req, res) => {
   try {
     mailOn = !!JSON.parse(cfg?.value || "{}").on;
   } catch {}
-  res.json({ bookings: bookings.map((b) => ({ ...b, canChange: canChange(b) })), trucks, drivers, next, start, mailOn });
+  res.json({ bookings: bookings.map((b) => ({ ...b, canChange: canChange(b) })), trucks, drivers, typed, next, start, mailOn });
 });
 
 // Only open bookings (for New LR: the scanned truck finds its booking).

@@ -29,6 +29,7 @@ const ROUTES = {
   "lrs": () => import("@/app/api/lrs/route.js"),
   "lrs/[id]": () => import("@/app/api/lrs/[id]/route.js"),
   "lrs/[id]/emails": () => import("@/app/api/lrs/[id]/emails/route.js"),
+  "lrs/crew": () => import("@/app/api/lrs/crew/route.js"),
   "lrs/delivery/log": () => import("@/app/api/lrs/delivery/log/route.js"),
   "lrs/delivery/pending": () => import("@/app/api/lrs/delivery/pending/route.js"),
   "lrs/reconciliation/summary": () => import("@/app/api/lrs/reconciliation/summary/route.js"),
