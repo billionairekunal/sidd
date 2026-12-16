@@ -507,7 +507,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const lineInvoices = [...new Set(lines.map((i) => String(i.invoiceNo || "").trim()).filter(Boolean))];
   const lineValues = lines.map((i) => money(i.invoiceValue)).filter((v) => v != null);
   // The LR's Invoice No. box plus any per-line invoice nos., each once.
-  const lrInvoiceNo = [...new Set([String(invoiceNo || "").trim(), ...lineInvoices].filter(Boolean))].join(", ");
+  const lrInvoiceNo = [...new Set([...String(invoiceNo || "").split(",").map((x) => x.trim()), ...lineInvoices].filter(Boolean))].join(", ");
   const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
 
   let lrId;

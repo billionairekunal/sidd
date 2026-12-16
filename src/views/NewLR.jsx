@@ -25,6 +25,7 @@ const SCANNABLE = {
   fromLocation: "From",
   toLocation: "To",
   ewayBillNo: "E-way bill no.",
+  invoiceNo: "Invoice no.",
   refNo: "PO no.",
   invoiceDate: "Invoice date",
   sealNo: "Seal no.",
@@ -188,14 +189,12 @@ export default function NewLR() {
     setRoute((cur) => {
       if (cur.how === "off") return cur;
       const axle = axleOf(vehicleType);
-      if (cur.how === "picked") {
-        const r = rateRoutes.find((x) => x.id === cur.id);
-        if (r && r.from_location === form.fromLocation && r.to_location === form.toLocation) {
-          // Same trip at the truck's axle rate (Kia / Chennai: Multi vs Single Axle).
-          const sib = axle && r.axle && r.axle !== axle &&
-            rateRoutes.find((x) => x.from_location === r.from_location && x.to_location === r.to_location && x.axle === axle);
-          return sib ? { id: sib.id, how: "picked" } : cur;
-        }
+      const r = cur.how === "picked" && rateRoutes.find((x) => x.id === cur.id);
+      if (r) {
+        // Picked by hand: it stays, only moved to the same trip at the truck's axle rate (Kia / Chennai: Multi vs Single Axle).
+        const sib = axle && r.axle && r.axle !== axle &&
+          rateRoutes.find((x) => x.from_location === r.from_location && x.to_location === r.to_location && x.axle === axle);
+        return sib ? { id: sib.id, how: "picked" } : cur;
       }
       const m = matchRoute({ from_location: form.fromLocation, to_location: form.toLocation, vehicle_type: vehicleType }, rateRoutes);
       const id = m ? m.id : "";
@@ -205,12 +204,8 @@ export default function NewLR() {
 
   function pickRoute(value) {
     if (value === "none") return setRoute({ id: "", how: "off" });
-    const r = rateRoutes.find((x) => String(x.id) === value);
-    setForm((f) => ({ ...f, fromLocation: r.from_location, toLocation: r.to_location }));
-    clearAi("fromLocation");
-    clearAi("toLocation");
-    byHand("fromLocation", "toLocation");
-    setRoute({ id: r.id, how: "picked" });
+    // The route is the billing rate; From / To are only the places, so they stay as they are.
+    setRoute({ id: Number(value), how: "picked" });
   }
 
   const availableVehicles = useMemo(
@@ -413,7 +408,10 @@ export default function NewLR() {
     setForm((f) => {
       const next = { ...f };
       for (const [k, v] of Object.entries(patch)) {
-        if (first || (k !== "lrDate" && !String(f[k] || "").trim())) next[k] = v;
+        if (k === "invoiceNo" && !first && String(f.invoiceNo || "").trim()) {
+          const have = f.invoiceNo.split(",").map((x) => x.trim());
+          if (!have.includes(String(v).trim())) next.invoiceNo = [...have, String(v).trim()].join(", ");
+        } else if (first || (k !== "lrDate" && !String(f[k] || "").trim())) next[k] = v;
       }
       if (fields.taxAmount) {
         next.invoiceTax = first ? fields.taxAmount : String(Math.round((toNum(f.invoiceTax) + toNum(fields.taxAmount)) * 100) / 100);
@@ -505,10 +503,10 @@ export default function NewLR() {
 
         <Step n={1} title="Scan" accent done={Boolean(scanNote?.legible && scanNote.count)}>
           <ScanLR onResult={applyScan} plain webcam={extras.webcam} />
-          {scanNote && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
+          {scanNote && !(scanNote.legible && scanNote.count) && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
         </Step>
 
-        <Step n={2} title="Truck and driver" done={Boolean(form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim()))}>
+        <Step n={2} title="Truck, route and invoice" vip done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.fromLocation.trim() && form.toLocation.trim() && form.invoiceNo.trim())}>
           <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             {form.category === "other" ? (
@@ -619,11 +617,7 @@ export default function NewLR() {
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
-          </div>
-        </Step>
-
-        <Step n={3} title="Company and route" done={Boolean(form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
-          <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
+          <div className="border-t-2 border-dashed border-[#f1cf7a]" aria-hidden="true" />
               <Field label="Consignor Name" ai={aiFilled.has("consignorName")}>
                 <ClientCombobox
                   value={form.consignorName}
@@ -665,15 +659,15 @@ export default function NewLR() {
                         ? `${axleLabel(r.axle)} picked from the truck (${vehicleType}).`
                         : r?.axle && !vehicleType
                           ? `This route's rate depends on the truck — pick the vehicle to confirm ${axleLabel(r.axle)}.`
-                          : "Picking a route fills From and To. Billing uses this route's rate.";
+                          : "Billing uses this route's rate.";
                     })()
                   : route.how === "off"
                     ? "Not on the rate card — Office will set the route when billing."
-                    : "Pick the route, or type From / To below and it will be suggested."}
+                    : "Pick the route for billing."}
               </p>
             </div>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-sm md:gap-md items-end">
+          <div className="grid grid-cols-[1fr_auto_1fr] gap-2 md:gap-md items-end">
             <Field label="From" ai={aiFilled.has("fromLocation")}>
               <input
                 className="input"
@@ -682,7 +676,7 @@ export default function NewLR() {
                 required
               />
             </Field>
-            <ArrowRight className="hidden md:block w-5 h-5 mb-3.5 text-primary" aria-hidden="true" />
+            <ArrowRight className="w-4 h-4 md:w-5 md:h-5 mb-4 md:mb-3.5 text-primary" aria-hidden="true" />
             <Field label="To" ai={aiFilled.has("toLocation")}>
               <input
                 className="input"
@@ -692,10 +686,13 @@ export default function NewLR() {
               />
             </Field>
           </div>
+          <Field label="Invoice No." ai={aiFilled.has("invoiceNo")}>
+            <input className="input" value={form.invoiceNo} onChange={(e) => updateField("invoiceNo", e.target.value)} placeholder="Tax invoice number" />
+          </Field>
           </div>
         </Step>
 
-        <Step n={4} title="Receiving company" done={Boolean(form.consigneeName.trim())}>
+        <Step n={3} title="Receiving company" done={Boolean(form.consigneeName.trim())}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             <div className="space-y-md">
               <Field label="Consignee Name" ai={aiFilled.has("consigneeName")}>
@@ -725,7 +722,7 @@ export default function NewLR() {
             </div>
             <div className="space-y-md">
               <div className="text-sm">
-                <p className="font-medium text-on-surface-variant mb-xs">Sending company (from step 1)</p>
+                <p className="font-medium text-on-surface-variant mb-xs">Sending company (from step 2)</p>
                 <p className="input bg-surface-container truncate">{form.consignorName || "Not picked yet"}</p>
               </div>
               <Field label="Consignor Address" ai={aiFilled.has("consignorAddress")}>
@@ -748,7 +745,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={5} title="Goods" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
+        <Step n={4} title="Goods" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
           <div className="flex justify-end">
             <button
               type="button"
@@ -847,7 +844,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={6} title="Invoice and other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
+        <Step n={5} title="Other details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
             <Field label="Transactional Value (₹) — sum of goods lines">
               <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
@@ -1071,11 +1068,17 @@ function CategoryChooser({ onPick }) {
 }
 
 // One numbered part of the form; the number turns into a green tick when its main boxes are filled.
-function Step({ n, title, hint, tag, done, accent, children }) {
+function Step({ n, title, hint, tag, done, accent, vip, children }) {
   return (
     <section
       aria-label={`Step ${n}: ${title}`}
-      className={`rounded-xl p-lg space-y-lg ${accent ? "border-2 border-primary/40 bg-gradient-to-b from-primary-container/50 to-surface shadow-sm" : "bg-surface border border-hairline"}`}
+      className={`rounded-xl p-lg space-y-lg ${
+        vip
+          ? "border-2 border-[#e9b949] bg-[#fff8e6] shadow-[0_6px_20px_-10px_rgba(180,120,0,0.45)]"
+          : accent
+            ? "border-2 border-primary/40 bg-gradient-to-b from-primary-container/50 to-surface shadow-sm"
+            : "bg-surface border border-hairline"
+      }`}
     >
       <div className="flex items-center gap-3">
         <span className={`w-9 h-9 shrink-0 rounded-[999px] flex items-center justify-center text-[16px] font-bold text-white ${done ? "bg-[#15803d]" : "bg-primary"}`}>
@@ -1084,6 +1087,7 @@ function Step({ n, title, hint, tag, done, accent, children }) {
         <div className="min-w-0">
           <h2 className="text-[19px] leading-tight font-extrabold text-ink-secondary flex items-center gap-2 flex-wrap">
             {title}
+            {vip && <span className="rounded-[999px] bg-[#b45309] text-white text-[10.5px] font-bold uppercase tracking-wide px-2 py-0.5">Very important</span>}
             {tag}
           </h2>
           {hint && <p className="text-[13px] text-on-surface-variant">{hint}</p>}
