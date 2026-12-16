@@ -106,6 +106,10 @@ export default function NewLR() {
     consignorGstin: "",
     consigneeGstin: "",
     freightTerms: "To Pay",
+    otherCompany: "", // "Other" LR: the outside truck, typed by hand
+    otherVehicleNo: "",
+    otherDriverName: "",
+    otherDriverPhone: "",
     remarks: "",
     status: "Draft",
   });
@@ -127,10 +131,12 @@ export default function NewLR() {
     swr(() => api.clients.list(), setClients).catch((err) => setError(err.message));
     if (!isTransporterUser) swr(() => api.bookings.open(), setBookings).catch(() => {});
     if (!isTransporterUser) swr(() => api.lrs.crew(), setCrew).catch(() => {});
+    if (!isTransporterUser) swr(() => api.lrs.others(), setOthers).catch(() => {});
   }, [isTransporterUser]);
   const booking = form.category !== "transporter" && bookings.find((b) => String(b.vehicle_id) === form.vehicleId && b.id !== skipBooking);
   // Driver: the truck's own comes by itself; another one can be picked or typed. driver = null until it is changed by hand.
   const [crew, setCrew] = useState(null);
+  const [others, setOthers] = useState({ companies: [], trucks: [] }); // "Other" LR suggestions
   const [driver, setDriver] = useState(null);
   useEffect(() => setDriver(null), [form.vehicleId]);
   const crewTruck = form.category !== "transporter" && !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
@@ -174,7 +180,7 @@ export default function NewLR() {
   }, [form.consignorName, isTransporterUser]);
 
   const truck = [...vehicles, ...(transporter?.vehicles || [])].find((v) => String(v.id) === form.vehicleId);
-  const truckNo = truck?.vehicle_no;
+  const truckNo = form.category === "other" ? form.otherVehicleNo.trim().toUpperCase() : truck?.vehicle_no;
   const vehicleType = vehicles.find((v) => String(v.id) === form.vehicleId)?.vehicle_type;
 
   useEffect(() => {
@@ -301,6 +307,20 @@ export default function NewLR() {
         : `Paid ${UNIT_LABEL[r.unit]}`;
   };
 
+  // "Other" LR: a truck used before brings its company and last driver (only into empty boxes).
+  function pickOtherTruck(value) {
+    updateField("otherVehicleNo", value);
+    const t = others.trucks.find((x) => plate(x.vehicle_no) === plate(value));
+    if (!t) return;
+    setForm((f) => ({
+      ...f,
+      otherCompany: f.otherCompany.trim() ? f.otherCompany : t.company || "",
+      otherDriverName: f.otherDriverName.trim() ? f.otherDriverName : t.driver_name || "",
+      otherDriverPhone: f.otherDriverPhone.trim() ? f.otherDriverPhone : t.driver_phone || "",
+    }));
+    byHand("otherCompany", "otherDriverName", "otherDriverPhone");
+  }
+
   function updateField(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
     clearAi(field);
@@ -338,7 +358,11 @@ export default function NewLR() {
 
     // Pick the vehicle when the scanned number matches one in the list.
     let vehicleNote = "";
-    if (fields.vehicleNo && kept("vehicleId")) {
+    if (fields.vehicleNo && form.category === "other") {
+      if (kept("otherVehicleNo") && plate(form.otherVehicleNo) !== plate(fields.vehicleNo)) vehicleNote = `Please check: the paper shows truck ${fields.vehicleNo}, but you typed ${form.otherVehicleNo}.`;
+      patch.otherVehicleNo = fields.vehicleNo.toUpperCase();
+      filled.add("otherVehicleNo");
+    } else if (fields.vehicleNo && kept("vehicleId")) {
       // The truck was picked by hand: keep it, but say so when the paper shows another one.
       const picked = [...vehicles, ...ofKind.flatMap((t) => t.vehicles)].find((v) => String(v.id) === form.vehicleId)?.vehicle_no;
       if (picked && plate(picked) !== plate(fields.vehicleNo)) vehicleNote = `Please check: the paper shows truck ${fields.vehicleNo}, but you picked ${picked}.`;
@@ -432,12 +456,16 @@ export default function NewLR() {
         return setError(`${trip.place} is paid by weight — fill the Weight (Kg) in the goods lines.`);
       }
     }
+    if (form.category === "other") {
+      if (!form.otherCompany.trim() || !form.otherVehicleNo.trim()) return setError("Type the truck owner's company and the truck number.");
+      if (!form.otherDriverName.trim() || form.otherDriverPhone.replace(/\D/g, "").length < 10) return setError("Type the driver's name and 10-digit mobile number.");
+    }
     const driverNow = crewTruck && (driver || own);
     const sendDriver = driverNow && (crewTruck.away || (driver && ["pick", "name", "phone"].some((k) => driver[k] !== own[k])));
     if (sendDriver && driverProblem(driverNow)) return setError(driverProblem(driverNow));
     setSaving(true);
     try {
-      const { freightTerms, ...rest } = form;
+      const { freightTerms, otherDriverName, otherDriverPhone, ...rest } = form;
       const lr = await api.lrs.create({
         ...rest,
         ...(showFreightTerms ? { freightTerms } : {}),
@@ -448,6 +476,7 @@ export default function NewLR() {
         items: items.filter((i) => !isBlankItem(i)),
         bookingId: booking ? booking.id : null,
         ...(sendDriver ? driverBody(driverNow) : {}),
+        ...(form.category === "other" ? { driverName: otherDriverName, driverPhone: otherDriverPhone } : {}),
       });
       router.push(`/lrs/${lr.id}/invoice`);
     } catch (err) {
@@ -479,7 +508,7 @@ export default function NewLR() {
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
 
       <form onSubmit={handleSubmit} className="space-y-lg">
-        <Step n={1} title="Truck and route" hint="Pick these first" done={Boolean(form.vehicleId && form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
+        <Step n={1} title="Truck and route" hint="Pick these first" done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.consignorName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
           {/* The boxes people fill by hand: bigger, easy to tap */}
           <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           {!isTransporterUser && (
@@ -504,7 +533,24 @@ export default function NewLR() {
           </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
-            {form.category === "transporter" ? (
+            {form.category === "other" ? (
+              <>
+                <Field label="Truck owner's company" ai={aiFilled.has("otherCompany")}>
+                  <input className="input" list="other-companies" autoComplete="off" value={form.otherCompany} onChange={(e) => updateField("otherCompany", e.target.value)} placeholder="Pick from the list, or type a new name" maxLength={80} required />
+                  <datalist id="other-companies">{others.companies.map((n) => <option key={n} value={n} />)}</datalist>
+                </Field>
+                <Field label="Truck number" ai={aiFilled.has("otherVehicleNo")}>
+                  <input className="input uppercase" list="other-trucks" autoComplete="off" value={form.otherVehicleNo} onChange={(e) => pickOtherTruck(e.target.value)} placeholder="MH-14-XX-0000" maxLength={20} required />
+                  <datalist id="other-trucks">{others.trucks.map((t) => <option key={t.vehicle_no} value={t.vehicle_no}>{[t.company, t.driver_name].filter(Boolean).join(" · ")}</option>)}</datalist>
+                </Field>
+                <Field label="Driver name">
+                  <input className="input" value={form.otherDriverName} onChange={(e) => updateField("otherDriverName", e.target.value)} placeholder="Name" maxLength={60} required />
+                </Field>
+                <Field label="Driver mobile">
+                  <input className="input" inputMode="tel" value={form.otherDriverPhone} onChange={(e) => updateField("otherDriverPhone", e.target.value)} placeholder="10-digit mobile" maxLength={14} required />
+                </Field>
+              </>
+            ) : form.category === "transporter" ? (
               <>
                 <Field label={`${form.transporterKind === "line" ? "Line" : "Local"} transporter (company · owner)`}>
                   {isTransporterUser ? (
@@ -905,7 +951,7 @@ export default function NewLR() {
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-md text-[14px]">
             {[
               ["Truck", truckNo || "No truck yet"],
-              ["Driver", booking ? booking.driver_name : (driver || own)?.name || "—"],
+              ["Driver", form.category === "other" ? form.otherDriverName || "—" : booking ? booking.driver_name : (driver || own)?.name || "—"],
               ["Company", form.consignorName || "—"],
               ["Route", form.fromLocation || form.toLocation ? `${form.fromLocation || "?"} → ${form.toLocation || "?"}` : "—"],
             ].map(([k, v]) => (

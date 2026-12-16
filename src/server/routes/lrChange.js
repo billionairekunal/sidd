@@ -96,6 +96,7 @@ export const changeLr = route(who, async (req, res) => {
       const lr = await getFull(id);
       if (!lr) throw fail("LR not found", 404);
       if (!["Draft", "In Transit"].includes(lr.status)) throw fail(`LR ${lr.lr_no} is ${lr.status}, so it can't be changed any more.`);
+      if (lr.category === "other") throw fail(`LR ${lr.lr_no} is an Other LR (outside truck): it can't be changed here.`);
       if (lr.bill_id) throw fail(`LR ${lr.lr_no} is already on a bill. The office must remove that bill first.`);
       if (b.seen && b.seen !== lr.updated_at) throw fail("Somebody else changed this LR just now. Open it again to see the newest.", 409);
       const booking = await db.prepare("SELECT * FROM truck_bookings WHERE lr_id = ?").get(id);

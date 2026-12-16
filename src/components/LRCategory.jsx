@@ -1,4 +1,4 @@
-import { Handshake, MapPin, Route, Truck } from "lucide-react";
+import { Container, Handshake, MapPin, Route, Truck } from "lucide-react";
 
 // LR types. local / line = our own trucks (vehicles.category). Hired trucks are category "transporter"
 // in the database, shown as Local Transporter or Line Transporter by the transporter's kind
@@ -8,6 +8,7 @@ export const LR_CATEGORIES = [
   { value: "line", label: "Line", hint: "Long-route trips with line trucks", Icon: Route, cls: "bg-primary-container text-primary" },
   { value: "transporter-local", label: "Local Transporter", hint: "Hired trucks of local transporters", Icon: Handshake, cls: "bg-[#f3e8ff] text-[#7e22ce]" },
   { value: "transporter-line", label: "Line Transporter", hint: "Hired SXL / MXL trucks for long routes", Icon: Truck, cls: "bg-[#e0e7ff] text-[#4338ca]" },
+  { value: "other", label: "Other", hint: "Outside truck when ours are busy: type its company, number and driver", Icon: Container, cls: "bg-[#fde7ef] text-[#be185d]" },
 ];
 
 // Type of an LR: its category, and for hired trucks the transporter's kind.

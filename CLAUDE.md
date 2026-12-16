@@ -84,6 +84,10 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
   creating an LR; scales to fit phones, prints at A4.
 - **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 truck, driver, company, route / From–To (picked by hand) → 2 scan → 3 consignee → 4 goods → 5 invoice,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
+- **Other LR** (category `other`): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
+  (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
+  `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,
+  never in code) + names and trucks used before. Not in Salaries, not changeable in Change LR.
 - **Scan LR photo** (New LR): browser shrinks the photo → `POST /api/lrs/scan` → Gemini with a JSON
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
   (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.

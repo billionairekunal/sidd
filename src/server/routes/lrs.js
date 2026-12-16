@@ -46,7 +46,9 @@ const LR_FULL = `
   SELECT l.*,
          COALESCE((SELECT json_agg(i ORDER BY i.id) FROM lr_items i WHERE i.lr_id = l.id), '[]') AS items,
          COALESCE((SELECT json_agg(s ORDER BY s.changed_at, s.id) FROM lr_status_log s WHERE s.lr_id = l.id), '[]') AS "statusLog",
-         (SELECT row_to_json(v) FROM vehicles v WHERE v.id = l.vehicle_id) AS vehicle,
+         COALESCE((SELECT row_to_json(v) FROM vehicles v WHERE v.id = l.vehicle_id),
+                  -- an "Other" LR's outside truck, typed on the LR
+                  CASE WHEN l.other_vehicle_no IS NOT NULL THEN json_build_object('vehicle_no', l.other_vehicle_no, 'owner_name', l.other_company) END) AS vehicle,
          (SELECT json_build_object('id', r.id, 'from_location', r.from_location, 'to_location', r.to_location, 'axle', r.axle)
             FROM rate_routes r WHERE r.id = l.route_id) AS "rateRoute",
          (SELECT json_build_object('id', t.id, 'name', t.name, 'owner_name', t.owner_name, 'kind', t.kind)
@@ -138,7 +140,7 @@ export const list = route(async (req, res) => {
     clauses.push("status = ?");
     params.push(status);
   }
-  if (category === "line" || category === "local" || category === "transporter") {
+  if (["line", "local", "transporter", "other"].includes(category)) {
     clauses.push("category = ?");
     params.push(category);
   }
@@ -266,7 +268,7 @@ export const deliveryPending = route(requireRole(["owner", "dispatcher", "receiv
     .prepare(
       `SELECT lrs.id, lrs.lr_no, lrs.lr_date, lrs.consignor_name, lrs.from_location, lrs.to_location,
               lrs.updated_at,
-              vehicles.vehicle_no, vehicles.vehicle_type,
+              COALESCE(vehicles.vehicle_no, lrs.other_vehicle_no) AS vehicle_no, vehicles.vehicle_type,
               COALESCE(lrs.driver_name, p.name, vehicles.driver_name) AS driver_name, COALESCE(lrs.driver_phone, p.phone, vehicles.driver_phone) AS driver_phone
        FROM lrs
        LEFT JOIN vehicles ON vehicles.id = lrs.vehicle_id LEFT JOIN payees p ON p.id = lrs.driver_id
@@ -292,7 +294,7 @@ export const deliveryLog = route(requireRole(["owner", "dispatcher", "receiver"]
       .prepare(
         `SELECT lr_status_log.status, lr_status_log.changed_at, lr_status_log.note,
                 lrs.id AS lr_id, lrs.lr_no, lrs.consignor_name, lrs.from_location,
-                vehicles.vehicle_no, COALESCE(lrs.driver_name, p.name, vehicles.driver_name) AS driver_name,
+                COALESCE(vehicles.vehicle_no, lrs.other_vehicle_no) AS vehicle_no, COALESCE(lrs.driver_name, p.name, vehicles.driver_name) AS driver_name,
                 users.name AS verified_by
          FROM lr_status_log
          JOIN lrs ON lrs.id = lr_status_log.lr_id
@@ -354,6 +356,27 @@ export const money = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
+// "Other" LR: the outside-truck companies (saved list app_meta.other_companies + every name used on an LR)
+// and the trucks used before with their last driver, so a second trip is one tap.
+export const othersList = route({ roles: ["owner", "dispatcher", "creator"] }, async (_req, res) => {
+  const [saved, used, trucks] = await Promise.all([
+    db.prepare("SELECT value FROM app_meta WHERE key = 'other_companies'").get(),
+    db.prepare("SELECT DISTINCT other_company AS name FROM lrs WHERE other_company IS NOT NULL").all(),
+    db.prepare(
+      `SELECT DISTINCT ON (other_vehicle_no) other_vehicle_no AS vehicle_no, other_company AS company, driver_name, driver_phone
+         FROM lrs WHERE category = 'other' AND other_vehicle_no IS NOT NULL ORDER BY other_vehicle_no, id DESC`
+    ).all(),
+  ]);
+  let list = [];
+  try {
+    list = JSON.parse(saved?.value || "[]");
+  } catch {}
+  const companies = [...new Map([...list, ...used.map((u) => u.name)].map((n) => [String(n).trim().toLowerCase(), String(n).trim()])).values()]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  res.json({ companies, trucks });
+});
+
 export const create = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
   const isTransporter = req.user?.role === "transporter";
   const {
@@ -382,7 +405,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   let routeId = isTransporter ? null : req.body?.routeId;
   const note = noteFields(req.body);
 
-  if (!["line", "local", "transporter"].includes(category)) {
+  if (!["line", "local", "transporter", "other"].includes(category)) {
     return res.status(400).json({ error: "Choose Local, Line or Transporter for this LR" });
   }
   // Transporter LR: their truck + one of their trips; the trip's rates are copied onto the LR.
@@ -448,6 +471,19 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
 
   // Another driver than the truck's own was picked or typed (a booking brings its own driver).
   let driver = booking;
+  // "Other": an outside truck, typed by hand. Company, truck no., driver and mobile are all needed.
+  const other = category === "other" && {
+    company: String(req.body?.otherCompany || "").trim().slice(0, 80),
+    vehicleNo: String(req.body?.otherVehicleNo || "").trim().toUpperCase().slice(0, 20),
+  };
+  if (other) {
+    const name = String(req.body?.driverName || "").trim().slice(0, 60);
+    const phone = String(req.body?.driverPhone || "").replace(/\D/g, "").slice(-10);
+    if (!other.company || !other.vehicleNo) return res.status(400).json({ error: "Type the truck owner's company and the truck number" });
+    if (!name || phone.length < 10) return res.status(400).json({ error: "Type the driver's name and 10-digit mobile number" });
+    if (vehicleId) return res.status(400).json({ error: "An Other LR has no truck of ours" });
+    driver = { driver_id: null, driver_name: name, driver_phone: phone };
+  }
   if (!booking && vehicleId && String(req.body?.driverName || "").trim()) {
     const [d, err] = await driverOf(Number(vehicleId), req.body);
     if (err) return res.status(400).json({ error: err });
@@ -463,7 +499,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   // No gate-out step: an LR with a vehicle is dispatched (In Transit) as soon as
   // it's created; without a vehicle it waits as Draft until Office marks it In
   // Transit. Delivery and payment stay with the Receiver.
-  const lrStatus = vehicleId ? "In Transit" : "Draft";
+  const lrStatus = vehicleId || other ? "In Transit" : "Draft";
 
   // Each goods line can carry its own tax invoice. The LR keeps the list of invoice nos. and the
   // summed value, so search, billing and the dashboard keep reading lrs.invoice_no / invoice_value.
@@ -489,9 +525,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
-           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, driver_name, driver_phone, driver_id)
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, driver_name, driver_phone, driver_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
-           ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
            COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)))`
       )
@@ -527,6 +563,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         trip?.rates.clientRate ?? null,
         trip?.rates.payRate ?? null,
         trip?.gstPct ?? null,
+        other ? other.company : null,
+        other ? other.vehicleNo : null,
         driver?.driver_name ?? null,
         driver?.driver_phone ?? null,
         driver?.driver_id ?? null,

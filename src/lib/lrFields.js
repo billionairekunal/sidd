@@ -1,7 +1,7 @@
 // Shared by the LR print designs (browser) and the emailed LR PDF (server).
 // LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER.
 export const lrKind = (lr) =>
-  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : "";
+  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "other" ? "Other" : "";
 
 // Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
 export function lrDetails(lr) {
@@ -44,7 +44,7 @@ export const LR_REASONS = ["Truck breakdown", "Driver changed", "Truck changed",
 
 // "Change LR" is for the LR Creator and Office, until the LR is delivered or billed (the server checks it again).
 export const lrCanChange = (lr, user) =>
-  ["owner", "dispatcher", "creator"].includes(user?.role) && ["Draft", "In Transit"].includes(lr?.status) && !lr.bill_id;
+  ["owner", "dispatcher", "creator"].includes(user?.role) && ["Draft", "In Transit"].includes(lr?.status) && !lr.bill_id && lr.category !== "other";
 
 // LR email: a change in one of these fields mails a REVISED LR (src/server/routes/lrmail.js).
 // Money (freight, terms), remarks and our ref no. are left out on purpose.

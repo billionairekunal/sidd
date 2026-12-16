@@ -28,7 +28,7 @@ const TRIP_SQL = `
          -- Unloading date = the day the Receiver marked the LR Delivered (India time).
          (SELECT to_char(min(${istDate("s.changed_at")}), 'YYYY-MM-DD') FROM lr_status_log s
            WHERE s.lr_id = l.id AND s.status = 'Delivered') AS unloaded_on,
-         l.vehicle_id, v.vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
+         l.vehicle_id, COALESCE(v.vehicle_no, l.other_vehicle_no) AS vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
          COALESCE(b.id, lb.id) AS bill_id, COALESCE(b.bill_no, lb.bill_no) AS bill_no,
          (SELECT string_agg(DISTINCT NULLIF(trim(i.said_to_contain), ''), ', ') FROM lr_items i WHERE i.lr_id = l.id) AS material,
          (SELECT sum(substring(i.no_of_pkgs FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS qty,

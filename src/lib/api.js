@@ -355,6 +355,7 @@ export const api = {
     create: (payload) => request("/lrs", { method: "POST", body: payload }),
     update: (id, payload) => request(`/lrs/${id}`, { method: "PATCH", body: payload }),
     change: (id, payload) => request(`/lrs/${id}/change`, { method: "POST", body: payload }),
+    others: () => request("/lrs/others"), // "Other" LR: outside truck companies + trucks used before
     crew: () => request("/lrs/crew"), // trucks with their driver, all drivers, names typed before
     setStatus: (id, status, note) =>
       request(`/lrs/${id}/status`, { method: "PATCH", body: { status, note } }),
