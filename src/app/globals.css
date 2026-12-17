@@ -123,3 +123,11 @@ body {
 .anim-pop { animation: anim-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
 @keyframes anim-sheet { from { transform: translateY(100%); } to { transform: none; } }
 .anim-sheet { animation: anim-sheet 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+
+/* A box with a wrong value (e.g. Invoice / E-way Bill No. not 12 digits): red. */
+.input[aria-invalid="true"],
+.input-sm[aria-invalid="true"] {
+  border-color: #dc2626 !important;
+  background-color: #fde8e8 !important;
+  box-shadow: 0 0 0 2px rgb(220 38 38 / 0.35) !important;
+}

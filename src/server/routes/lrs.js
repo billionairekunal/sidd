@@ -5,7 +5,7 @@ import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
-import { mailChanged } from "../../lib/lrFields.js";
+import { mailChanged, is12 } from "../../lib/lrFields.js";
 import { freeNumbers, driverOf } from "./bookings.js";
 
 // The email code (Gmail + PDF) loads only when an LR is mailed, after the answer, so saving an LR stays fast.
@@ -492,6 +492,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const lineValues = lines.map((i) => money(i.invoiceValue)).filter((v) => v != null);
   // The LR's Invoice No. box plus any per-line invoice nos., each once.
   const lrInvoiceNo = [...new Set([...String(invoiceNo || "").split(",").map((x) => x.trim()), ...lineInvoices].filter(Boolean))].join(", ");
+  if (!is12(lrInvoiceNo)) return res.status(400).json({ error: "Invoice No. must be 12 digits (numbers only)" });
+  if (!is12(ewayBillNo)) return res.status(400).json({ error: "E-way Bill No. must be 12 digits (numbers only)" });
   const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
 
   let lrId;
@@ -531,7 +533,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         money(invoiceTax),
         // blank total = value + taxes
         money(invoiceTotal) ?? (lrInvoiceValue != null || money(invoiceTax) != null ? (lrInvoiceValue || 0) + (money(invoiceTax) || 0) : null),
-        ewayBillNo || null,
+        String(ewayBillNo).split(",").map((x) => x.trim()).join(", "),
         // LR Creator doesn't set freight terms — always the default.
         (isOffice(req.user) && freightTerms) || "To Pay",
         amount || 0,

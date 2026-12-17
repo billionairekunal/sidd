@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, Route } from "lucide-react";
 import { api } from "../lib/api";
+import { no12Props } from "../lib/lrFields";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import ScanLR from "../components/ScanLR";
@@ -228,7 +229,7 @@ export default function TransporterLR() {
               <Step n="3" title="LR details">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
                   <In label="Date"><input type="date" className="input" value={f.lrDate} onChange={set("lrDate")} required /></In>
-                  <In label="Invoice No."><input className="input" value={f.invoiceNo} onChange={set("invoiceNo")} /></In>
+                  <In label="Invoice No."><input className="input" {...no12Props(f.invoiceNo, (v) => setF((x) => ({ ...x, invoiceNo: v })))} /></In>
                   <In label="From company (Consignor)"><input className="input" value={f.consignor} onChange={set("consignor")} /></In>
                   <In label="To company (Consignee)"><input className="input" value={f.consignee} onChange={set("consignee")} /></In>
                   <In label="Material"><input className="input" value={f.saidToContain} onChange={set("saidToContain")} placeholder="e.g. Coil" /></In>
@@ -236,7 +237,7 @@ export default function TransporterLR() {
                   <In label={perTon ? "Weight (Kg) — needed" : "Weight (Kg)"}>
                     <input className="input" inputMode="decimal" value={f.weightKg} onChange={set("weightKg")} required={perTon} />
                   </In>
-                  <In label="E-way Bill No."><input className="input" inputMode="numeric" value={f.ewayBillNo} onChange={set("ewayBillNo")} /></In>
+                  <In label="E-way Bill No."><input className="input" {...no12Props(f.ewayBillNo, (v) => setF((x) => ({ ...x, ewayBillNo: v })))} /></In>
                 </div>
               </Step>
 

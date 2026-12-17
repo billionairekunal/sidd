@@ -55,3 +55,16 @@ const MAIL_FIELDS = [
 ];
 const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a != null && b != null && a !== "" && b !== "" && Number(a) === Number(b));
 export const mailChanged = (before, after) => MAIL_FIELDS.filter((f) => !same(before?.[f], after?.[f]));
+
+// Invoice No. and E-way Bill No.: exactly 12 digits each (more than one: comma between them).
+export const is12 = (s) => String(s ?? "").split(",").every((x) => /^\d{12}$/.test(x.trim()));
+// Props for those boxes: numbers and commas only, the browser blocks Continue/Save, red while wrong (globals.css).
+export const no12Props = (value, set, required = true) => ({
+  value,
+  inputMode: "numeric",
+  pattern: "\\d{12}(\\s*,\\s*\\d{12})*",
+  required,
+  title: "12 digits, numbers only. More than one: put a comma between them.",
+  "aria-invalid": Boolean(String(value).trim()) && !is12(value),
+  onChange: (e) => set(e.target.value.replace(/[^\d,\s]/g, "")),
+});

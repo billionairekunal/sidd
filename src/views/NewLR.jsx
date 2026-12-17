@@ -11,7 +11,7 @@ import Select from "../components/Select";
 import SolidIcon from "../components/SolidIcon";
 import ScanLR from "../components/ScanLR";
 import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
-import { tripNote, truckFree } from "../lib/lrFields";
+import { tripNote, truckFree, no12Props, is12 } from "../lib/lrFields";
 import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
@@ -584,7 +584,7 @@ export default function NewLR() {
           {scanNote && !(scanNote.legible && scanNote.count) && <ScanSummary note={scanNote} onClose={() => setScanNote(null)} />}
         </section>
 
-        <Step n={2} title="Truck, Route and Invoice" vip done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.fromLocation.trim() && form.toLocation.trim() && form.invoiceNo.trim())}>
+        <Step n={2} title="Truck, Route and Invoice" vip done={Boolean((form.vehicleId || (form.category === "other" && form.otherVehicleNo.trim() && form.otherDriverName.trim())) && form.fromLocation.trim() && form.toLocation.trim() && is12(form.invoiceNo) && is12(form.ewayBillNo))}>
           <div className="space-y-lg [&_.input]:min-h-12 [&_.input]:text-[15px] [&_.input]:placeholder:text-[14px] [&_button[role=combobox]]:min-h-12 [&_button[role=combobox]]:text-[15px]">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
             {form.category === "other" ? (
@@ -789,11 +789,11 @@ export default function NewLR() {
             <Field icon="doc" label="Invoice No." ai={aiFilled.has("invoiceNo")}>
               <span className="relative block">
               <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-mute pointer-events-none" aria-hidden="true" />
-              <input className="input !pl-11" value={form.invoiceNo} onChange={(e) => updateField("invoiceNo", e.target.value)} placeholder="Tax invoice number" />
+              <input className="input !pl-11" {...no12Props(form.invoiceNo, (v) => updateField("invoiceNo", v))} placeholder="12-digit invoice number" />
               </span>
             </Field>
             <Field icon="doc" label="E-way Bill No." ai={aiFilled.has("ewayBillNo")}>
-              <input className="input" value={form.ewayBillNo} onChange={(e) => updateField("ewayBillNo", e.target.value)} placeholder="E-way bill number" />
+              <input className="input" {...no12Props(form.ewayBillNo, (v) => updateField("ewayBillNo", v))} placeholder="12-digit e-way bill number" />
             </Field>
           </div>
           <button type="button" onClick={nextStep} className="btn-blue w-full min-h-[56px] rounded-[18px] px-5 flex items-center justify-center gap-3 text-[18px] font-bold relative active:scale-[0.98] transition focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/40">
@@ -905,6 +905,7 @@ export default function NewLR() {
                         inputMode={mode}
                         value={item[key]}
                         onChange={(e) => updateItem(i, key, e.target.value)}
+                        {...(key === "invoiceNo" && no12Props(item[key], (v) => updateItem(i, key, v), false))}
                       />
                     </MobileItemField>
                   ))}
@@ -931,7 +932,7 @@ export default function NewLR() {
                   <tr key={i}>
                     {ITEM_COLS.map(([key, , width]) => (
                       <td key={key} className="py-xs pr-sm" style={{ minWidth: width }}>
-                        <input className="input-sm" value={item[key]} onChange={(e) => updateItem(i, key, e.target.value)} />
+                        <input className="input-sm" value={item[key]} onChange={(e) => updateItem(i, key, e.target.value)} {...(key === "invoiceNo" && no12Props(item[key], (v) => updateItem(i, key, v), false))} />
                       </td>
                     ))}
                     <td className="py-xs">
