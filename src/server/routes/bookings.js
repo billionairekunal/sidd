@@ -10,22 +10,21 @@ import { truckFree } from "../../lib/lrFields.js";
 
 const mail = (fn, ...a) => after(() => import("./bookingMail.js").then((m) => m[fn](...a)));
 const who = { roles: ["owner", "dispatcher", "creator"] };
-const SERIES = "booking_series";
-const FIRST = 90001; // until the owner sets another start in Settings
 
-const seriesStart = async () => Number((await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(SERIES))?.value) || FIRST;
-// Lowest free numbers of the series: never used by an LR or a booking (a cancelled booking's number comes back).
-async function freeNumbers(count) {
-  const start = await seriesStart();
+// LR numbers 01, 02, … 99, 100: ONE series for booked trucks and LRs made directly (lrs.js uses this too).
+// The lowest numbers no LR and no booking holds, so a cancelled booking's number is given again and none goes missing.
+// To hand a number out, call it inside a transaction after pg_advisory_xact_lock(34441).
+export async function freeNumbers(count) {
   return (
     await db
       .prepare(
-        `SELECT n::text AS no FROM generate_series(?::bigint, ?::bigint + 5000) n
-          WHERE NOT EXISTS (SELECT 1 FROM lrs WHERE lr_no = n::text)
-            AND NOT EXISTS (SELECT 1 FROM truck_bookings WHERE lr_no = n::text)
-          ORDER BY n LIMIT ?`
+        `SELECT c.no FROM (SELECT n, CASE WHEN n < 10 THEN '0' || n ELSE n::text END AS no
+             FROM generate_series(1, (SELECT COUNT(*) FROM lrs) + (SELECT COUNT(*) FROM truck_bookings) + ?::int) n) c
+          WHERE NOT EXISTS (SELECT 1 FROM lrs WHERE lr_no = c.no)
+            AND NOT EXISTS (SELECT 1 FROM truck_bookings WHERE lr_no = c.no)
+          ORDER BY c.n LIMIT ?`
       )
-      .all(start, start, count)
+      .all(count, count)
   ).map((r) => r.no);
 }
 
@@ -116,7 +115,7 @@ const canChange = (b) => b.status === "booked" || (b.status === "lr" && b.lr_sta
 
 // Screen data: open bookings (and those that left in the last 3 days), trucks, drivers, next numbers.
 export const list = route(who, async (req, res) => {
-  const [bookings, { trucks, drivers, typed }, next, start, cfg] = await Promise.all([
+  const [bookings, { trucks, drivers, typed }, next, cfg] = await Promise.all([
     db
       .prepare(
         `${LIST_SQL} WHERE b.status <> 'left' OR b.left_at >= to_char(now() at time zone 'utc' - interval '3 days', 'YYYY-MM-DD HH24:MI:SS')
@@ -125,19 +124,18 @@ export const list = route(who, async (req, res) => {
       .all(),
     crew(),
     freeNumbers(30),
-    seriesStart(),
     db.prepare("SELECT value FROM app_meta WHERE key = 'lr_mail'").get(),
   ]);
   let mailOn = false;
   try {
     mailOn = !!JSON.parse(cfg?.value || "{}").on;
   } catch {}
-  res.json({ bookings: bookings.map((b) => ({ ...b, canChange: canChange(b) })), trucks, drivers, typed, next, start, mailOn });
+  res.json({ bookings: bookings.map((b) => ({ ...b, canChange: canChange(b) })), trucks, drivers, typed, next, mailOn });
 });
 
 // Only open bookings (for New LR: the scanned truck finds its booking).
 export const open = route(who, async (req, res) => {
-  res.json(await db.prepare(`${LIST_SQL} WHERE b.status = 'booked' ORDER BY b.lr_no`).all());
+  res.json(await db.prepare(`${LIST_SQL} WHERE b.status = 'booked' ORDER BY b.id`).all());
 });
 
 // POST { items: [{ vehicleId, driverId, driverName, driverPhone }] } → numbers given, one email.
@@ -176,7 +174,7 @@ export const create = route(who, async (req, res) => {
     throw e;
   }
   mail("mailBooked", out);
-  res.status(201).json(await db.prepare(`${LIST_SQL} WHERE b.id = ANY(?::int[]) ORDER BY b.lr_no`).all(out));
+  res.status(201).json(await db.prepare(`${LIST_SQL} WHERE b.id = ANY(?::int[]) ORDER BY b.id`).all(out));
 });
 
 const one = (id) => db.prepare(`${LIST_SQL} WHERE b.id = ?`).get(Number(id) || -1);
@@ -262,21 +260,4 @@ export const remove = route(who, async (req, res) => {
   await db.prepare("DELETE FROM truck_bookings WHERE id = ? AND status = 'booked'").run(b.id);
   if (b.mail_ok) mail("mailCancelled", b);
   res.status(204).end();
-});
-
-// Settings: where the booking series starts (owner). It must stay above the LR book numbers.
-export const series = route(who, async (req, res) => res.json({ start: await seriesStart() }));
-export const saveSeries = route({ roles: ["owner"] }, async (req, res) => {
-  const start = Number(req.body?.start);
-  if (!Number.isInteger(start) || start < 1 || start > 999999999) return res.status(400).json({ error: "Type a whole number." });
-  const book = await db
-    .prepare("SELECT MAX(lr_no::bigint) AS n FROM lrs l WHERE lr_no ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM truck_bookings b WHERE b.lr_no = l.lr_no)")
-    .get();
-  if (book?.n && start <= Number(book.n) + 1000) {
-    return res.status(400).json({ error: `Start above ${Number(book.n) + 1000} so it never meets the LR book numbers (now at ${book.n}).` });
-  }
-  await db
-    .prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key")
-    .run(SERIES, String(start));
-  res.json({ start });
 });

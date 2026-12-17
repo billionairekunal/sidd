@@ -9,7 +9,6 @@ const ROUTES = {
   "billing/rates": () => import("@/app/api/billing/rates/route.js"),
   "bookings": () => import("@/app/api/bookings/route.js"),
   "bookings/open": () => import("@/app/api/bookings/open/route.js"),
-  "bookings/series": () => import("@/app/api/bookings/series/route.js"),
   "claims": () => import("@/app/api/claims/route.js"),
   "clients": () => import("@/app/api/clients/route.js"),
   "diesel": () => import("@/app/api/diesel/route.js"),

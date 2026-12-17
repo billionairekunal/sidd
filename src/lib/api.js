@@ -180,8 +180,6 @@ export const api = {
     left: (id) => request(`/bookings/${id}`, { method: "POST", body: { action: "left" } }),
     mailAgain: (id) => request(`/bookings/${id}`, { method: "POST", body: { action: "mail" } }),
     cancel: (id) => request(`/bookings/${id}`, { method: "DELETE" }),
-    series: () => send("/bookings/series"),
-    saveSeries: (start) => request("/bookings/series", { method: "PUT", body: { start } }),
   },
   login: (employeeId, password) =>
     request("/auth/login", { method: "POST", body: { employeeId, password }, auth: false }),

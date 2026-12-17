@@ -137,7 +137,7 @@ export default function LRList() {
                   <div className="flex items-center justify-between gap-3">
                     <span className="flex items-center gap-2">
                       <span className="text-[14.5px] font-bold text-primary">#{lr.lr_no}</span>
-                      <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
+                      <CategoryBadge value={lr.category} kind={lr.other_kind || lr.transporter?.kind} />
                     </span>
                     <StatusBadge status={lr.status} />
                   </div>
@@ -202,7 +202,7 @@ export default function LRList() {
                       <TruckNo no={lr.vehicle?.vehicle_no} />
                     </td>
                     <td className="py-sm px-3">
-                      <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
+                      <CategoryBadge value={lr.category} kind={lr.other_kind || lr.transporter?.kind} />
                     </td>
                     <td className="py-sm px-3 text-on-surface-variant">{lr.lr_date}</td>
                     <td className="py-sm px-3">{lr.consignor_name}</td>

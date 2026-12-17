@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Minus, Plus, Phone, Mail, ArrowRight, Truck, RefreshCw } from "lucide-react";
+import { Minus, Plus, Phone, Mail, ArrowRight, Truck, RefreshCw, ScanLine, CalendarPlus, ClipboardList } from "lucide-react";
 import { api, swr } from "../lib/api";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
@@ -11,8 +11,8 @@ import { tripNote, truckFree } from "../lib/lrFields";
 import DriverPick, { driverBody, ownDriver, pickFor } from "../components/DriverPick";
 import { askConfirm } from "../components/confirm";
 
-// Truck Booking: the client asks for N trucks → we give LR no. (own series) + truck + driver by email
-// first; their invoice / e-way bill comes later and New LR uses the booking. Server: src/server/routes/bookings.js.
+// Truck Booking: the client asks for N trucks → we give the next LR no. + truck + driver by email first;
+// their invoice comes later: "Scan invoice" on the booking opens New LR with everything ready. Server: src/server/routes/bookings.js.
 
 const REASONS = ["Truck breakdown", "Driver sick", "Driver on leave", "Driver changed", "Truck needed elsewhere"];
 const when = (t) =>
@@ -27,6 +27,7 @@ export default function TruckBooking() {
   const [msg, setMsg] = useState("");
   const [rows, setRows] = useState([emptyRow()]);
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState(null); // "new" | "booked"; until one is tapped: booked when a truck is waiting
 
   const load = () => swr(() => api.bookings.list(), setD).catch((e) => setError(e.message));
   useEffect(() => {
@@ -55,6 +56,8 @@ export default function TruckBooking() {
       const made = await api.bookings.create(rows.map(toBody));
       setMsg(`Booked ${made.length} truck${made.length === 1 ? "" : "s"}: LR ${made.map((b) => b.lr_no).join(", ")}.${d.mailOn ? " Email is going to the client." : " Email is OFF (Settings → LR email), so nothing was emailed."}`);
       setRows([emptyRow()]);
+      setTab("booked");
+      document.querySelector("main")?.scrollTo(0, 0);
       await load();
     } catch (e) {
       setError(e.message);
@@ -63,11 +66,46 @@ export default function TruckBooking() {
     }
   }
 
-  const waiting = d.bookings.filter((b) => b.status === "booked");
+  const waiting = d.bookings.filter((b) => b.status === "booked").reverse(); // lowest LR no. first
   const made = d.bookings.filter((b) => b.status !== "booked");
+
+  const open = tab || (waiting.length ? "booked" : "new");
 
   return (
     <Shell>
+      <section className="btn-blue rounded-[24px] px-5 py-4 flex items-center justify-between gap-4">
+        <div>
+          <p className="text-[13px] font-semibold text-white/80">Next LR No.</p>
+          <p className="text-[42px] leading-none font-extrabold">{d.next[0]}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[13px] font-semibold text-white/80">Waiting for invoice</p>
+          <p className="text-[26px] leading-tight font-extrabold">{waiting.length}</p>
+        </div>
+      </section>
+
+      <div role="tablist" className="grid grid-cols-2 gap-3">
+        {[
+          ["new", "Book a truck", CalendarPlus],
+          ["booked", `Booked LRs (${waiting.length})`, ClipboardList],
+        ].map(([key, label, Icon]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={open === key}
+            onClick={() => (setTab(key), setMsg(""), setError(""))}
+            className={`min-h-[56px] px-2 rounded-[18px] flex items-center justify-center gap-2 text-[15px] font-bold transition active:scale-[0.98] ${
+              open === key ? "bg-primary text-white" : "bg-white border border-hairline text-ink-secondary"
+            }`}
+          >
+            <Icon className="w-5 h-5 shrink-0" strokeWidth={2.2} /> {label}
+          </button>
+        ))}
+      </div>
+      {msg && <p role="status" className="text-[#14532d] bg-[#dcfce7] px-md py-md rounded-lg text-[15px] font-semibold">✓ {msg}</p>}
+
+      {open === "new" ? (
       <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
         <div className="flex flex-wrap items-center gap-md justify-between">
           <div>
@@ -101,20 +139,20 @@ export default function TruckBooking() {
           ))}
         </div>
         {error && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg text-sm">{error}</p>}
-        {msg && <p className="text-[#166534] bg-[#ecfdf5] px-md py-sm rounded-lg text-sm">{msg}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-md">
-          <p className="text-[12px] text-on-surface-variant">
-            LR numbers of this series start at {d.start}. The final numbers are given when you save.{!d.mailOn && " Email is OFF in Settings → LR email."}
-          </p>
-          <button type="button" onClick={save} disabled={saving} className="px-xl py-md rounded-full bg-primary hover:bg-primary-press text-on-primary font-semibold disabled:opacity-60 flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-md">
+          {!d.mailOn && <p className="mr-auto text-[13px] text-[#9a3412]">Email is OFF in Settings → LR email.</p>}
+          <button type="button" onClick={save} disabled={saving} className="btn-blue w-full sm:w-auto min-h-[54px] px-xl rounded-[18px] text-[16px] font-bold disabled:opacity-60 flex items-center justify-center gap-2">
             <Mail className="w-4 h-4" />
             {saving ? "Saving…" : `Book ${rows.length} truck${rows.length === 1 ? "" : "s"} & email`}
           </button>
         </div>
       </section>
-
-      <List title="Waiting for invoice" empty="No truck is waiting." list={waiting} d={d} reload={load} />
-      <List title="LR made" empty="" list={made} d={d} reload={load} />
+      ) : (
+        <>
+          <List title="Waiting for invoice" empty="No truck is waiting." list={waiting} d={d} reload={load} />
+          <List title="LR made" empty="" list={made} d={d} reload={load} />
+        </>
+      )}
     </Shell>
   );
 }
@@ -123,12 +161,9 @@ function Shell({ children }) {
   return (
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
-      <div className="p-lg md:p-xxl space-y-xl max-w-5xl">
+      <div className="p-lg md:p-xxl space-y-lg max-w-5xl">
         <header>
           <h1 className="text-3xl font-semibold text-ink-secondary">Truck Booking</h1>
-          <p className="text-on-surface-variant text-sm mt-xs">
-            Give the client the LR no., truck and driver first. When their invoice and e-way bill come, scan them in New LR — the truck no. finds the booking.
-          </p>
         </header>
         {children}
       </div>
@@ -228,12 +263,12 @@ function Card({ b, d, reload }) {
       <div className="flex items-start gap-sm">
         <div className="min-w-0">
           <p className="text-[12px] text-on-surface-variant">LR No.</p>
-          <p className="text-2xl font-bold text-[#1e3a8a] leading-none">{b.lr_no}</p>
+          <p className="text-[32px] font-extrabold text-[#1e3a8a] leading-none">{b.lr_no}</p>
         </div>
         <span className={`ml-auto rounded-full px-3 py-1 text-[12px] font-bold ${cls}`}>{label}</span>
       </div>
       <div className="text-[14px] space-y-0.5">
-        <p className="font-bold text-ink-secondary">{b.vehicle_no}</p>
+        <p className="text-[16px] font-bold text-ink-secondary">{b.vehicle_no}</p>
         <p>
           {b.driver_name}
           {replacement && <span className="ml-2 rounded bg-[#fae8ff] text-[#86198f] text-[11px] font-bold px-1.5 py-0.5">Replacement for {paid.name}</span>}
@@ -274,12 +309,17 @@ function Card({ b, d, reload }) {
         </ul>
       )}
       {err && <p className="text-error text-[12.5px]">{err}</p>}
+      {b.status === "booked" && !editing && (
+        <Link href={`/lrs/new?booking=${b.id}`} className="btn-blue min-h-[56px] rounded-[18px] px-4 flex items-center justify-center gap-2.5 text-[17px] font-bold active:scale-[0.98] transition">
+          <ScanLine className="w-6 h-6" strokeWidth={2.4} /> Scan invoice & make LR
+        </Link>
+      )}
       {editing ? (
         <ChangeForm b={b} d={d} onDone={() => (setEditing(false), reload())} onCancel={() => setEditing(false)} />
       ) : (
         <div className="flex flex-wrap gap-2 pt-1">
           {b.canChange && (
-            <button type="button" onClick={() => setEditing(true)} className="px-md py-1.5 rounded-full bg-[#c2410c] text-white text-[13px] font-semibold">
+            <button type="button" onClick={() => setEditing(true)} className="px-md min-h-11 rounded-full bg-[#c2410c] text-white text-[13px] font-semibold">
               Change truck / driver
             </button>
           )}
@@ -288,7 +328,7 @@ function Card({ b, d, reload }) {
               type="button"
               disabled={busy}
               onClick={async () => (await askConfirm(`Truck ${b.vehicle_no} has left loading? After this, LR ${b.lr_no} can't be changed here.`, { okLabel: "Truck left", danger: false })) && run(() => api.bookings.left(b.id))}
-              className="px-md py-1.5 rounded-full border border-hairline text-[13px] font-semibold"
+              className="px-md min-h-11 rounded-full border border-hairline text-[13px] font-semibold"
             >
               Truck left
             </button>
@@ -301,13 +341,13 @@ function Card({ b, d, reload }) {
                 (await askConfirm(`Cancel booking LR ${b.lr_no} (${b.vehicle_no})?${b.mail_ok ? " The client gets a cancel email." : ""} The number will be used again.`, { okLabel: "Cancel booking" })) &&
                 run(() => api.bookings.cancel(b.id))
               }
-              className="px-md py-1.5 rounded-full border border-hairline text-error text-[13px] font-semibold"
+              className="px-md min-h-11 rounded-full border border-hairline text-error text-[13px] font-semibold"
             >
               Cancel booking
             </button>
           )}
           {d.mailOn && (
-            <button type="button" disabled={busy} onClick={() => run(() => api.bookings.mailAgain(b.id))} className="px-md py-1.5 rounded-full border border-hairline text-[13px] font-semibold inline-flex items-center gap-1">
+            <button type="button" disabled={busy} onClick={() => run(() => api.bookings.mailAgain(b.id))} className="px-md min-h-11 rounded-full border border-hairline text-[13px] font-semibold inline-flex items-center gap-1">
               <RefreshCw className="w-3.5 h-3.5" /> Email again
             </button>
           )}
@@ -357,10 +397,10 @@ function ChangeForm({ b, d, onDone, onCancel }) {
       <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (pick above or type)" maxLength={120} />
       {err && <p className="text-error text-[12.5px]">{err}</p>}
       <div className="flex gap-2 justify-end">
-        <button type="button" onClick={onCancel} className="px-md py-1.5 rounded-full border border-hairline text-[13px]">
+        <button type="button" onClick={onCancel} className="px-md min-h-11 rounded-full border border-hairline text-[13px]">
           Back
         </button>
-        <button type="button" disabled={busy} onClick={save} className="px-md py-1.5 rounded-full bg-[#c2410c] text-white text-[13px] font-semibold disabled:opacity-60">
+        <button type="button" disabled={busy} onClick={save} className="px-md min-h-11 rounded-full bg-[#c2410c] text-white text-[13px] font-semibold disabled:opacity-60">
           {busy ? "Saving…" : "Save & email change"}
         </button>
       </div>
@@ -368,33 +408,3 @@ function ChangeForm({ b, d, onDone, onCancel }) {
   );
 }
 
-// Settings (owner): where the booking LR numbers start.
-export function BookingSeriesPanel() {
-  const [start, setStart] = useState("");
-  const [msg, setMsg] = useState("");
-  useEffect(() => {
-    api.bookings.series().then((x) => setStart(String(x.start))).catch(() => {});
-  }, []);
-  async function save() {
-    setMsg("");
-    try {
-      const x = await api.bookings.saveSeries(Number(start));
-      setMsg(`Saved. Next booking numbers start from ${x.start} (numbers already used are skipped).`);
-    } catch (e) {
-      setMsg(e.message);
-    }
-  }
-  return (
-    <section className="bg-surface rounded-xl border border-hairline p-lg space-y-sm">
-      <h2 className="text-lg font-semibold text-ink-secondary">Truck Booking LR numbers</h2>
-      <p className="text-[13px] text-on-surface-variant">Booked trucks get LR numbers from this series, separate from the LR book numbers.</p>
-      <div className="flex flex-wrap gap-sm items-center">
-        <input className="input max-w-[180px]" inputMode="numeric" value={start} onChange={(e) => setStart(e.target.value.replace(/\D/g, ""))} />
-        <button type="button" onClick={save} className="px-lg py-sm rounded-full bg-primary text-on-primary font-medium">
-          Save
-        </button>
-      </div>
-      {msg && <p className="text-[13px]">{msg}</p>}
-    </section>
-  );
-}

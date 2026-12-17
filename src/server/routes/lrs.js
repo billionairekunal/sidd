@@ -6,7 +6,7 @@ import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
 import { mailChanged } from "../../lib/lrFields.js";
-import { driverOf } from "./bookings.js";
+import { freeNumbers, driverOf } from "./bookings.js";
 
 // The email code (Gmail + PDF) loads only when an LR is mailed, after the answer, so saving an LR stays fast.
 const mailLr = (...a) => import("./lrmail.js").then((m) => m.mailLr(...a));
@@ -101,17 +101,12 @@ function localDateString(date) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-// LR numbers: 01, 02, … 99, 100 (fresh start 16 Dec 2026): highest plain number + 1.
+// LR numbers: 01, 02, … 99, 100 (fresh start 16 Dec 2026): the next number no LR and no Truck Booking holds.
 // Runs inside the create transaction; the lock makes two LRs saved at the same moment wait in
-// turn, so they never get the same number. Old "LR-2611-101" style numbers are ignored.
+// turn, so they never get the same number.
 async function nextLrNumber() {
   await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
-  // Truck Booking numbers (own series, e.g. 90001…) are not part of the book series.
-  // ponytail: the book series would meet the booking series only after ~55,000 more LRs.
-  const r = await db
-    .prepare("SELECT MAX(lr_no::bigint) AS n FROM lrs l WHERE lr_no ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM truck_bookings b WHERE b.lr_no = l.lr_no)")
-    .get();
-  return String(Number(r?.n || 0) + 1).padStart(2, "0");
+  return (await freeNumbers(1))[0];
 }
 
 // Transporter LRs: their own series (NEH-1, NEH-2, …) so our printed LR books stay in order.
@@ -475,6 +470,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const other = category === "other" && {
     company: String(req.body?.otherCompany || "").trim().slice(0, 80),
     vehicleNo: String(req.body?.otherVehicleNo || "").trim().toUpperCase().slice(0, 20),
+    kind: ["local", "line"].includes(req.body?.otherKind) ? req.body.otherKind : null, // Local Other / Line Other
   };
   if (other) {
     const name = String(req.body?.driverName || "").trim().slice(0, 60);
@@ -525,9 +521,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
-           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, driver_name, driver_phone, driver_id)
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
-           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
            COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)))`
       )
@@ -565,6 +561,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         trip?.gstPct ?? null,
         other ? other.company : null,
         other ? other.vehicleNo : null,
+        other ? other.kind : null,
         driver?.driver_name ?? null,
         driver?.driver_phone ?? null,
         driver?.driver_id ?? null,

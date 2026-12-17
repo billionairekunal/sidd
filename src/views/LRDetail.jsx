@@ -82,7 +82,7 @@ export default function LRDetail() {
       <header className="flex justify-between items-start flex-wrap gap-md">
         <div>
           <h1 className="text-3xl font-semibold text-ink-secondary flex items-center gap-3">
-            {lr.lr_no} <CategoryBadge value={lr.category} kind={lr.transporter?.kind} />
+            {lr.lr_no} <CategoryBadge value={lr.category} kind={lr.other_kind || lr.transporter?.kind} />
           </h1>
           <p className="text-on-surface-variant text-sm mt-xs">{lr.lr_date}</p>
         </div>

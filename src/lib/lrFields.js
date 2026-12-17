@@ -1,7 +1,7 @@
 // Shared by the LR print designs (browser) and the emailed LR PDF (server).
-// LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER.
+// LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER / LOCAL OTHER / LINE OTHER.
 export const lrKind = (lr) =>
-  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "other" ? "Other" : "";
+  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
 
 // Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
 export function lrDetails(lr) {

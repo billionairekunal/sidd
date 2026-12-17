@@ -7,7 +7,6 @@ import OfficeHeader from "../components/OfficeHeader";
 import { askConfirm } from "../components/confirm";
 import { useAuth } from "../lib/AuthContext";
 import { LrEmailPanel } from "../components/LrEmail";
-import { BookingSeriesPanel } from "./TruckBooking";
 
 const OwnerOnly = ({ children }) => (useAuth().user?.role === "owner" ? children : null);
 
@@ -26,7 +25,6 @@ export default function Settings() {
       </header>
       <ClientsPanel />
       <LrEmailPanel />
-      <OwnerOnly><BookingSeriesPanel /></OwnerOnly>
       <LrDefaultPanel />
       <LrExtrasPanel />
       <AiKeyPanel />

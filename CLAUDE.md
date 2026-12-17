@@ -46,7 +46,8 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 
 LR status machine lives in `TRANSITIONS` in `src/server/routes/lrs.js`. An LR created **with a
 vehicle** starts **In Transit**; without one it is **Draft** until Office marks it In Transit.
-LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked trucks and transporters have their own series.
+LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked trucks, always the lowest number no LR and no booking holds
+(`freeNumbers` in bookings.js, inside the lock); transporters have their own series.
 
 ## Database notes
 - `DATABASE_URL` must be the Supabase **session pooler, port 5432** (only 15 clients in all: Vercel keeps 3 per
@@ -85,13 +86,13 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
 - **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan (✕ on a photo removes it and its goods lines, `_photo` tag) → 2 VERY IMPORTANT (truck + driver card with "Change driver", consignor, route, From | To, Invoice No.) → 3 consignee → 4 goods → 5 other details (LR Date first; Remarks opens on tap);
   picking a route never changes From / To (route = billing rate, From / To = places). The scan result box shows only when the photo could not be read,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
-  **Blue look**: `data-theme="blue"` on the Layout root (LR Creator login everywhere; Office only on /lrs/new) swaps the `--c-*` / `--r-*` values in globals.css that
+  **Blue look**: `data-theme="blue"` on the Layout root (LR Creator login everywhere; Office only on /lrs/new and /bookings) swaps the `--c-*` / `--r-*` values in globals.css that
   tailwind.config reads; everyone else stays teal. Use `bg-primary`, `text-ink-secondary` etc., never hex teal, in shared screens. Step 1 = two big cards (Scan / Upload Photo, `BigCard`
   in ScanLR); "Continue" in step 2 stops at the first empty must-fill box. Solid icons: `SolidIcon.jsx`.
   Top: a colour strip per type with the chosen type + Back (to the type list); no page title, no tablet-app banner (`TabletAppBanner` kept, unused). "Ref No." is shown as
   "PO No." (column `ref_no`). Packing / Seal boxes and the Scan step's webcam button hidden unless Office ticks them in Settings (`app_meta.lr_form_extras`, `GET/PUT /lrs/extras`). Same setting: default company + From (Settings → New LR default company,
   `client` / `from`), filled in when New LR opens; another company typed, picked or scanned drops its address, GST and From. The Route box always shows (transporter LRs have Trip).
-- **Other LR** (category `other`): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
+- **Other LR** (category `other`; `lrs.other_kind` local / line = Local Other / Line Other, null on older ones): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
   `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,
   never in code) + names and trucks used before. Not in Salaries, not changeable in Change LR.
@@ -182,9 +183,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026, practice LRs deleted); booked 
 - **Email footer** (`src/server/mailFooter.js`): thank you + a tiny black truck, kept minimal (`truckGif.js`, inline cid GIF) under every email; add `truckPicture()`
   to the attachments wherever `footerHtml` is used.
 - **Truck Booking** (`/bookings`, Office + LR Creator; `src/server/routes/bookings.js`, emails `bookingMail.js`): clients that need our
-  LR no., truck and driver BEFORE their invoice / e-way bill. ＋/− trucks → each gets the lowest free number of its own series
-  (`app_meta.booking_series`, default 90001, owner sets it in Settings; the book series skips booking numbers; a cancelled booking's
-  number is reused) + a free truck + driver (truck's own driver, another driver, or "someone else": replacement name + mobile;
+  LR no., truck and driver BEFORE their invoice / e-way bill. The page shows "Next LR No." ＋/− trucks → each gets the next number of the normal LR
+  series (a cancelled booking's number is reused); LRs made meanwhile take the numbers after it. "Scan invoice & make LR" on a booking opens `/lrs/new?booking=<id>` + a free truck + driver (truck's own driver, another driver, or "someone else": replacement name + mobile;
   `driver_id` stays who is paid). One email to the `books` people of LR email (same ON/OFF). New LR finds an open booking by the truck
   (scanned e-way bill Part B or picked) and takes its number / driver (`lrs.driver_name/phone` override the payee on every print).
   "Change truck / driver" until "Truck left" (or the LR leaves In Transit): moves the LR + truck statuses, logs

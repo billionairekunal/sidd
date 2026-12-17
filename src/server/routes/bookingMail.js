@@ -45,7 +45,7 @@ const B_SQL = `SELECT b.*, v.vehicle_no FROM truck_bookings b JOIN vehicles v ON
 // New bookings: one email with all the trucks in a table.
 export async function mailBooked(ids) {
   try {
-    const list = await db.prepare(`${B_SQL} WHERE b.id = ANY(?::int[]) ORDER BY b.lr_no`).all(ids);
+    const list = await db.prepare(`${B_SQL} WHERE b.id = ANY(?::int[]) ORDER BY b.id`).all(ids);
     if (!list.length) return;
     const n = list.length;
     const subject = `Truck details - ${n} truck${n === 1 ? "" : "s"} - LR No. ${list.map((b) => b.lr_no).join(", ")} - ${day()}`;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CarFront, Check, CircleCheck, Hash, Info, Plus, Route, Star, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, CircleCheck, Hash, Info, Plus, Route, Star, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
@@ -12,7 +12,7 @@ import SolidIcon from "../components/SolidIcon";
 import ScanLR from "../components/ScanLR";
 import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
 import { tripNote, truckFree } from "../lib/lrFields";
-import { LR_CATEGORIES, lrType } from "../components/LRCategory";
+import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
 
@@ -49,6 +49,7 @@ const ITEM_COLS = [
 ];
 // Line trips are for SXL or MXL trucks only (axle); other trips for any truck.
 const fits = (r, truck) => !r.axle || (truck && axleOf(truck.vehicle_type) === r.axle);
+const typeOf = (f) => lrType(f.category, f.category === "other" ? f.otherKind : f.transporterKind);
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 const emptyItem = () => ({
@@ -108,6 +109,7 @@ export default function NewLR() {
     consignorGstin: "",
     consigneeGstin: "",
     freightTerms: "To Pay",
+    otherKind: "", // "Other" LRs: "local" or "line"
     otherCompany: "", // "Other" LR: the outside truck, typed by hand
     otherVehicleNo: "",
     otherDriverName: "",
@@ -127,11 +129,27 @@ export default function NewLR() {
 
   // Truck Booking: open bookings. The LR of a booked truck takes the booked LR no. and driver.
   const [bookings, setBookings] = useState([]);
+  const wanted = useRef(null);
   const [skipBooking, setSkipBooking] = useState(null); // booking id the person said "don't use"
   useEffect(() => {
     swr(() => api.vehicles.list(), setVehicles).catch((err) => setError(err.message));
     swr(() => api.clients.list(), setClients).catch((err) => setError(err.message));
-    if (!isTransporterUser) swr(() => api.bookings.open(), setBookings).catch(() => {});
+    // Opened by "Scan invoice" in Truck Booking (?booking=id): that booking's truck, driver and LR no. come by themselves.
+    const want = Number(new URLSearchParams(window.location.search).get("booking"));
+    const gotBookings = (list) => {
+      setBookings(list);
+      const b = want && !wanted.current && list.find((x) => x.id === want);
+      if (b) pickBooking((wanted.current = b));
+    };
+    if (!isTransporterUser) {
+      swr(() => api.bookings.open(), gotBookings)
+        .then((list) => {
+          if (!want || list.some((x) => x.id === want)) return;
+          setForm((f) => ({ ...f, category: "", vehicleId: "" })); // the saved list was old
+          setError("This booking already has its LR, or it was cancelled. See Truck Booking.");
+        })
+        .catch(() => {});
+    }
     if (!isTransporterUser) swr(() => api.lrs.crew(), setCrew).catch(() => {});
     if (!isTransporterUser) swr(() => api.lrs.others(), setOthers).catch(() => {});
     swr(() => api.lrs.extras(), setExtras).catch(() => {});
@@ -152,7 +170,7 @@ export default function NewLR() {
   const own = crewTruck ? ownDriver(crewTruck, crew.drivers) : null;
   // A booking picked from the list: its truck and LR type.
   function pickBooking(b) {
-    setForm((f) => ({ ...f, category: b.category, transporterKind: "", transporterId: "", transporterRateId: "", vehicleId: String(b.vehicle_id) }));
+    setForm((f) => ({ ...f, category: b.category, transporterKind: "", otherKind: "", transporterId: "", transporterRateId: "", vehicleId: String(b.vehicle_id) }));
     byHand("vehicleId");
     setSkipBooking(null);
   }
@@ -274,18 +292,19 @@ export default function NewLR() {
   }
 
   // Switching the LR type drops a vehicle (and transporter / trip) from another type.
-  // type = local | line | transporter-local | transporter-line.
+  // type = local | line | transporter-local | transporter-line | other-local | other-line.
   function setCategory(type) {
-    const category = type.startsWith("transporter") ? "transporter" : type;
-    const transporterKind = category === "transporter" ? type.slice(12) : "";
+    const [category, kind = ""] = type.split("-");
+    const transporterKind = category === "transporter" ? kind : "";
+    const otherKind = category === "other" ? kind : "";
     setForm((f) => {
-      if (lrType(f.category, f.transporterKind) === type) return f;
+      if (typeOf(f) === type) return f;
       const v = vehicles.find((x) => String(x.id) === f.vehicleId);
       const keep = category !== "transporter" && f.category !== "transporter" && !(v && v.category !== category);
-      return { ...f, category, transporterKind, vehicleId: keep ? f.vehicleId : "", transporterId: "", transporterRateId: "" };
+      return { ...f, category, transporterKind, otherKind, vehicleId: keep ? f.vehicleId : "", transporterId: "", transporterRateId: "" };
     });
   }
-  const type = lrType(form.category, form.transporterKind);
+  const type = typeOf(form);
   // Transporters of the chosen kind (Local or Line).
   const ofKind = (transporters || []).filter((t) => t.kind === (form.transporterKind || "local"));
 
@@ -538,13 +557,17 @@ export default function NewLR() {
       <div className="p-lg md:p-xxl space-y-xl max-w-5xl">
       {form.category && <TypeStrip type={type} onBack={isTransporterUser ? null : () => setCategory("")} />}
 
-      {bookings.length > 0 && !booking && <BookingPicker list={bookings} onPick={pickBooking} />}
-
       {!form.category ? (
-        <CategoryChooser onPick={setCategory} />
+        <>
+          {error && vehicles.length > 0 && <p role="alert" className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
+          <CategoryChooser onPick={(t) => (setError(""), setCategory(t))} />
+          {bookings.length > 0 && <BookingPicker list={bookings} onPick={(b) => (setError(""), pickBooking(b))} />}
+        </>
       ) : (
       <>
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
+
+      {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
 
       <form onSubmit={handleSubmit} className="space-y-lg">
 
@@ -648,7 +671,6 @@ export default function NewLR() {
             </Field>
             )}
           </div>
-          {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
           {crewTruck && (
             !crewTruck.away && own.name && !changingDriver ? (
               // The truck's own driver, with one clear button when he is not available today.
@@ -1087,39 +1109,45 @@ function TripMoney({ trip, gstPct, weightKg, showMoney }) {
   );
 }
 
-// Truck Booking: this LR takes the booked number and driver.
+// Truck Booking: this LR takes the booked number, truck and driver.
 function BookingNote({ b, onSkip }) {
   return (
-    <div className="rounded-lg border border-[#bfdbfe] bg-[#eff6ff] px-md py-sm text-[13.5px] text-[#1e3a8a] flex flex-wrap items-center gap-x-lg gap-y-1">
-      <span className="font-bold">Truck Booking · LR No. {b.lr_no}</span>
-      <span>
-        Driver {b.driver_name} · {b.driver_phone}
-      </span>
-      <span className="text-[12.5px]">This LR gets number {b.lr_no} and this driver.</span>
-      <button type="button" onClick={onSkip} className="ml-auto text-[12.5px] font-semibold underline">
+    <section aria-label={`Booked LR ${b.lr_no}`} className="btn-blue rounded-[22px] px-5 pt-4 pb-2 sm:pb-4 flex items-center gap-x-5 flex-wrap">
+      <div>
+        <p className="text-[12px] font-semibold text-white/80">Booked LR No.</p>
+        <p className="text-[34px] leading-none font-extrabold">{b.lr_no}</p>
+      </div>
+      <div className="min-w-0 flex-1 border-l border-white/25 pl-5">
+        <p className="text-[17px] font-bold whitespace-nowrap">{b.vehicle_no}</p>
+        <p className="text-[14px] text-white/90">{b.driver_name}</p>
+        <p className="text-[14px] text-white/90">{b.driver_phone}</p>
+      </div>
+      <button type="button" onClick={onSkip} className="w-full sm:w-auto min-h-11 text-left text-[13px] font-semibold underline text-white/90">
         Don't use this booking
       </button>
-    </div>
+    </section>
   );
 }
 
-// Open bookings waiting for their invoice: tap one to make its LR (or just scan the e-way bill).
+// Booked trucks waiting for the client's invoice: tap one to make its LR.
 function BookingPicker({ list, onPick }) {
   return (
-    <section className="rounded-xl border border-[#bfdbfe] bg-[#f5f9ff] p-md space-y-sm">
-      <p className="text-sm font-semibold text-[#1e3a8a]">
-        Truck Booking — {list.length} truck{list.length === 1 ? "" : "s"} waiting for the invoice. Scan the e-way bill (the truck no. finds its booking) or tap one:
-      </p>
-      <div className="flex flex-wrap gap-2">
+    <section className="space-y-md max-w-4xl">
+      <h2 className="text-lg font-semibold text-ink-secondary">Booked LRs, waiting for invoice ({list.length})</h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {list.map((b) => (
           <button
             key={b.id}
             type="button"
             onClick={() => onPick(b)}
-            className="rounded-lg border border-[#93c5fd] bg-white px-3 py-1.5 text-left text-[13px] hover:border-primary"
+            className="rounded-[20px] border border-hairline bg-white px-4 py-3 text-left flex items-center gap-4 hover:border-primary active:scale-[0.98] transition"
           >
-            <span className="font-bold text-[#1e3a8a]">{b.lr_no}</span> · {b.vehicle_no}
-            <span className="block text-[11.5px] text-on-surface-variant">{b.driver_name}</span>
+            <span className="min-w-[52px] h-[52px] px-2 rounded-[16px] bg-primary-container text-primary text-[20px] font-extrabold flex items-center justify-center">{b.lr_no}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-bold text-ink-secondary">{b.vehicle_no}</span>
+              <span className="block text-[13px] text-on-surface-variant truncate">{b.driver_name}</span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-primary shrink-0" strokeWidth={2.6} />
           </button>
         ))}
       </div>
@@ -1129,7 +1157,7 @@ function BookingPicker({ list, onPick }) {
 
 // Top of the form: the chosen LR type on its own colour strip, with a Back arrow to the type list.
 function TypeStrip({ type, onBack }) {
-  const c = LR_CATEGORIES.find((x) => x.value === type);
+  const c = typeInfo(type);
   if (!c) return null;
   return (
     <div role="status" aria-label={`LR type: ${c.label}`} className={`rounded-xl px-md py-sm md:px-lg flex items-center gap-md shadow-sm min-h-[72px] ${c.strip}`}>
@@ -1144,27 +1172,47 @@ function TypeStrip({ type, onBack }) {
   );
 }
 
-// First step of a new LR: the LR types.
+// First step of a new LR: the LR types. "Other" opens its two kinds.
 function CategoryChooser({ onPick }) {
+  const [others, setOthers] = useState(false);
   return (
     <section className="space-y-md">
-      <h2 className="text-lg font-semibold text-ink-secondary">What kind of LR is this?</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-lg max-w-4xl">
-        {LR_CATEGORIES.map((c) => (
+      <div className="flex items-center gap-3">
+        {others && (
+          <button type="button" onClick={() => setOthers(false)} aria-label="Back" title="Back" className="w-11 h-11 rounded-[999px] bg-white border border-hairline text-primary flex items-center justify-center shrink-0 active:scale-95 transition">
+            <ArrowLeft className="w-6 h-6" strokeWidth={2.5} />
+          </button>
+        )}
+        <h2 className="text-lg font-semibold text-ink-secondary">{others ? "Which Other LR?" : "What kind of LR is this?"}</h2>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl">
+        {(others ? OTHER_KINDS : LR_CATEGORIES).map((c) => (
           <button
             key={c.value}
             type="button"
-            onClick={() => onPick(c.value)}
-            className={`group text-left rounded-xl border-2 ${c.tile} hover:shadow-md hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-primary focus:outline-none p-xl flex items-center gap-lg transition`}
+            onClick={() => (c.value === "other" ? setOthers(true) : onPick(c.value))}
+            className={`text-left rounded-[26px] border-[1.5px] ${c.tile} shadow-[0_6px_14px_-8px_rgb(30_60_140/0.35)] hover:-translate-y-0.5 active:scale-[0.98] focus-visible:ring-4 focus-visible:ring-primary/40 focus:outline-none pl-4 pr-4 min-h-[92px] flex items-center gap-4 sm:gap-5 transition`}
           >
-            <span className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 shadow-sm ${c.tileIcon}`}>
-              <c.Icon className="w-7 h-7" strokeWidth={2} />
+            <span className={`w-[80px] h-[66px] rounded-[22px] flex items-center justify-center shrink-0 ${c.tileIcon}`}>
+              {c.Icon === Route ? <RouteIcon /> : <c.Icon className="w-11 h-11" strokeWidth={2.2} />}
             </span>
-            <span className="block min-w-0 text-2xl font-extrabold text-ink-secondary">{c.label}</span>
+            <span className="block min-w-0 flex-1 text-[21px] sm:text-[23px] leading-tight font-extrabold text-ink-secondary">{c.label}</span>
+            <ChevronRight className={`w-7 h-7 shrink-0 !bg-transparent ${c.tileIcon}`} strokeWidth={3} aria-hidden="true" />
           </button>
         ))}
       </div>
     </section>
+  );
+}
+
+// Two pins joined by a winding road (Line).
+function RouteIcon() {
+  return (
+    <svg viewBox="0 0 48 40" className="w-[58px] h-[48px]" fill="none" aria-hidden="true">
+      <path d="M8 30.5c0 3 1.5 4.5 4 4.5h20a5.5 5.5 0 0 0 0-11H24a4 4 0 0 1 0-8h7" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      <path fill="currentColor" fillRule="evenodd" d="M8.5 9a7 7 0 0 0-7 7c0 5 5 9.5 6 11.8a1.1 1.1 0 0 0 2 0c1-2.3 6-6.8 6-11.8a7 7 0 0 0-7-7zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6z" />
+      <path fill="currentColor" fillRule="evenodd" d="M39 1a7 7 0 0 0-7 7c0 5 5 9.5 6 11.8a1.1 1.1 0 0 0 2 0c1-2.3 6-6.8 6-11.8a7 7 0 0 0-7-7zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6z" />
+    </svg>
   );
 }
 

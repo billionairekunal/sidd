@@ -495,6 +495,8 @@ ALTER TABLE lrs ADD CONSTRAINT lrs_category_check CHECK (category IN ('line', 'l
 -- "Other" LR: an outside truck (all ours busy) typed on New LR; no vehicles row, the driver is lrs.driver_name / phone.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_company text;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_vehicle_no text;
+-- Local Other / Line Other; NULL = made before the two kinds (17 Dec 2026), shown as plain Other.
+ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_kind text CHECK (other_kind IN ('local', 'line'));
 CREATE INDEX IF NOT EXISTS lrs_transporter_id ON lrs (transporter_id);
 ALTER TABLE transporters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transporter_rates ENABLE ROW LEVEL SECURITY;
@@ -705,7 +707,7 @@ CREATE TABLE IF NOT EXISTS proof_requests (
 );
 ALTER TABLE proof_requests ENABLE ROW LEVEL SECURITY;
 -- Truck Booking: some clients want our LR no., truck and driver BEFORE they make their invoice and
--- e-way bill. A booking holds an LR no. of its own series (app_meta booking_series); the LR made later
+-- e-way bill. A booking holds the next LR no. (same series as all LRs); the LR made later
 -- from the invoice takes that number, truck and driver. status: booked → lr (LR made) → left (locked).
 -- driver_id = who is paid (the truck's driver even when he sends a replacement); driver_name / phone =
 -- who actually drives. A cancelled booking is deleted, so its number is used again.

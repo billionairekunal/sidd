@@ -201,8 +201,8 @@ export default function Layout({ children }) {
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
   const roleKey = isOffice ? "office" : user?.role;
   const canSearch = isOffice || user?.role === "creator" || user?.role === "transporter";
-  // The blue look: everything in the LR Creator login, and the New LR screen for Office.
-  const blue = user?.role === "creator" || (isOffice && pathname === "/lrs/new");
+  // The blue look: everything in the LR Creator login, and the New LR and Truck Booking screens for Office.
+  const blue = user?.role === "creator" || (isOffice && ["/lrs/new", "/bookings"].includes(pathname));
   const groups = NAV_BY_ROLE[roleKey] || NAV_BY_ROLE.office;
   const bottomTabs = BOTTOM_TABS[roleKey] || BOTTOM_TABS.office;
   const isActive = (item) => (item.match ? item.match(pathname) : pathname === item.to);
