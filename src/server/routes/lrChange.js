@@ -2,11 +2,11 @@ import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
 import { axleOf } from "../../lib/billing.js";
-import { LR_REASONS } from "../../lib/lrFields.js";
+import { LR_REASONS, lrKind } from "../../lib/lrFields.js";
 import { getFull, money } from "./lrs.js";
 import { crew, driverOf, truckProblem } from "./bookings.js";
 
-// "Change LR" (LR page / History): truck, driver, invoice, e-way bill, goods or receiving company changed after the LR
+// "Change LR" (LR page / History): truck (Other LR: its kind, company, truck no.), driver, invoice, e-way bill, goods or receiving company changed after the LR
 // was made. The LR keeps its number. One lr_changes row (BEFORE → AFTER + reason) and one email with the REVISED PDF.
 const who = { roles: ["owner", "dispatcher", "creator"] };
 
@@ -27,6 +27,8 @@ const goodsText = (items) =>
 
 // What people read: [label, before, after]
 const view = (lr) => [
+  ["LR Type", lrKind(lr)],
+  ["Truck Owner", lr.other_company], // Other LR only
   ["Truck No.", lr.vehicle?.vehicle_no],
   ["Driver", lr.driver?.name || lr.vehicle?.driver_name],
   ["Driver Mobile", lr.driver?.phone || lr.vehicle?.driver_phone],
@@ -96,17 +98,34 @@ export const changeLr = route(who, async (req, res) => {
       const lr = await getFull(id);
       if (!lr) throw fail("LR not found", 404);
       if (!["Draft", "In Transit"].includes(lr.status)) throw fail(`LR ${lr.lr_no} is ${lr.status}, so it can't be changed any more.`);
-      if (lr.category === "other") throw fail(`LR ${lr.lr_no} is an Other LR (outside truck): it can't be changed here.`);
       if (lr.bill_id) throw fail(`LR ${lr.lr_no} is already on a bill. The office must remove that bill first.`);
       if (b.seen && b.seen !== lr.updated_at) throw fail("Somebody else changed this LR just now. Open it again to see the newest.", 409);
       const booking = await db.prepare("SELECT * FROM truck_bookings WHERE lr_id = ?").get(id);
 
+      // ---- Other LR (outside truck, typed): Local / Line Other, company, truck no., driver and mobile
+      const other = lr.category === "other";
+      let out = { other_kind: lr.other_kind, other_company: lr.other_company, other_vehicle_no: lr.other_vehicle_no };
+      if (other) {
+        if (Number(b.vehicleId)) throw fail("An Other LR has no truck of ours.");
+        out = {
+          other_kind: has("otherKind") ? (["local", "line"].includes(b.otherKind) ? b.otherKind : lr.other_kind) : lr.other_kind,
+          other_company: has("otherCompany") ? str(b.otherCompany, 80) : lr.other_company,
+          other_vehicle_no: has("otherVehicleNo") ? str(b.otherVehicleNo, 20).toUpperCase() : lr.other_vehicle_no,
+        };
+        if (!out.other_company || !out.other_vehicle_no) throw fail("Type the truck owner's company and the truck number.");
+      }
+
       // ---- truck and driver
-      const vehicleId = Number(b.vehicleId) || lr.vehicle_id;
+      const vehicleId = other ? null : Number(b.vehicleId) || lr.vehicle_id;
       const truckChanged = vehicleId !== lr.vehicle_id;
       const truck = truckChanged ? await checkTruck(lr, vehicleId, booking) : lr.vehicle;
       let d = { driver_id: lr.driver_id, driver_name: lr.driver_name, driver_phone: lr.driver_phone };
-      if (has("driverName")) {
+      if (other && has("driverName")) {
+        const name = str(b.driverName, 60);
+        const phone = String(b.driverPhone || "").replace(/\D/g, "").slice(-10);
+        if (!name || phone.length < 10) throw fail("Type the driver's name and 10-digit mobile number.");
+        d = { driver_id: null, driver_name: name, driver_phone: phone };
+      } else if (has("driverName")) {
         if (!vehicleId) throw fail("Pick the truck first.");
         const [x, err] = await driverOf(vehicleId, b);
         if (err) throw fail(err);
@@ -134,14 +153,14 @@ export const changeLr = route(who, async (req, res) => {
         .prepare(
           `UPDATE lrs SET vehicle_id = ?, driver_id = ?, driver_name = ?, driver_phone = ?, invoice_no = ?, invoice_date = ?, invoice_value = ?,
              invoice_tax = ?, invoice_total = ?, eway_bill_no = ?, consignee_name = ?, consignee_address = ?, consignee_gstin = ?, to_location = ?,
-             route_id = ?, status = ?, updated_at = ${NOW} WHERE id = ?`
+             route_id = ?, status = ?, other_kind = ?, other_company = ?, other_vehicle_no = ?, updated_at = ${NOW} WHERE id = ?`
         )
         .run(
           vehicleId || null, d.driver_id, d.driver_name, d.driver_phone, invoiceNo, date || null, value, tax, total,
           has("ewayBillNo") ? str(b.ewayBillNo, 60) || null : lr.eway_bill_no, consignee, party("consigneeAddress", "consignee_address"),
           party("consigneeGstin", "consignee_gstin", gst), to,
           to === lr.to_location ? lr.route_id : null, // another place = another rate: Billing finds the route again
-          starts ? "In Transit" : lr.status, id
+          starts ? "In Transit" : lr.status, out.other_kind, out.other_company, out.other_vehicle_no, id
         );
       if (Array.isArray(b.items)) {
         const keep = items.map((i) => i.id).filter(Boolean);

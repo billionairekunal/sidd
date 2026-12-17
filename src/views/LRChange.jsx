@@ -33,6 +33,7 @@ export default function LRChange() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [others, setOthers] = useState({ companies: [], trucks: [] }); // Other LR: companies + trucks used before
 
   useEffect(() => {
     (async () => {
@@ -44,12 +45,14 @@ export default function LRChange() {
         c.trucks = (t?.vehicles || []).filter((v) => v.id === l.vehicle_id || !axle || axleOf(v.vehicle_type) === axle).map((v) => ({ ...v, status: "Available", category: "transporter" }));
         c.drivers = [];
       }
+      if (l.category === "other") api.lrs.others().then(setOthers).catch(() => {});
       setLr(l);
       setCrew(c);
       setDriver(pickFor(c.drivers, l.driver_id, l.driver?.name || l.vehicle?.driver_name, l.driver?.phone || l.vehicle?.driver_phone));
       setItems(l.items.map(toItem));
       setF({
         vehicleId: s(l.vehicle_id), invoiceNo: s(l.invoice_no), invoiceDate: s(l.invoice_date).slice(0, 10), invoiceValue: s(l.invoice_value), invoiceTax: s(l.invoice_tax),
+        otherKind: s(l.other_kind), otherCompany: s(l.other_company), otherVehicleNo: s(l.other_vehicle_no), driverName: s(l.driver?.name), driverPhone: s(l.driver?.phone),
         ewayBillNo: s(l.eway_bill_no), consigneeName: s(l.consignee_name), consigneeAddress: s(l.consignee_address), consigneeGstin: s(l.consignee_gstin), toLocation: s(l.to_location),
       });
     })().catch((e) => setError(e.message));
@@ -67,6 +70,13 @@ export default function LRChange() {
   }
 
   const hired = lr.category === "transporter";
+  const other = lr.category === "other";
+  // Other LR: a truck typed before brings its company and driver.
+  function pickOtherTruck(e) {
+    const v = e.target.value.toUpperCase();
+    const t = others.trucks.find((x) => x.vehicle_no.replace(/[^A-Z0-9]/g, "") === v.replace(/[^A-Z0-9]/g, ""));
+    setF((x) => ({ ...x, otherVehicleNo: v, ...(t && v !== s(lr.other_vehicle_no) && { otherCompany: t.company || x.otherCompany, driverName: t.driver_name || x.driverName, driverPhone: t.driver_phone || x.driverPhone }) }));
+  }
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const truck = crew.trucks.find((t) => String(t.id) === f.vehicleId);
   const trucks = crew.trucks.filter((t) => t.id === lr.vehicle_id || (t.category === lr.category && truckFree(t) && !t.booked));
@@ -92,17 +102,19 @@ export default function LRChange() {
 
   async function save() {
     setError("");
-    const bad = f.vehicleId && driverChanged && driverProblem(driver);
+    const bad = other
+      ? !f.otherCompany.trim() || !f.otherVehicleNo.trim() ? "Type the truck owner's company and the truck number." : !f.driverName.trim() || f.driverPhone.replace(/\D/g, "").length < 10 ? "Type the driver's name and 10-digit mobile number." : ""
+      : f.vehicleId && driverChanged && driverProblem(driver);
     if (bad) return setError(bad);
     if (!reason.trim()) return setError("Pick or type the reason for the change.");
     setSaving(true);
     try {
       const oldNos = uniq(lr.items.map((i) => s(i.invoice_no)));
-      const { vehicleId, invoiceNo, invoiceValue, ...rest } = f;
+      const { vehicleId, invoiceNo, invoiceValue, otherKind, otherCompany, otherVehicleNo, driverName, driverPhone, ...rest } = f;
       await api.lrs.change(id, {
         ...rest,
         vehicleId: Number(vehicleId) || null,
-        ...(driverChanged && vehicleId ? driverBody(driver) : {}),
+        ...(other ? { otherKind: otherKind || null, otherCompany, otherVehicleNo, driverName, driverPhone } : driverChanged && vehicleId ? driverBody(driver) : {}),
         // Several invoices: keep only the numbers that are not in the goods lines; the lines bring theirs.
         invoiceNo: many ? uniq(s(lr.invoice_no).split(",")).filter((n) => !oldNos.includes(n)).join(", ") : invoiceNo,
         ...(lineValues ? {} : { invoiceValue }),
@@ -120,6 +132,29 @@ export default function LRChange() {
   const value = lineValues ? items.reduce((a, i) => a + num(i.invoiceValue), 0) : num(f.invoiceValue);
   return (
     <Shell lr={lr}>
+      {other ? (
+      <Card title="Outside truck and driver">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Which Other LR">
+          {[["local", "Local Other"], ["line", "Line Other"]].map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={f.otherKind === k} onClick={() => setF((x) => ({ ...x, otherKind: k }))} className={`min-h-11 px-5 rounded-full border-2 font-bold text-[14px] ${f.otherKind === k ? "bg-primary border-primary text-white" : "bg-surface border-hairline text-ink-secondary"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
+          <Field label="Truck owner's company">
+            <input className="input" list="other-companies" autoComplete="off" value={f.otherCompany} onChange={set("otherCompany")} maxLength={80} />
+            <datalist id="other-companies">{others.companies.map((n) => <option key={n} value={n} />)}</datalist>
+          </Field>
+          <Field label="Truck number">
+            <input className="input uppercase" list="other-trucks" autoComplete="off" value={f.otherVehicleNo} onChange={pickOtherTruck} maxLength={20} />
+            <datalist id="other-trucks">{others.trucks.map((t) => <option key={t.vehicle_no} value={t.vehicle_no}>{[t.company, t.driver_name].filter(Boolean).join(" · ")}</option>)}</datalist>
+          </Field>
+          <Field label="Driver name"><input className="input" value={f.driverName} onChange={set("driverName")} maxLength={60} /></Field>
+          <Field label="Driver mobile"><input className="input" inputMode="tel" value={f.driverPhone} onChange={set("driverPhone")} maxLength={14} /></Field>
+        </div>
+      </Card>
+      ) : (
       <Card title="Truck and driver">
         <div className="max-w-sm">
           <Field label="Truck">
@@ -139,6 +174,7 @@ export default function LRChange() {
         {truckChanged && truck?.away && <Note>{truck.vehicle_no} has no driver now: its driver is on a trip with {truck.away.vehicle_no}.</Note>}
         {truckChanged && lr.vehicle && <Note>{lr.vehicle.vehicle_no} comes off this trip and {truck?.vehicle_no} goes on it.</Note>}
       </Card>
+      )}
 
       <Card title="Invoice and e-way bill">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-md">
