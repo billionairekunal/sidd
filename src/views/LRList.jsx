@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Truck, IndianRupee, FileText, AlertTriangle } from "lucide-react";
+import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
@@ -11,6 +11,33 @@ import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
 import { lrCanChange } from "../lib/lrFields";
 
 const STATUS_TABS = ["All", "Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
+// Same colours as StatusBadge.
+const STATUS_DOT = { Draft: "#94a3b8", "In Transit": "#2563eb", Delivered: "#0e8fa8", Paid: "#16a34a", Disputed: "#dc2626", Cancelled: "#1f2b37" };
+
+// One filter: its name, then its choices (one line that slides sideways on phones).
+function FilterRow({ label, wrap, children }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-[13px] font-bold text-ink-secondary">{label}</p>
+      <div className={wrap ? "flex" : "flex gap-2 overflow-x-auto no-scrollbar -mx-md px-md md:mx-0 md:px-0 md:flex-wrap"}>{children}</div>
+    </div>
+  );
+}
+
+function Chip({ on, onClick, activeCls, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 h-10 px-4 rounded-full border text-[14px] font-semibold transition active:scale-[0.97] ${
+        on ? `${activeCls} shadow-sm` : "bg-surface-bright border-hairline text-on-surface-variant hover:bg-surface-container"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
 
 export default function LRList() {
   const router = useRouter();
@@ -42,86 +69,85 @@ export default function LRList() {
     if (isOffice) swr(() => api.lrs.summary(), setSummary).catch(() => {});
   }, [result, isOffice]);
 
+  const pick = (set) => (v) => (set(v), setPage(1)); // every filter change goes back to page 1
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));
 
   return (
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
       <div className="p-lg md:p-xxl space-y-xl">
-      <header>
-        <h1 className="text-3xl font-semibold text-ink-secondary">History</h1>
-        <p className="text-on-surface-variant text-sm mt-xs">({result.total} total records found)</p>
+      <header className="flex items-end justify-between gap-md">
+        <div>
+          <h1 className="text-3xl font-semibold text-ink-secondary">History</h1>
+          <p className="text-on-surface-variant text-sm mt-xs">Every lorry receipt, newest first</p>
+        </div>
+        <span className="shrink-0 rounded-full bg-primary-fixed text-primary-deep text-sm font-bold px-3.5 py-1.5">
+          {result.total} {result.total === 1 ? "LR" : "LRs"}
+        </span>
       </header>
 
       {error && <p className="text-error">{error}</p>}
 
-      <section className="bg-surface rounded-xl border border-hairline p-lg space-y-md">
-        <div className="flex gap-sm overflow-x-auto no-scrollbar -mx-lg px-lg md:mx-0 md:px-0 md:flex-wrap">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => {
-                setStatus(tab);
-                setPage(1);
-              }}
-              className={`shrink-0 whitespace-nowrap px-md py-xs rounded-full text-sm font-medium border transition-colors ${
-                status === tab
-                  ? "bg-primary-fixed border-primary text-primary-deep"
-                  : "border-hairline text-on-surface-variant hover:bg-surface-container"
-              }`}
-            >
-              {tab}
+      <section className="bg-surface rounded-[20px] border border-hairline shadow-[0_1px_3px_rgb(8_22_78/0.06)] p-md md:p-lg space-y-lg">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-ink-mute pointer-events-none" aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search LRs"
+            placeholder="Search LR no., company or invoice"
+            value={search}
+            onChange={(e) => pick(setSearch)(e.target.value)}
+            className="w-full h-12 rounded-[14px] border border-hairline bg-surface-container-low pl-12 pr-12 text-[15px] focus:bg-surface-bright focus:outline-none focus:ring-2 focus:ring-primary [&::-webkit-search-cancel-button]:hidden"
+          />
+          {search && (
+            <button type="button" aria-label="Clear search" onClick={() => pick(setSearch)("")} className="absolute right-2 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full grid place-items-center text-ink-mute hover:bg-surface-container">
+              <X className="w-[18px] h-[18px]" />
             </button>
-          ))}
+          )}
         </div>
-        <div className="flex flex-wrap gap-md items-center">
-          <div className="inline-flex flex-wrap rounded-lg border border-hairline p-0.5 bg-surface-container-low">
-            {[{ value: "", label: "All types" }, ...LR_CATEGORIES].map((c) => (
-              <button
-                key={c.value}
-                onClick={() => {
-                  setCategory(c.value);
-                  setPage(1);
-                }}
-                aria-pressed={category === c.value}
-                className={`px-md py-1.5 rounded-md text-sm font-medium ${
-                  category === c.value ? "bg-primary text-on-primary" : "text-on-surface-variant hover:text-ink-secondary"
-                }`}
-              >
-                {c.label}
-              </button>
+
+        <FilterRow label="Status">
+          {STATUS_TABS.map((tab) => (
+            <Chip key={tab} on={status === tab} onClick={() => pick(setStatus)(tab)} activeCls="btn-blue border-transparent">
+              {tab !== "All" && <span className="w-2 h-2 rounded-full" style={{ background: status === tab ? "#fff" : STATUS_DOT[tab] }} />}
+              {tab}
+            </Chip>
+          ))}
+        </FilterRow>
+
+        <FilterRow label="LR type">
+          {[{ value: "", label: "All types" }, ...LR_CATEGORIES].map((c) => (
+            <Chip key={c.value} on={category === c.value} onClick={() => pick(setCategory)(c.value)} activeCls={c.tile ? `${c.tile} text-ink-secondary` : "btn-blue border-transparent"}>
+              {c.Icon && (
+                <span className={`w-6 h-6 -ml-1.5 rounded-full grid place-items-center ${category === c.value ? c.tileIcon : "bg-surface-container text-ink-mute"}`}>
+                  <c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} />
+                </span>
+              )}
+              {c.label}
+            </Chip>
+          ))}
+        </FilterRow>
+
+        <FilterRow label="Date" wrap>
+          <div className="grid grid-cols-2 gap-sm w-full md:max-w-md">
+            {[["From", dateFrom, setDateFrom], ["To", dateTo, setDateTo]].map(([l, v, set]) => (
+              <label key={l} className={`flex flex-col justify-center h-[58px] rounded-[14px] border px-3 ${v ? "border-primary bg-primary-fixed/40" : "border-hairline bg-surface-container-low"}`}>
+                <span className="text-[12px] font-semibold text-ink-mute leading-none">{l}</span>
+                <input type="date" aria-label={`${l} date`} value={v} onChange={(e) => pick(set)(e.target.value)} className="w-full min-w-0 mt-1 bg-transparent text-[15px] font-medium text-ink-secondary focus:outline-none" />
+              </label>
             ))}
           </div>
-          <input
-            type="text"
-            placeholder="Search by LR, Consignor, or Invoice…"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            className="basis-full md:basis-auto flex-1 md:min-w-[220px] h-11 md:h-auto border border-hairline rounded-lg py-sm px-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setPage(1);
-            }}
-            className="flex-1 min-w-0 md:flex-none border border-hairline rounded-lg py-sm px-md text-sm"
-          />
-          <span className="text-on-surface-variant text-sm">to</span>
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setPage(1);
-            }}
-            className="flex-1 min-w-0 md:flex-none border border-hairline rounded-lg py-sm px-md text-sm"
-          />
-        </div>
+        </FilterRow>
+
+        {(status !== "All" || category || dateFrom || dateTo || search) && (
+          <button
+            type="button"
+            onClick={() => (setStatus("All"), setCategory(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+          >
+            <RotateCcw className="w-4 h-4" /> Clear all filters
+          </button>
+        )}
       </section>
 
       <section className="bg-surface rounded-xl border border-hairline overflow-hidden">
