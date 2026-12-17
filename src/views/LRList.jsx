@@ -7,6 +7,7 @@ import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import Select from "../components/Select";
+import RangeCalendar, { ymd } from "../components/RangeCalendar";
 import OfficeHeader from "../components/OfficeHeader";
 import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
 import { lrCanChange } from "../lib/lrFields";
@@ -27,7 +28,6 @@ const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "
 }));
 
 // Date filter: quick ranges, or "Pick dates" for any From / To.
-const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function rangeDates(v) {
   const t = new Date();
   const day = (n) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + n);
@@ -51,10 +51,10 @@ const RANGE_OPTIONS = [
   ["custom", "Pick dates…"],
 ].map(([value, label]) => ({ value, label, icon: calIcon(value ? "bg-primary-fixed text-primary-deep" : "bg-surface-container text-ink-mute") }));
 
-// A big date box: shows "16 Dec 2026"; the whole box opens the phone's / browser's calendar.
-function DateBox({ label, value, onChange, min, max }) {
+// A big date box: shows "16 Dec 2026"; tapping opens our calendar.
+function DateBox({ label, value, onClick }) {
   return (
-    <div className={`relative h-[58px] rounded-[14px] border bg-white px-3 flex items-center gap-2.5 shadow-[0_1px_2px_rgb(8_22_78/0.06)] focus-within:ring-2 focus-within:ring-primary/20 ${value ? "border-primary" : "border-hairline"}`}>
+    <button type="button" onClick={onClick} aria-label={`${label} date`} className={`h-[58px] w-full rounded-[14px] border bg-white px-3 flex items-center gap-2.5 text-left shadow-[0_1px_2px_rgb(8_22_78/0.06)] active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${value ? "border-primary" : "border-hairline"}`}>
       <span className="w-9 h-9 rounded-[10px] grid place-items-center bg-primary-fixed text-primary-deep shrink-0">
         <CalendarDays className="w-[18px] h-[18px]" />
       </span>
@@ -62,17 +62,7 @@ function DateBox({ label, value, onChange, min, max }) {
         <span className="block text-[12px] font-semibold text-ink-mute leading-none">{label}</span>
         <span className={`block mt-1 text-[15px] truncate ${value ? "font-bold text-ink-secondary" : "font-medium text-ink-mute"}`}>{value ? niceDate(value) : "Pick a date"}</span>
       </span>
-      <input
-        type="date"
-        aria-label={`${label} date`}
-        value={value}
-        min={min}
-        max={max}
-        onChange={(e) => onChange(e.target.value)}
-        onClick={(e) => { try { e.currentTarget.showPicker(); } catch {} }}
-        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-      />
-    </div>
+    </button>
   );
 }
 
@@ -93,6 +83,7 @@ export default function LRList() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [range, setRange] = useState(""); // a RANGE_OPTIONS value
+  const [cal, setCal] = useState(false); // our calendar open
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState({ data: [], total: 0, pageSize: 10 });
@@ -119,7 +110,8 @@ export default function LRList() {
   const pick = (set) => (v) => (set(v), setPage(1)); // every filter change goes back to page 1
   const pickRange = (v) => {
     setRange(v);
-    if (v !== "custom") {
+    if (v === "custom") setCal(true);
+    else {
       const [f, t] = v ? rangeDates(v) : ["", ""];
       setDateFrom(f);
       setDateTo(t);
@@ -177,8 +169,8 @@ export default function LRList() {
         </div>
         {range === "custom" ? (
           <div className="grid grid-cols-2 gap-sm md:gap-md md:max-w-xl">
-            <DateBox label="From" value={dateFrom} max={dateTo || undefined} onChange={pick(setDateFrom)} />
-            <DateBox label="To" value={dateTo} min={dateFrom || undefined} onChange={pick(setDateTo)} />
+            <DateBox label="From" value={dateFrom} onClick={() => setCal(true)} />
+            <DateBox label="To" value={dateTo} onClick={() => setCal(true)} />
           </div>
         ) : (
           range && (
@@ -198,6 +190,14 @@ export default function LRList() {
           </button>
         )}
       </section>
+      {cal && (
+        <RangeCalendar
+          from={dateFrom}
+          to={dateTo}
+          onClose={() => setCal(false)}
+          onDone={(f, t) => (setDateFrom(f), setDateTo(t), setPage(1), setCal(false), !f && setRange(""))}
+        />
+      )}
 
       <section className="bg-surface rounded-xl border border-hairline overflow-hidden">
         {/* Phones: card list */}

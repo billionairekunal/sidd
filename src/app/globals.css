@@ -131,3 +131,9 @@ body {
   background-color: #fde8e8 !important;
   box-shadow: 0 0 0 2px rgb(220 38 38 / 0.35) !important;
 }
+
+/* RangeCalendar: slides up from the bottom. */
+@keyframes sheetUp {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
