@@ -382,7 +382,7 @@ export default function NewLR() {
   }
 
   // photoIndex 0 = first photo: it may overwrite the form. Later photos (more tax invoices for the
-  // same truck) only fill empty boxes, add their goods lines and add their taxes.
+  // same truck) only fill empty boxes, add their invoice / e-way bill numbers, goods lines and taxes.
   function applyScan({ legible, fields, items: scannedItems, unclearFields }, photoIndex = 0, photoId = null) {
     const first = photoIndex === 0;
     const form = formRef.current;
@@ -466,9 +466,9 @@ export default function NewLR() {
     setForm((f) => {
       const next = { ...f };
       for (const [k, v] of Object.entries(patch)) {
-        if (k === "invoiceNo" && !first && String(f.invoiceNo || "").trim()) {
-          const have = f.invoiceNo.split(",").map((x) => x.trim());
-          if (!have.includes(String(v).trim())) next.invoiceNo = [...have, String(v).trim()].join(", ");
+        if ((k === "invoiceNo" || k === "ewayBillNo") && !first && String(f[k] || "").trim()) {
+          const have = f[k].split(",").map((x) => x.trim());
+          if (!have.includes(String(v).trim())) next[k] = [...have, String(v).trim()].join(", ");
         } else if (first || (k !== "lrDate" && !String(f[k] || "").trim())) next[k] = v;
       }
       if (fields.taxAmount) {
@@ -708,15 +708,6 @@ export default function NewLR() {
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
           <div className="border-t border-hairline" aria-hidden="true" />
-              <Field icon="user" label="Consignor Name" ai={aiFilled.has("consignorName")}>
-                <ClientCombobox
-                  value={form.consignorName}
-                  onChange={(v) => updateField("consignorName", v)}
-                  onPick={applyClient}
-                  clients={clients}
-                  required
-                />
-              </Field>
           {/* Always there; a transporter LR has its Trip instead. */}
           {form.category !== "transporter" && (
             <div>
@@ -785,12 +776,26 @@ export default function NewLR() {
               />
             </Field>
           </div>
-          <Field icon="doc" label="Invoice No." ai={aiFilled.has("invoiceNo")}>
-            <span className="relative block">
-            <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-mute pointer-events-none" aria-hidden="true" />
-            <input className="input !pl-11" value={form.invoiceNo} onChange={(e) => updateField("invoiceNo", e.target.value)} placeholder="Tax invoice number" />
-            </span>
+          <Field icon="user" label="Consignor Name" ai={aiFilled.has("consignorName")}>
+            <ClientCombobox
+              value={form.consignorName}
+              onChange={(v) => updateField("consignorName", v)}
+              onPick={applyClient}
+              clients={clients}
+              required
+            />
           </Field>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
+            <Field icon="doc" label="Invoice No." ai={aiFilled.has("invoiceNo")}>
+              <span className="relative block">
+              <Hash className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-mute pointer-events-none" aria-hidden="true" />
+              <input className="input !pl-11" value={form.invoiceNo} onChange={(e) => updateField("invoiceNo", e.target.value)} placeholder="Tax invoice number" />
+              </span>
+            </Field>
+            <Field icon="doc" label="E-way Bill No." ai={aiFilled.has("ewayBillNo")}>
+              <input className="input" value={form.ewayBillNo} onChange={(e) => updateField("ewayBillNo", e.target.value)} placeholder="E-way bill number" />
+            </Field>
+          </div>
           <button type="button" onClick={nextStep} className="btn-blue w-full min-h-[56px] rounded-[18px] px-5 flex items-center justify-center gap-3 text-[18px] font-bold relative active:scale-[0.98] transition focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/40">
             <CircleCheck className="w-6 h-6 [&_circle]:fill-white [&_circle]:stroke-white [&_path]:stroke-[#0843bd]" strokeWidth={2.6} aria-hidden="true" />
             Continue
@@ -951,7 +956,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={5} title="Other Details" done={Boolean(form.ewayBillNo.trim() || form.invoiceDate)}>
+        <Step n={5} title="Other Details" done={Boolean(form.invoiceDate)}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
             <Field label="LR Date" ai={aiFilled.has("lrDate")}>
               <input
@@ -979,13 +984,6 @@ export default function NewLR() {
                 inputMode="decimal"
                 value={invoiceTotal}
                 onChange={(e) => updateField("invoiceTotal", e.target.value)}
-              />
-            </Field>
-            <Field label="E-way Bill No." ai={aiFilled.has("ewayBillNo")}>
-              <input
-                className="input"
-                value={form.ewayBillNo}
-                onChange={(e) => updateField("ewayBillNo", e.target.value)}
               />
             </Field>
             <Field label="Invoice Date" ai={aiFilled.has("invoiceDate")}>
@@ -1155,18 +1153,20 @@ function BookingPicker({ list, onPick }) {
   );
 }
 
-// Top of the form: the chosen LR type on its own colour strip, with a Back arrow to the type list.
+// Top of the form: the chosen LR type in the light colour of the card that was tapped, with a Back arrow to the type list.
 function TypeStrip({ type, onBack }) {
   const c = typeInfo(type);
   if (!c) return null;
   return (
-    <div role="status" aria-label={`LR type: ${c.label}`} className={`rounded-xl px-md py-sm md:px-lg flex items-center gap-md shadow-sm min-h-[72px] ${c.strip}`}>
+    <div role="status" aria-label={`LR type: ${c.label}`} className={`rounded-xl border px-md py-sm md:px-lg flex items-center gap-md min-h-[72px] text-ink-secondary ${c.tile}`}>
       {onBack && (
-        <button type="button" onClick={onBack} aria-label="Back" title="Back" className="w-11 h-11 rounded-[999px] bg-[var(--back)] flex items-center justify-center shrink-0 hover:brightness-110 active:scale-95 transition">
+        <button type="button" onClick={onBack} aria-label="Back" title="Back" className="w-11 h-11 rounded-[999px] bg-white border border-line flex items-center justify-center shrink-0 hover:bg-surface-container active:scale-95 transition">
           <ArrowLeft className="w-6 h-6" strokeWidth={2.5} />
         </button>
       )}
-      <c.Icon className="w-7 h-7 shrink-0 opacity-90" strokeWidth={2} />
+      <span className={`w-11 h-11 rounded-[999px] flex items-center justify-center shrink-0 ${c.tileIcon}`}>
+        <c.Icon className="w-6 h-6" strokeWidth={2.2} />
+      </span>
       <p className="min-w-0 text-[22px] md:text-[26px] font-extrabold leading-tight tracking-wide uppercase">{c.label}</p>
     </div>
   );

@@ -83,13 +83,13 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 ## Features to know
 - **Invoice**: `/lrs/[id]/invoice`, formal A4 design (`src/views/LRInvoice.jsx`), opens after
   creating an LR; scales to fit phones, prints at A4.
-- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan (✕ on a photo removes it and its goods lines, `_photo` tag) → 2 VERY IMPORTANT (truck + driver card with "Change driver", consignor, route, From | To, Invoice No.) → 3 consignee → 4 goods → 5 other details (LR Date first; Remarks opens on tap);
+- **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan (✕ on a photo removes it and its goods lines, `_photo` tag) → 2 VERY IMPORTANT (truck + driver card with "Change driver", route, From | To, consignor, Invoice No. | E-way Bill No.; each extra invoice photo adds its invoice and e-way bill no. ", "-joined) → 3 consignee → 4 goods → 5 other details (LR Date first; Remarks opens on tap);
   picking a route never changes From / To (route = billing rate, From / To = places). The scan result box shows only when the photo could not be read,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
   **Blue look**: `data-theme="blue"` on the Layout root (LR Creator login everywhere; Office only on /lrs/new and /bookings) swaps the `--c-*` / `--r-*` values in globals.css that
   tailwind.config reads; everyone else stays teal. Use `bg-primary`, `text-ink-secondary` etc., never hex teal, in shared screens. Step 1 = two big cards (Scan / Upload Photo, `BigCard`
   in ScanLR); "Continue" in step 2 stops at the first empty must-fill box. Solid icons: `SolidIcon.jsx`.
-  Top: a colour strip per type with the chosen type + Back (to the type list); no page title, no tablet-app banner (`TabletAppBanner` kept, unused). "Ref No." is shown as
+  Top: a light strip in the tapped tile's colours (`tile`/`tileIcon`) with the chosen type + Back (to the type list); no page title, no tablet-app banner (`TabletAppBanner` kept, unused). "Ref No." is shown as
   "PO No." (column `ref_no`). Packing / Seal boxes and the Scan step's webcam button hidden unless Office ticks them in Settings (`app_meta.lr_form_extras`, `GET/PUT /lrs/extras`). Same setting: default company + From (Settings → New LR default company,
   `client` / `from`), filled in when New LR opens; another company typed, picked or scanned drops its address, GST and From. The Route box always shows (transporter LRs have Trip).
 - **Other LR** (category `other`; `lrs.other_kind` local / line = Local Other / Line Other, null on older ones): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
