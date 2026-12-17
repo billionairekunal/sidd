@@ -47,7 +47,7 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 LR status machine lives in `TRANSITIONS` in `src/server/routes/lrs.js`. An LR created **with a
 vehicle** starts **In Transit**; without one it is **Draft** until Office marks it In Transit.
 LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked trucks, always the lowest number no LR and no booking holds
-(`freeNumbers` in bookings.js, inside the lock); transporters have their own series.
+(`freeNumbers` in bookings.js, inside the lock); transporter LRs too (one series for every type; old SAT-1-style LRs keep their number).
 
 ## Database notes
 - `DATABASE_URL` must be the Supabase **session pooler, port 5432** (only 15 clients in all: Vercel keeps 3 per
@@ -136,7 +136,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   Rules check: `node src/lib/payroll.check.mjs`.
 - **Transporters** (`/transporters`, Office; `src/lib/transporters.js` = the money, self-check
   `node src/lib/transporters.js`): other companies' hired trucks. `transporters` (owner, `gst_pct` added
-  on top of what we pay, `code` = LR prefix) → trucks are `vehicles` rows with `transporter_id` /
+  on top of what we pay, `code` = old LR prefix, no longer used) → trucks are `vehicles` rows with `transporter_id` /
   category `transporter` (kept OUT of the fleet list) → `transporter_rates` (trip, from/to, per `ton` or
   `trip`, `client_rate` they pay us, `pay_rate` we pay). A Transporter LR copies the trip's rates onto the
   LR (`t_*` columns) and is numbered `CODE-n` (not the book series). Per-ton trips need goods weight (kg).

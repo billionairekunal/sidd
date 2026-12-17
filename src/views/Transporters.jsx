@@ -211,10 +211,6 @@ function TransporterCard({ t, run }) {
           <span className={label}>GST %</span>
           <input className="input" inputMode="decimal" value={f.gst_pct} onChange={(e) => setF({ ...f, gst_pct: e.target.value })} />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className={label}>LR prefix</span>
-          <input className="input uppercase" maxLength={6} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} />
-        </label>
         <div className="flex gap-2 col-span-2 md:col-span-1">
           {changed && (
             <button className="btn-primary h-10 px-4 rounded-md bg-primary text-white text-sm font-semibold" onClick={() => run(() => api.transporters.update(t.id, f))}>

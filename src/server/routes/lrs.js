@@ -101,24 +101,12 @@ function localDateString(date) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-// LR numbers: 01, 02, … 99, 100 (fresh start 16 Dec 2026): the next number no LR and no Truck Booking holds.
+// LR numbers: 01, 02, … 99, 100 (fresh start 16 Dec 2026), for every LR type incl. transporter trucks: the next number no LR and no Truck Booking holds.
 // Runs inside the create transaction; the lock makes two LRs saved at the same moment wait in
 // turn, so they never get the same number.
 async function nextLrNumber() {
   await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
   return (await freeNumbers(1))[0];
-}
-
-// Transporter LRs: their own series (NEH-1, NEH-2, …) so our printed LR books stay in order.
-async function nextTransporterLrNumber(code) {
-  await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
-  const r = await db
-    .prepare(
-      `SELECT MAX(CASE WHEN lr_no ~ '^[A-Z0-9]+-[0-9]+$' THEN split_part(lr_no, '-', 2)::int END) AS n
-         FROM lrs WHERE split_part(lr_no, '-', 1) = ?`
-    )
-    .get(code);
-  return `${code}-${(r?.n || 0) + 1}`;
 }
 
 export const list = route(async (req, res) => {
@@ -409,7 +397,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (!vehicleId) return res.status(400).json({ error: "Pick the transporter's truck" });
     const v = await db
       .prepare(
-        `SELECT v.vehicle_no, v.status, v.vehicle_type, t.id AS transporter_id, t.code, t.gst_pct, t.active, t.kind
+        `SELECT v.vehicle_no, v.status, v.vehicle_type, t.id AS transporter_id, t.gst_pct, t.active, t.kind
            FROM vehicles v JOIN transporters t ON t.id = v.transporter_id WHERE v.id = ?`
       )
       .get(vehicleId);
@@ -433,7 +421,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     }
     // Rate-card route of the trip (Line trips): Billing bills the client on it.
     if (rates.routeId) routeId = rates.routeId;
-    trip = { transporterId: v.transporter_id, code: v.code, rate: r, rates, gstPct: v.gst_pct };
+    trip = { transporterId: v.transporter_id, rate: r, rates, gstPct: v.gst_pct };
   }
   if (routeId) {
     // The rate-card route must belong to this consignor's client (Billing bills it at that route).
@@ -514,7 +502,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       const b = await db.prepare("SELECT status FROM truck_bookings WHERE id = ? FOR UPDATE").get(booking.id);
       if (b?.status !== "booked") throw Object.assign(new Error("This truck booking already has an LR. Reload the page."), { status: 409 });
     }
-    const lrNo = booking ? booking.lr_no : trip ? await nextTransporterLrNumber(trip.code) : await nextLrNumber();
+    const lrNo = booking ? booking.lr_no : await nextLrNumber(); // every LR type: one series
     const result = await db
       .prepare(
         `INSERT INTO lrs
