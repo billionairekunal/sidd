@@ -5,7 +5,8 @@ import { Check, ChevronDown } from "lucide-react";
 
 /**
  * Styled dropdown that never grows wider than its field (native <select> popups
- * do on narrow screens). options: [{ value, label, hint? }]
+ * do on narrow screens). options: [{ value, label, hint?, icon? }] (icon: a small node shown before the label).
+ * size: sm (tables) / md / lg (big filter boxes).
  */
 export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null }) {
   const listId = useId();
@@ -48,7 +49,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
     const LIST_MAX = 288; // matches max-h-72
     const below = window.innerHeight - r.bottom;
     const up = below < Math.min(LIST_MAX, options.length * 44 + 8) && r.top > below;
-    const width = Math.max(r.width, 176);
+    const width = Math.max(r.width, size === "lg" ? 230 : 176);
     setPos({
       left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
       width,
@@ -83,6 +84,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
   }
 
   const sm = size === "sm";
+  const lg = size === "lg";
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -96,9 +98,9 @@ export default function Select({ value, onChange, options, placeholder = "Select
         onKeyDown={onKeyDown}
         className={`w-full flex items-center gap-2 text-left border bg-white transition focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${
           open ? "border-primary ring-2 ring-primary/20" : "border-hairline"
-        } ${sm ? "h-9 px-2.5 rounded-md text-[13px]" : "min-h-[42px] px-md py-sm rounded-lg text-sm"}`}
+        } ${sm ? "h-9 px-2.5 rounded-md text-[13px]" : lg ? "h-[52px] px-3 rounded-[14px] text-[15px] font-semibold shadow-[0_1px_2px_rgb(8_22_78/0.06)]" : "min-h-[42px] px-md py-sm rounded-lg text-sm"}`}
       >
-        {icon}
+        {selected?.icon || icon}
         <span className="flex-1 min-w-0 truncate">
           {selected ? (
             <>
@@ -132,12 +134,13 @@ export default function Select({ value, onChange, options, placeholder = "Select
                   choose(opt);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={`flex items-center gap-2 px-3 cursor-pointer ${sm ? "py-2" : "py-2.5"} ${
+                className={`flex items-center gap-2 px-3 cursor-pointer ${sm ? "py-2" : lg ? "py-3" : "py-2.5"} ${
                   i === active ? "bg-primary-container" : ""
                 }`}
               >
+                {opt.icon}
                 <span className="min-w-0 flex-1">
-                  <span className={`block truncate text-[13.5px] ${isSelected ? "font-semibold text-primary" : "text-ink-secondary"}`}>
+                  <span className={`block truncate ${lg ? "text-[15px]" : "text-[13.5px]"} ${isSelected ? "font-semibold text-primary" : "text-ink-secondary"}`}>
                     {opt.label}
                   </span>
                   {opt.hint && <span className="block truncate text-[12px] text-ink-mute">{opt.hint}</span>}

@@ -1,11 +1,12 @@
 "use client";
 
-import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw } from "lucide-react";
+import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
+import Select from "../components/Select";
 import OfficeHeader from "../components/OfficeHeader";
 import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
 import { lrCanChange } from "../lib/lrFields";
@@ -14,28 +15,23 @@ const STATUS_TABS = ["All", "Draft", "In Transit", "Delivered", "Paid", "Dispute
 // Same colours as StatusBadge.
 const STATUS_DOT = { Draft: "#94a3b8", "In Transit": "#2563eb", Delivered: "#0e8fa8", Paid: "#16a34a", Disputed: "#dc2626", Cancelled: "#1f2b37" };
 
-// One filter: its name, then its choices (one line that slides sideways on phones).
-function FilterRow({ label, wrap, children }) {
-  return (
-    <div className="space-y-2">
-      <p className="text-[13px] font-bold text-ink-secondary">{label}</p>
-      <div className={wrap ? "flex" : "flex gap-2 overflow-x-auto no-scrollbar -mx-md px-md md:mx-0 md:px-0 md:flex-wrap"}>{children}</div>
-    </div>
-  );
-}
+const STATUS_OPTIONS = STATUS_TABS.map((t) => ({
+  value: t,
+  label: t, // "All" = every status
+  icon: <span className="w-6 h-6 rounded-full grid place-items-center shrink-0 bg-surface-container"><span className="w-2.5 h-2.5 rounded-full" style={{ background: STATUS_DOT[t] || "conic-gradient(#2563eb 0 33%, #16a34a 0 66%, #dc2626 0)" }} /></span>,
+}));
+const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "bg-primary-fixed text-primary-deep" }, ...LR_CATEGORIES].map((c) => ({
+  value: c.value,
+  label: c.label,
+  icon: <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${c.tileIcon}`}><c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} /></span>,
+}));
 
-function Chip({ on, onClick, activeCls, children }) {
+function Labelled({ label, children }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 h-10 px-4 rounded-full border text-[14px] font-semibold transition active:scale-[0.97] ${
-        on ? `${activeCls} shadow-sm` : "bg-surface-bright border-hairline text-on-surface-variant hover:bg-surface-container"
-      }`}
-    >
+    <div className="space-y-1.5 min-w-0">
+      <p className="text-[13px] font-bold text-ink-secondary">{label}</p>
       {children}
-    </button>
+    </div>
   );
 }
 
@@ -106,38 +102,25 @@ export default function LRList() {
           )}
         </div>
 
-        <FilterRow label="Status">
-          {STATUS_TABS.map((tab) => (
-            <Chip key={tab} on={status === tab} onClick={() => pick(setStatus)(tab)} activeCls="btn-blue border-transparent">
-              {tab !== "All" && <span className="w-2 h-2 rounded-full" style={{ background: status === tab ? "#fff" : STATUS_DOT[tab] }} />}
-              {tab}
-            </Chip>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-sm md:gap-md">
+          <Labelled label="Status">
+            <Select size="lg" value={status} onChange={pick(setStatus)} options={STATUS_OPTIONS} />
+          </Labelled>
+          <Labelled label="LR type">
+            <Select size="lg" value={category} onChange={pick(setCategory)} options={TYPE_OPTIONS} />
+          </Labelled>
+          {[["From", dateFrom, setDateFrom], ["To", dateTo, setDateTo]].map(([l, v, set]) => (
+            <Labelled key={l} label={l === "From" ? "From date" : "To date"}>
+              <input
+                type="date"
+                aria-label={`${l} date`}
+                value={v}
+                onChange={(e) => pick(set)(e.target.value)}
+                className={`w-full h-[52px] rounded-[14px] border px-3 text-[15px] font-semibold text-ink-secondary bg-white shadow-[0_1px_2px_rgb(8_22_78/0.06)] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${v ? "border-primary" : "border-hairline"}`}
+              />
+            </Labelled>
           ))}
-        </FilterRow>
-
-        <FilterRow label="LR type">
-          {[{ value: "", label: "All types" }, ...LR_CATEGORIES].map((c) => (
-            <Chip key={c.value} on={category === c.value} onClick={() => pick(setCategory)(c.value)} activeCls={c.tile ? `${c.tile} text-ink-secondary` : "btn-blue border-transparent"}>
-              {c.Icon && (
-                <span className={`w-6 h-6 -ml-1.5 rounded-full grid place-items-center ${category === c.value ? c.tileIcon : "bg-surface-container text-ink-mute"}`}>
-                  <c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} />
-                </span>
-              )}
-              {c.label}
-            </Chip>
-          ))}
-        </FilterRow>
-
-        <FilterRow label="Date" wrap>
-          <div className="grid grid-cols-2 gap-sm w-full md:max-w-md">
-            {[["From", dateFrom, setDateFrom], ["To", dateTo, setDateTo]].map(([l, v, set]) => (
-              <label key={l} className={`flex flex-col justify-center h-[58px] rounded-[14px] border px-3 ${v ? "border-primary bg-primary-fixed/40" : "border-hairline bg-surface-container-low"}`}>
-                <span className="text-[12px] font-semibold text-ink-mute leading-none">{l}</span>
-                <input type="date" aria-label={`${l} date`} value={v} onChange={(e) => pick(set)(e.target.value)} className="w-full min-w-0 mt-1 bg-transparent text-[15px] font-medium text-ink-secondary focus:outline-none" />
-              </label>
-            ))}
-          </div>
-        </FilterRow>
+        </div>
 
         {(status !== "All" || category || dateFrom || dateTo || search) && (
           <button
