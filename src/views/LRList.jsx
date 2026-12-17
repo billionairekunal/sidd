@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers } from "lucide-react";
+import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
@@ -26,6 +26,56 @@ const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "
   icon: <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${c.tileIcon}`}><c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} /></span>,
 }));
 
+// Date filter: quick ranges, or "Pick dates" for any From / To.
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function rangeDates(v) {
+  const t = new Date();
+  const day = (n) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + n);
+  return {
+    today: [day(0), day(0)],
+    yesterday: [day(-1), day(-1)],
+    "7d": [day(-6), day(0)],
+    month: [new Date(t.getFullYear(), t.getMonth(), 1), day(0)],
+    lastmonth: [new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth(), 0)],
+  }[v].map(ymd);
+}
+const niceDate = (v) => (v ? new Date(`${v}T00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+const calIcon = (cls) => <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${cls}`}><CalendarDays className="w-3.5 h-3.5" strokeWidth={2.4} /></span>;
+const RANGE_OPTIONS = [
+  ["", "Any date"],
+  ["today", "Today"],
+  ["yesterday", "Yesterday"],
+  ["7d", "Last 7 days"],
+  ["month", "This month"],
+  ["lastmonth", "Last month"],
+  ["custom", "Pick dates…"],
+].map(([value, label]) => ({ value, label, icon: calIcon(value ? "bg-primary-fixed text-primary-deep" : "bg-surface-container text-ink-mute") }));
+
+// A big date box: shows "16 Dec 2026"; the whole box opens the phone's / browser's calendar.
+function DateBox({ label, value, onChange, min, max }) {
+  return (
+    <div className={`relative h-[58px] rounded-[14px] border bg-white px-3 flex items-center gap-2.5 shadow-[0_1px_2px_rgb(8_22_78/0.06)] focus-within:ring-2 focus-within:ring-primary/20 ${value ? "border-primary" : "border-hairline"}`}>
+      <span className="w-9 h-9 rounded-[10px] grid place-items-center bg-primary-fixed text-primary-deep shrink-0">
+        <CalendarDays className="w-[18px] h-[18px]" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[12px] font-semibold text-ink-mute leading-none">{label}</span>
+        <span className={`block mt-1 text-[15px] truncate ${value ? "font-bold text-ink-secondary" : "font-medium text-ink-mute"}`}>{value ? niceDate(value) : "Pick a date"}</span>
+      </span>
+      <input
+        type="date"
+        aria-label={`${label} date`}
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => onChange(e.target.value)}
+        onClick={(e) => { try { e.currentTarget.showPicker(); } catch {} }}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+      />
+    </div>
+  );
+}
+
 function Labelled({ label, children }) {
   return (
     <div className="space-y-1.5 min-w-0">
@@ -42,6 +92,7 @@ export default function LRList() {
   const [category, setCategory] = useState(""); // "" = Local and Line
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [range, setRange] = useState(""); // a RANGE_OPTIONS value
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState({ data: [], total: 0, pageSize: 10 });
@@ -66,6 +117,15 @@ export default function LRList() {
   }, [result, isOffice]);
 
   const pick = (set) => (v) => (set(v), setPage(1)); // every filter change goes back to page 1
+  const pickRange = (v) => {
+    setRange(v);
+    if (v !== "custom") {
+      const [f, t] = v ? rangeDates(v) : ["", ""];
+      setDateFrom(f);
+      setDateTo(t);
+    }
+    setPage(1);
+  };
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));
 
   return (
@@ -102,30 +162,36 @@ export default function LRList() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-sm md:gap-md">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-sm md:gap-md">
           <Labelled label="Status">
             <Select size="lg" value={status} onChange={pick(setStatus)} options={STATUS_OPTIONS} />
           </Labelled>
           <Labelled label="LR type">
             <Select size="lg" value={category} onChange={pick(setCategory)} options={TYPE_OPTIONS} />
           </Labelled>
-          {[["From", dateFrom, setDateFrom], ["To", dateTo, setDateTo]].map(([l, v, set]) => (
-            <Labelled key={l} label={l === "From" ? "From date" : "To date"}>
-              <input
-                type="date"
-                aria-label={`${l} date`}
-                value={v}
-                onChange={(e) => pick(set)(e.target.value)}
-                className={`w-full h-[52px] rounded-[14px] border px-3 text-[15px] font-semibold text-ink-secondary bg-white shadow-[0_1px_2px_rgb(8_22_78/0.06)] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary ${v ? "border-primary" : "border-hairline"}`}
-              />
+          <div className="col-span-2 md:col-span-1">
+            <Labelled label="Date">
+              <Select size="lg" value={range} onChange={pickRange} options={RANGE_OPTIONS} />
             </Labelled>
-          ))}
+          </div>
         </div>
+        {range === "custom" ? (
+          <div className="grid grid-cols-2 gap-sm md:gap-md md:max-w-xl">
+            <DateBox label="From" value={dateFrom} max={dateTo || undefined} onChange={pick(setDateFrom)} />
+            <DateBox label="To" value={dateTo} min={dateFrom || undefined} onChange={pick(setDateTo)} />
+          </div>
+        ) : (
+          range && (
+            <p className="inline-flex items-center gap-2 rounded-full bg-primary-fixed text-primary-deep text-[14px] font-semibold px-3.5 py-1.5">
+              <CalendarDays className="w-4 h-4" /> {dateFrom === dateTo ? niceDate(dateFrom) : `${niceDate(dateFrom)} – ${niceDate(dateTo)}`}
+            </p>
+          )
+        )}
 
         {(status !== "All" || category || dateFrom || dateTo || search) && (
           <button
             type="button"
-            onClick={() => (setStatus("All"), setCategory(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
+            onClick={() => (setStatus("All"), setCategory(""), setRange(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
           >
             <RotateCcw className="w-4 h-4" /> Clear all filters
