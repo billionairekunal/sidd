@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { LR_REASONS, lrCanChange, tripNote, truckFree } from "../lib/lrFields";
+import { LR_REASONS, lrCanChange, tripNote, truckFree, is12, no12Props } from "../lib/lrFields";
 import { axleOf } from "../lib/billing";
 import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
@@ -92,13 +92,13 @@ export default function LRChange() {
   // Several invoices: each is changed in its own goods line.
   const lineNos = uniq(items.map((i) => i.invoiceNo));
   const many = uniq(lr.items.map((i) => s(i.invoice_no))).length > 1;
-  const setInvoice = (e) => {
-    const v = e.target.value;
+  const setInvoice = (v) => {
     setItems((rows) => rows.map((r) => (r.invoiceNo && r.invoiceNo.trim() === f.invoiceNo.trim() ? { ...r, invoiceNo: v } : r)));
     setF((x) => ({ ...x, invoiceNo: v }));
   };
   const lineValues = items.some((i) => i.invoiceValue.trim());
-  const setItem = (n, k) => (e) => setItems((rows) => rows.map((r, i) => (i === n ? { ...r, [k]: e.target.value } : r)));
+  const setItemV = (n, k) => (v) => setItems((rows) => rows.map((r, i) => (i === n ? { ...r, [k]: v } : r)));
+  const setItem = (n, k) => (e) => setItemV(n, k)(e.target.value);
 
   async function save() {
     setError("");
@@ -106,6 +106,8 @@ export default function LRChange() {
       ? !f.otherCompany.trim() || !f.otherVehicleNo.trim() ? "Type the truck owner's company and the truck number." : !f.driverName.trim() || f.driverPhone.replace(/\D/g, "").length < 10 ? "Type the driver's name and 10-digit mobile number." : ""
       : f.vehicleId && driverChanged && driverProblem(driver);
     if (bad) return setError(bad);
+    const wrong = [!many && !is12(f.invoiceNo) && "Invoice No.", !is12(f.ewayBillNo) && "E-way Bill No.", items.some((i) => i.invoiceNo.trim() && !is12(i.invoiceNo)) && "Invoice No. in the goods"].filter(Boolean);
+    if (wrong.length) return setError(`${wrong.join(", ")}: must be 12 digits (numbers only).`);
     if (!reason.trim()) return setError("Pick or type the reason for the change.");
     setSaving(true);
     try {
@@ -181,10 +183,10 @@ export default function LRChange() {
           {many ? (
             <Field label="Invoice No."><p className="input bg-surface-container">{lineNos.join(", ")}</p><span className="text-[11.5px] font-normal">This LR has several invoices: change each one in the goods below.</span></Field>
           ) : (
-            <Field label="Invoice No."><input className="input" value={f.invoiceNo} onChange={setInvoice} /></Field>
+            <Field label="Invoice No."><input className="input" {...no12Props(f.invoiceNo, setInvoice)} /></Field>
           )}
           <Field label="Invoice date"><input type="date" className="input" value={f.invoiceDate} onChange={set("invoiceDate")} /></Field>
-          <Field label="E-way Bill No."><input className="input" inputMode="numeric" value={f.ewayBillNo} onChange={set("ewayBillNo")} /></Field>
+          <Field label="E-way Bill No."><input className="input" {...no12Props(f.ewayBillNo, (v) => setF((x) => ({ ...x, ewayBillNo: v })))} /></Field>
           {lineValues ? (
             <Field label="Invoice value (sum of the goods below)"><p className="input bg-surface-container">₹{value.toLocaleString("en-IN")}</p></Field>
           ) : (
@@ -201,7 +203,7 @@ export default function LRChange() {
             <div className="col-span-2 md:col-span-1"><Field label="Goods"><input className="input" value={r.saidToContain} onChange={setItem(n, "saidToContain")} /></Field></div>
             <Field label="Packages"><input className="input" value={r.noOfPkgs} onChange={setItem(n, "noOfPkgs")} /></Field>
             <Field label="Weight (Kg)"><input className="input disabled:opacity-60" inputMode="decimal" value={r.weightKg} onChange={setItem(n, "weightKg")} disabled={hired} /></Field>
-            <Field label="Invoice No."><input className="input" value={r.invoiceNo} onChange={setItem(n, "invoiceNo")} /></Field>
+            <Field label="Invoice No."><input className="input" {...no12Props(r.invoiceNo, setItemV(n, "invoiceNo"), false)} /></Field>
             <Field label="Value"><input className="input" inputMode="decimal" value={r.invoiceValue} onChange={setItem(n, "invoiceValue")} /></Field>
             {!hired && (
               <button type="button" aria-label={`Remove line ${n + 1}`} onClick={() => setItems((x) => x.filter((_, i) => i !== n))} className="h-11 w-11 rounded-full text-error flex items-center justify-center hover:bg-error/5">

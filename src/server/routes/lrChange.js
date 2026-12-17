@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
 import { axleOf } from "../../lib/billing.js";
-import { LR_REASONS, lrKind } from "../../lib/lrFields.js";
+import { LR_REASONS, lrKind, is12 } from "../../lib/lrFields.js";
 import { getFull, money } from "./lrs.js";
 import { crew, driverOf, truckProblem } from "./bookings.js";
 
@@ -137,6 +137,9 @@ export const changeLr = route(who, async (req, res) => {
       const items = newItems(lr.items, b.items, hired);
       const lineNos = [...new Set(items.map((i) => i.invoice_no).filter(Boolean))];
       const invoiceNo = has("invoiceNo") || has("items") ? [...new Set([...invoicesOf(has("invoiceNo") ? b.invoiceNo : lr.invoice_no), ...lineNos])].join(", ") || null : lr.invoice_no;
+      const eway = has("ewayBillNo") ? invoicesOf(b.ewayBillNo).join(", ") : lr.eway_bill_no;
+      if (!is12(invoiceNo)) throw fail("Invoice No. must be 12 digits (numbers only)");
+      if (!is12(eway)) throw fail("E-way Bill No. must be 12 digits (numbers only)");
       const lineValues = items.map((i) => money(i.invoice_value)).filter((v) => v != null);
       const value = lineValues.length ? lineValues.reduce((x, y) => x + y, 0) : has("invoiceValue") ? money(b.invoiceValue) : lr.invoice_value;
       const tax = has("invoiceTax") ? money(b.invoiceTax) : lr.invoice_tax;
@@ -157,7 +160,7 @@ export const changeLr = route(who, async (req, res) => {
         )
         .run(
           vehicleId || null, d.driver_id, d.driver_name, d.driver_phone, invoiceNo, date || null, value, tax, total,
-          has("ewayBillNo") ? str(b.ewayBillNo, 60) || null : lr.eway_bill_no, consignee, party("consigneeAddress", "consignee_address"),
+          eway, consignee, party("consigneeAddress", "consignee_address"),
           party("consigneeGstin", "consignee_gstin", gst), to,
           to === lr.to_location ? lr.route_id : null, // another place = another rate: Billing finds the route again
           starts ? "In Transit" : lr.status, out.other_kind, out.other_company, out.other_vehicle_no, id
