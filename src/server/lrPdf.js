@@ -1,8 +1,9 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName.js";
-import { COMPANY, lrKind } from "../lib/lrFields.js";
+import { COMPANY, lrKind, lrLook } from "../lib/lrFields.js";
 
-// The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy
+// The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy.
+// Each LR keeps the design it was first sent in (lrLook): "centred" (new), "old" (LR 01-04), "big" (16-18 Dec 2026).
 // (Consignee, Truck, Consignor), drawn straight into a PDF on our server: no browser, no outside service. ~30 ms.
 // ponytail: built-in Helvetica (no font files), so ₹ prints as "Rs." and non-English letters are dropped.
 // Embed a TTF with @pdf-lib/fontkit if Marathi names ever need to print.
@@ -13,7 +14,8 @@ const M = 28.35; // 10 mm margin
 const CW = W - 2 * M;
 const RC = 175.75; // right column, 62 mm
 const LW = CW - RC;
-const INK = rgb(0, 0, 0); // pure black: the LR is photocopied
+const BLACK = rgb(0, 0, 0); // "big" design: pure black, the LR is photocopied
+const SOFT = rgb(0.067, 0.094, 0.153); // "old" and "centred" designs
 const RED = rgb(0.78, 0.1, 0.1);
 const FS = 8.8; // body text (12 px on screen)
 const LH = 11.5; // line height
@@ -60,6 +62,8 @@ function wrap(text, font, size, width, first = width) {
 }
 
 function drawCopy(page, reg, bold, lr, copyLabel, mark) {
+  const look = lrLook(lr);
+  const INK = look === "big" ? BLACK : SOFT;
   // y counts down from the top of the page, like the screen.
   const text = (s, x, y, { size = FS, font = reg, color = INK } = {}) =>
     page.drawText(clean(s), { x, y: H - y - size * 0.78, size, font, color });
@@ -102,48 +106,113 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const top = M;
   let y = M;
 
-  // Header: the big name, then one line each: address / copies / insurance + freight. `spread` = evenly across the page.
-  const k = (CW - 18) / BRAND_W;
-  const art = { x: M + 9, y: H - y - 10, scale: k };
-  page.drawCircle({ x: art.x + 56 * k, y: art.y - 56 * k, size: 56 * k, color: INK });
-  page.drawSvgPath(BRAND_ST, { ...art, color: rgb(1, 1, 1) });
-  page.drawSvgPath(BRAND_NAME, { ...art, color: INK });
-  y += BRAND_H * k + 18;
-  const spread = (parts) => {
-    const widths = parts.map((p) => (p.box != null ? 13 : 0) + (p.kind ? 12 : 0) + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS) + reg.widthOfTextAtSize(clean(p.t || ""), FS));
-    const gap = (CW - 18 - widths.reduce((a, b) => a + b, 0)) / Math.max(1, parts.length - 1);
-    hline(M, W - M, y);
-    let x = M + 9;
-    parts.forEach((p, i) => {
-      let tx = x;
-      if (p.box != null) {
-        page.drawRectangle({ x, y: H - y - 14, width: 9, height: 9, borderColor: INK, borderWidth: 1 });
-        if (p.box) {
-          page.drawLine({ start: { x: x + 1.8, y: H - y - 9.6 }, end: { x: x + 3.8, y: H - y - 12 }, thickness: 1.4, color: INK });
-          page.drawLine({ start: { x: x + 3.8, y: H - y - 12 }, end: { x: x + 7.5, y: H - y - 6.4 }, thickness: 1.4, color: INK });
+  if (look === "big") {
+    // Header: the big name, then one line each: address / copies / insurance + freight. `spread` = evenly across the page.
+    const k = (CW - 18) / BRAND_W;
+    const art = { x: M + 9, y: H - y - 10, scale: k };
+    page.drawCircle({ x: art.x + 56 * k, y: art.y - 56 * k, size: 56 * k, color: INK });
+    page.drawSvgPath(BRAND_ST, { ...art, color: rgb(1, 1, 1) });
+    page.drawSvgPath(BRAND_NAME, { ...art, color: INK });
+    y += BRAND_H * k + 18;
+    const spread = (parts) => {
+      const widths = parts.map((p) => (p.box != null ? 13 : 0) + (p.kind ? 12 : 0) + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS) + reg.widthOfTextAtSize(clean(p.t || ""), FS));
+      const gap = (CW - 18 - widths.reduce((a, b) => a + b, 0)) / Math.max(1, parts.length - 1);
+      hline(M, W - M, y);
+      let x = M + 9;
+      parts.forEach((p, i) => {
+        let tx = x;
+        if (p.box != null) {
+          page.drawRectangle({ x, y: H - y - 14, width: 9, height: 9, borderColor: INK, borderWidth: 1 });
+          if (p.box) {
+            page.drawLine({ start: { x: x + 1.8, y: H - y - 9.6 }, end: { x: x + 3.8, y: H - y - 12 }, thickness: 1.4, color: INK });
+            page.drawLine({ start: { x: x + 3.8, y: H - y - 12 }, end: { x: x + 7.5, y: H - y - 6.4 }, thickness: 1.4, color: INK });
+          }
+          tx += 13;
         }
-        tx += 13;
+        if (p.kind) {
+          page.drawRectangle({ x, y: H - y - 16, width: widths[i], height: 13, borderColor: INK, borderWidth: 1.4 });
+          tx += 6;
+        }
+        text(p.b || "", tx, y + 6, { font: bold, size: p.size || FS, color: p.color || INK });
+        text(p.t || "", tx + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS), y + 6);
+        x += widths[i] + gap;
+      });
+      y += 19;
+    };
+    spread([{ t: COMPANY.address }, ...(COMPANY.cell ? [{ t: COMPANY.cell }] : []), ...(pan ? [{ b: "PAN : ", t: pan }] : []), { b: "GSTIN : ", t: COMPANY.gstin }]);
+    spread([
+      ...COPIES.slice().reverse().map((c) => ({ b: c.toUpperCase(), box: c === copyLabel })),
+      ...(lrKind(lr) ? [{ b: lrKind(lr).toUpperCase(), kind: true }] : []),
+    ]);
+    spread([
+      { b: "TRANSIT INSURANCE ", t: "AT OWNER'S RISK" },
+      ...(mark ? [{ b: mark, size: 10, color: RED }] : []),
+      { b: "Freight : ", t: `${String(lr.freight_terms || "").toUpperCase()}${freight > 0 ? ` ${rs(freight)}` : ""}` },
+    ]);
+  } else {
+    // Header: logo + company | copy ticks, kind, insurance, freight
+    const left = [
+      [COMPANY.name, { font: bold, size: 11.3 }],
+      [COMPANY.address],
+      ...(COMPANY.cell ? [[COMPANY.cell]] : []),
+      [[pan && `PAN : ${pan}`, `GSTIN: ${COMPANY.gstin}`].filter(Boolean).join("      ")],
+    ];
+    const right = [
+      ...(mark ? [[mark, { font: bold, color: RED, size: 10 }]] : []),
+      ...COPIES.slice().reverse().map((c) => [`      ${c.toUpperCase()}`, { font: bold, tick: c === copyLabel }]),
+      ...(lrKind(lr) ? [[lrKind(lr).toUpperCase(), { font: bold, kind: true }]] : []),
+      ["TRANSIT INSURANCE", { font: bold }],
+      ["AT OWNER'S RISK"],
+      [`Freight : ${String(lr.freight_terms || "").toUpperCase()}`, { font: bold }],
+      ...(freight > 0 ? [[rs(freight)]] : []),
+    ];
+    let hh;
+    if (look === "centred") {
+      // Logo + name block in the middle of the left box; the logo is only a thin ring (little ink).
+      const lineW = ([s, o = {}]) => (o.font || reg).widthOfTextAtSize(clean(s), o.size || FS);
+      const tw = Math.min(Math.max(...left.map(lineW)), LW - 2 * PAD - 60);
+      const th = left.reduce((h, [, o = {}]) => h + (o.size || FS) + 2.7, 0);
+      hh = Math.max(th + 20, block(right, R, RC) + 4, 62);
+      const gx = M + (LW - (46 + 12 + tw)) / 2; // left edge of logo + text
+      page.drawCircle({ x: gx + 23, y: H - y - hh / 2, size: 22, borderColor: INK, borderWidth: 1.6 });
+      center("ST", gx + 23, y + hh / 2 - 6.5, { size: 17, font: bold });
+      const tc = gx + 58 + tw / 2; // text lines centred on this
+      let ly = y + (hh - th) / 2;
+      for (const [s, o = {}] of left) {
+        center(s, tc, ly, o);
+        ly += (o.size || FS) + 2.7;
       }
-      if (p.kind) {
-        page.drawRectangle({ x, y: H - y - 16, width: widths[i], height: 13, borderColor: INK, borderWidth: 1.4 });
-        tx += 6;
+    } else {
+      const lx = M + 62; // text after the logo
+      hh = Math.max(block(left, lx, LW - 62) + 8, block(right, R, RC) + 4, 62);
+      page.drawCircle({ x: M + 32, y: H - y - 32, size: 23, color: rgb(0, 0, 0) });
+      center("ST", M + 32, y + 24, { size: 17, font: bold, color: rgb(1, 1, 1) });
+      block(left, lx, LW - 62, y + 6);
+    }
+    // right column, drawn line by line so the tick boxes and kind box sit beside their text
+    let ry = y + 6;
+    for (const [s, o = {}] of right) {
+      const size = o.size || FS;
+      if (o.tick != null) {
+        page.drawRectangle({ x: R + PAD, y: H - ry - 8.5, width: 8, height: 8, borderColor: INK, borderWidth: 0.7 });
+        if (o.tick) {
+          page.drawLine({ start: { x: R + PAD + 1.6, y: H - ry - 4.6 }, end: { x: R + PAD + 3.4, y: H - ry - 6.8 }, thickness: 1.1, color: INK });
+          page.drawLine({ start: { x: R + PAD + 3.4, y: H - ry - 6.8 }, end: { x: R + PAD + 6.8, y: H - ry - 1.6 }, thickness: 1.1, color: INK });
+        }
       }
-      text(p.b || "", tx, y + 6, { font: bold, size: p.size || FS, color: p.color || INK });
-      text(p.t || "", tx + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS), y + 6);
-      x += widths[i] + gap;
-    });
-    y += 19;
-  };
-  spread([{ t: COMPANY.address }, ...(COMPANY.cell ? [{ t: COMPANY.cell }] : []), ...(pan ? [{ b: "PAN : ", t: pan }] : []), { b: "GSTIN : ", t: COMPANY.gstin }]);
-  spread([
-    ...COPIES.slice().reverse().map((c) => ({ b: c.toUpperCase(), box: c === copyLabel })),
-    ...(lrKind(lr) ? [{ b: lrKind(lr).toUpperCase(), kind: true }] : []),
-  ]);
-  spread([
-    { b: "TRANSIT INSURANCE ", t: "AT OWNER'S RISK" },
-    ...(mark ? [{ b: mark, size: 10, color: RED }] : []),
-    { b: "Freight : ", t: `${String(lr.freight_terms || "").toUpperCase()}${freight > 0 ? ` ${rs(freight)}` : ""}` },
-  ]);
+      if (o.kind) {
+        const kw = bold.widthOfTextAtSize(s, size) + 8;
+        page.drawRectangle({ x: R + PAD, y: H - ry - size - 3, width: kw, height: size + 5, borderColor: INK, borderWidth: 1.4 });
+        text(s, R + PAD + 4, ry + 0.5, { font: bold, size });
+        ry += size + 6;
+        continue;
+      }
+      text(s, R + PAD, ry, { ...o, size });
+      ry += size + 2.7;
+    }
+    vline(R, y, y + hh);
+    y += hh;
+  }
   hline(M, W - M, y);
 
   // Note no. | date | From / To
@@ -152,9 +221,9 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const toH = kv("To :", lr.to_location, R, RC);
   const r2 = Math.max(fromH + toH, 2 * (LH + 6));
   text("LR No.", M + PAD, y + 4, { font: bold });
-  text("Consignment Note Date", M + third + PAD, y + 4, { font: bold });
+  text(look === "centred" ? "Date" : "Consignment Note Date", M + third + PAD, y + 4, { font: bold });
   hline(M, R, y + LH + 6);
-  text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: 12 });
+  text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: look === "big" ? 12 : 9.8 });
   text(dmy(lr.lr_date), M + third + PAD, y + LH + 10);
   kv("From :", lr.from_location, R, RC, y);
   hline(R, W - M, y + fromH);
@@ -282,7 +351,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     const f = (H - 2 * M) / (y - M);
     page.scaleContent(f, f);
     page.translateContent((W * (1 - f)) / 2, (H - M) * (1 - f));
-  }
+  } else if (look === "centred") page.translateContent(0, -(H - M - y) / 2); // the form in the middle of the page, top to bottom
 }
 
 /** lr = the LR as getFull() returns it. mark = "" | "REVISED" | "CANCELLED". All 3 copies, one page each. */

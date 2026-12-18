@@ -511,11 +511,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
-           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id)
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id, print_look)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
-           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)))`
+           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), 'centred')` // print_look: see lrLook() in src/lib/lrFields.js
       )
       .run(
         lrNo,

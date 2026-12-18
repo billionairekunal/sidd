@@ -3,6 +3,11 @@
 export const lrKind = (lr) =>
   lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
 
+// Which Consignment Note design an LR prints and emails with: always the one it was first sent in, because paper copies
+// are already out. "old" = LR 01-04 (before the big name went live, 16 Dec 2026 07:57:51 UTC), "big" = big SIDDHESHWAR
+// TRANSPORT name (16-18 Dec 2026), "centred" = every LR made since (saved in lrs.print_look).
+export const lrLook = (lr) => lr.print_look || (String(lr.created_at || "") < "2026-12-16 07:57:51" ? "old" : "big");
+
 // Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
 export function lrDetails(lr) {
   const v = lr.vehicle || {};
