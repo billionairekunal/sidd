@@ -5,8 +5,8 @@ import { lrLook } from "../lib/lrFields";
 import ConsignmentNoteBig from "./ConsignmentNoteBig";
 import { lrKind } from "./CreativePrint";
 
-// Every LR prints in the design it was first sent in (lrLook): "centred" = new LRs (light ring logo, name block in the
-// middle, "Date", form in the middle of the page), "old" = LR 01-04 (as first made), "big" = ConsignmentNoteBig.jsx.
+// Every LR prints in the design it was first sent in (lrLook): "centred" = new LRs (letterhead top: light grey ST logo, name
+// and details in the middle, "Date", form in the middle of the page), "old" = LR 01-04 (as first made), "big" = ConsignmentNoteBig.jsx.
 // Consignment Note — laid out like the consignment notes Kalyani's other transporters give
 // (one boxed form: party blocks on the left, trip / invoice boxes on the right).
 const INK = "#111827";
@@ -68,18 +68,56 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
     >
       <div className={`border-[1.5px] ${B}`}>
         {/* Header */}
-        <header className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
-          <div className={centred ? "flex items-center justify-center gap-4 px-3 py-3" : "flex gap-3 px-3 pt-3 pb-2"}>
-            {centred ? (
-              // Light logo: a thin ring with ST, so printing uses little ink
-              <svg viewBox="0 0 100 100" width={62} height={62} role="img" aria-label={company.name} className="shrink-0">
-                <circle cx="50" cy="50" r="47" fill="none" stroke={INK} strokeWidth="3.5" />
-                <text x="50" y="51" textAnchor="middle" dominantBaseline="central" fill={INK} fontSize="40" fontWeight="900" fontFamily="Arial, Helvetica, sans-serif">ST</text>
+        {centred ? (
+          // Like a company letterhead: light grey ST circle on the left (stands out, little ink), name and details in the
+          // middle of the page; then one line of copy ticks + LR type and one of insurance + freight. Same as lrPdf.js.
+          <header className={`border-b ${B}`}>
+            <div className="relative flex items-center justify-center min-h-[96px] px-[88px] py-3">
+              <svg viewBox="0 0 100 100" width={68} height={68} role="img" aria-label={company.name} className="absolute left-4 top-1/2 -translate-y-1/2">
+                <circle cx="50" cy="50" r="50" fill="#cccccc" />
+                <text x="50" y="51" textAnchor="middle" dominantBaseline="central" fill={INK} fontSize="42" fontWeight="900" fontFamily="Arial, Helvetica, sans-serif">ST</text>
               </svg>
-            ) : (
-              <BrandLogo size={64} />
-            )}
-            <div className={`min-w-0 text-[11.5px] leading-[1.55] ${centred ? "text-center" : ""}`}>
+              <div className="text-center text-[12.5px] leading-[1.6]">
+                <p className="text-[21px] font-black tracking-wide leading-tight mb-1">{company.name}</p>
+                <p>{company.address}</p>
+                {company.cell && <p>{company.cell}</p>}
+                <p>
+                  {pan && (
+                    <>
+                      <span className="font-bold">PAN :</span> {pan}
+                      <span className="inline-block w-8" />
+                    </>
+                  )}
+                  <span className="font-bold">GSTIN :</span> {company.gstin}
+                </p>
+              </div>
+            </div>
+            <div className={`flex justify-between items-center gap-3 border-t ${B} px-3 py-[6px] text-[12px] font-bold`}>
+              {COPY_TICKS.map(([key, label]) => (
+                <span key={key} className="flex items-center gap-1.5">
+                  <span className={`inline-flex w-[12px] h-[12px] border ${B} items-center justify-center text-[10px] leading-none`}>
+                    {copyLabel === key ? "✓" : ""}
+                  </span>
+                  {label}
+                </span>
+              ))}
+              {lrKind(lr) && <span className={`border-2 ${B} px-2.5 py-px font-black uppercase`}>{lrKind(lr)}</span>}
+            </div>
+            <div className={`flex justify-between gap-3 border-t ${B} px-3 py-[6px] text-[12px]`}>
+              <span>
+                <span className="font-bold">TRANSIT INSURANCE</span> AT OWNER'S RISK
+              </span>
+              <span>
+                <span className="font-bold">Freight :</span> <span className="uppercase">{lr.freight_terms}</span>
+                {freight > 0 && ` ${rs(freight)}`}
+              </span>
+            </div>
+          </header>
+        ) : (
+        <header className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
+          <div className="flex gap-3 px-3 pt-3 pb-2">
+            <BrandLogo size={64} />
+            <div className="min-w-0 text-[11.5px] leading-[1.55]">
               <p className="text-[15px] font-black tracking-wide">{company.name}</p>
               <p>{company.address}</p>
               {company.cell && <p>{company.cell}</p>}
@@ -112,6 +150,7 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
             </p>
           </div>
         </header>
+        )}
 
         {/* Note no. / date | From, To */}
         <div className={`grid grid-cols-[1fr_1fr_62mm] border-b ${B} text-[12px]`}>

@@ -16,6 +16,7 @@ const RC = 175.75; // right column, 62 mm
 const LW = CW - RC;
 const BLACK = rgb(0, 0, 0); // "big" design: pure black, the LR is photocopied
 const SOFT = rgb(0.067, 0.094, 0.153); // "old" and "centred" designs
+const LOGO = rgb(0.8, 0.8, 0.8); // "centred": light grey ST circle, stands out but uses little ink
 const RED = rgb(0.78, 0.1, 0.1);
 const FS = 8.8; // body text (12 px on screen)
 const LH = 11.5; // line height
@@ -106,6 +107,32 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const top = M;
   let y = M;
 
+  // One line of parts spread evenly across the page (big and centred headers).
+  const spread = (parts) => {
+    const widths = parts.map((p) => (p.box != null ? 13 : 0) + (p.kind ? 12 : 0) + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS) + reg.widthOfTextAtSize(clean(p.t || ""), FS));
+    const gap = (CW - 18 - widths.reduce((a, b) => a + b, 0)) / Math.max(1, parts.length - 1);
+    hline(M, W - M, y);
+    let x = M + 9;
+    parts.forEach((p, i) => {
+      let tx = x;
+      if (p.box != null) {
+        page.drawRectangle({ x, y: H - y - 14, width: 9, height: 9, borderColor: INK, borderWidth: 1 });
+        if (p.box) {
+          page.drawLine({ start: { x: x + 1.8, y: H - y - 9.6 }, end: { x: x + 3.8, y: H - y - 12 }, thickness: 1.4, color: INK });
+          page.drawLine({ start: { x: x + 3.8, y: H - y - 12 }, end: { x: x + 7.5, y: H - y - 6.4 }, thickness: 1.4, color: INK });
+        }
+        tx += 13;
+      }
+      if (p.kind) {
+        page.drawRectangle({ x, y: H - y - 16, width: widths[i], height: 13, borderColor: INK, borderWidth: 1.4 });
+        tx += 6;
+      }
+      text(p.b || "", tx, y + 6, { font: bold, size: p.size || FS, color: p.color || INK });
+      text(p.t || "", tx + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS), y + 6);
+      x += widths[i] + gap;
+    });
+    y += 19;
+  };
   if (look === "big") {
     // Header: the big name, then one line each: address / copies / insurance + freight. `spread` = evenly across the page.
     const k = (CW - 18) / BRAND_W;
@@ -114,32 +141,35 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     page.drawSvgPath(BRAND_ST, { ...art, color: rgb(1, 1, 1) });
     page.drawSvgPath(BRAND_NAME, { ...art, color: INK });
     y += BRAND_H * k + 18;
-    const spread = (parts) => {
-      const widths = parts.map((p) => (p.box != null ? 13 : 0) + (p.kind ? 12 : 0) + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS) + reg.widthOfTextAtSize(clean(p.t || ""), FS));
-      const gap = (CW - 18 - widths.reduce((a, b) => a + b, 0)) / Math.max(1, parts.length - 1);
-      hline(M, W - M, y);
-      let x = M + 9;
-      parts.forEach((p, i) => {
-        let tx = x;
-        if (p.box != null) {
-          page.drawRectangle({ x, y: H - y - 14, width: 9, height: 9, borderColor: INK, borderWidth: 1 });
-          if (p.box) {
-            page.drawLine({ start: { x: x + 1.8, y: H - y - 9.6 }, end: { x: x + 3.8, y: H - y - 12 }, thickness: 1.4, color: INK });
-            page.drawLine({ start: { x: x + 3.8, y: H - y - 12 }, end: { x: x + 7.5, y: H - y - 6.4 }, thickness: 1.4, color: INK });
-          }
-          tx += 13;
-        }
-        if (p.kind) {
-          page.drawRectangle({ x, y: H - y - 16, width: widths[i], height: 13, borderColor: INK, borderWidth: 1.4 });
-          tx += 6;
-        }
-        text(p.b || "", tx, y + 6, { font: bold, size: p.size || FS, color: p.color || INK });
-        text(p.t || "", tx + bold.widthOfTextAtSize(clean(p.b || ""), p.size || FS), y + 6);
-        x += widths[i] + gap;
-      });
-      y += 19;
-    };
     spread([{ t: COMPANY.address }, ...(COMPANY.cell ? [{ t: COMPANY.cell }] : []), ...(pan ? [{ b: "PAN : ", t: pan }] : []), { b: "GSTIN : ", t: COMPANY.gstin }]);
+    spread([
+      ...COPIES.slice().reverse().map((c) => ({ b: c.toUpperCase(), box: c === copyLabel })),
+      ...(lrKind(lr) ? [{ b: lrKind(lr).toUpperCase(), kind: true }] : []),
+    ]);
+    spread([
+      { b: "TRANSIT INSURANCE ", t: "AT OWNER'S RISK" },
+      ...(mark ? [{ b: mark, size: 10, color: RED }] : []),
+      { b: "Freight : ", t: `${String(lr.freight_terms || "").toUpperCase()}${freight > 0 ? ` ${rs(freight)}` : ""}` },
+    ]);
+  } else if (look === "centred") {
+    // Header like a company letterhead: light grey ST circle on the left (stands out, little ink), name and details in
+    // the middle of the page; then one line of copy ticks + LR type and one line of insurance + freight.
+    const lines = [
+      [COMPANY.name, { font: bold, size: 15 }],
+      [COMPANY.address, { size: 9.2 }],
+      ...(COMPANY.cell ? [[COMPANY.cell, { size: 9.2 }]] : []),
+      [[pan && `PAN : ${pan}`, `GSTIN : ${COMPANY.gstin}`].filter(Boolean).join("        "), { size: 9.2 }],
+    ];
+    const th = lines.reduce((h, [, o]) => h + o.size + 4, 0) - 4;
+    const hh = Math.max(th + 22, 70);
+    page.drawCircle({ x: M + 37, y: H - y - hh / 2, size: 25, color: LOGO });
+    center("ST", M + 37, y + hh / 2 - 7, { size: 19, font: bold });
+    let ly = y + (hh - th) / 2;
+    for (const [s, o] of lines) {
+      center(s, W / 2, ly, o);
+      ly += o.size + 4;
+    }
+    y += hh;
     spread([
       ...COPIES.slice().reverse().map((c) => ({ b: c.toUpperCase(), box: c === copyLabel })),
       ...(lrKind(lr) ? [{ b: lrKind(lr).toUpperCase(), kind: true }] : []),
@@ -166,29 +196,11 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
       [`Freight : ${String(lr.freight_terms || "").toUpperCase()}`, { font: bold }],
       ...(freight > 0 ? [[rs(freight)]] : []),
     ];
-    let hh;
-    if (look === "centred") {
-      // Logo + name block in the middle of the left box; the logo is only a thin ring (little ink).
-      const lineW = ([s, o = {}]) => (o.font || reg).widthOfTextAtSize(clean(s), o.size || FS);
-      const tw = Math.min(Math.max(...left.map(lineW)), LW - 2 * PAD - 60);
-      const th = left.reduce((h, [, o = {}]) => h + (o.size || FS) + 2.7, 0);
-      hh = Math.max(th + 20, block(right, R, RC) + 4, 62);
-      const gx = M + (LW - (46 + 12 + tw)) / 2; // left edge of logo + text
-      page.drawCircle({ x: gx + 23, y: H - y - hh / 2, size: 22, borderColor: INK, borderWidth: 1.6 });
-      center("ST", gx + 23, y + hh / 2 - 6.5, { size: 17, font: bold });
-      const tc = gx + 58 + tw / 2; // text lines centred on this
-      let ly = y + (hh - th) / 2;
-      for (const [s, o = {}] of left) {
-        center(s, tc, ly, o);
-        ly += (o.size || FS) + 2.7;
-      }
-    } else {
-      const lx = M + 62; // text after the logo
-      hh = Math.max(block(left, lx, LW - 62) + 8, block(right, R, RC) + 4, 62);
-      page.drawCircle({ x: M + 32, y: H - y - 32, size: 23, color: rgb(0, 0, 0) });
-      center("ST", M + 32, y + 24, { size: 17, font: bold, color: rgb(1, 1, 1) });
-      block(left, lx, LW - 62, y + 6);
-    }
+    const lx = M + 62; // text after the logo
+    const hh = Math.max(block(left, lx, LW - 62) + 8, block(right, R, RC) + 4, 62);
+    page.drawCircle({ x: M + 32, y: H - y - 32, size: 23, color: rgb(0, 0, 0) });
+    center("ST", M + 32, y + 24, { size: 17, font: bold, color: rgb(1, 1, 1) });
+    block(left, lx, LW - 62, y + 6);
     // right column, drawn line by line so the tick boxes and kind box sit beside their text
     let ry = y + 6;
     for (const [s, o = {}] of right) {
