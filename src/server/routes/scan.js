@@ -9,12 +9,13 @@ const MAX_IMAGE_BYTES = 6 * 1024 * 1024; // client resizes first; this is a safe
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const FREIGHT_TERMS = ["Paid", "To Pay", "To Be Billed"];
 
-// Tried in order. GEMINI_MODEL (in .env.local) goes first if set.
-const MODELS = [
-  ...new Set(
-    [process.env.GEMINI_MODEL, "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest"].filter(Boolean)
-  ),
-];
+// Tried in order. GEMINI_MODEL (in .env.local) goes first if set. Each must be a really different model:
+// "flash-lite-latest" IS 3.5-flash-lite (Dec 2026), so when one is busy the other is too. The big flash
+// models hang for a minute on the free tier: no use as a backup.
+const MODELS = [...new Set([process.env.GEMINI_MODEL, "gemini-flash-lite-latest", "gemini-3.1-flash-lite"].filter(Boolean))];
+const MODEL_TIMEOUT = 20_000; // a normal answer takes 3–7 s
+const HEDGE = 7_000; // silent this long: ask the next model too, the first good answer wins
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PROMPT = `You are reading a photo of an Indian transport document — usually a handwritten
 lorry receipt (LR / bilty / consignment note), sometimes a delivery challan or tax invoice.
@@ -169,38 +170,59 @@ export async function askGemini(parts, schema, clean, good = () => true) {
     generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0 },
   });
 
-  let response;
+  let response; // the last answer we did get, for the error message
   let fallback = null;
-  // Free models are sometimes busy (503), have per-model daily limits (429), and the lite one
-  // now and then answers with nothing found — in all those cases try the next model.
-  for (const model of MODELS) {
+  const stop = new AbortController(); // a good answer came: the slower one isn't needed
+  // One try → { result } or { again } (worth asking this model once more?) or { fatal }.
+  const ask = async (model) => {
     try {
-      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-goog-api-key": apiKey },
         body,
-        signal: AbortSignal.timeout(25_000),
+        signal: AbortSignal.any([stop.signal, AbortSignal.timeout(MODEL_TIMEOUT)]),
       });
-    } catch {
-      response = null; // network error or timeout: try the next model
-      continue;
+      response = r;
+      if (!r.ok) {
+        console.warn(`[scan] ${model}: ${r.status}`);
+        if (r.status === 500 || r.status === 503) return { again: true };
+        return { fatal: r.status !== 404 && r.status !== 429 }; // 404 retired, 429 today's limit used up: only this model is out
+      }
+      const data = await r.json();
+      return { result: clean(JSON.parse(data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "")) };
+    } catch (e) {
+      if (!stop.signal.aborted) console.warn(`[scan] ${model}: ${e.name}`);
+      return { again: e.name !== "SyntaxError" }; // network error or timeout; SyntaxError = it answered nonsense
     }
-    if ([404, 429, 500, 503].includes(response.status)) continue; // 404 = model retired
-    if (!response.ok) break;
-    const data = await response.json().catch(() => null);
-    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-    let result;
-    try {
-      result = clean(JSON.parse(text));
-    } catch {
-      continue;
+  };
+
+  // Free models are sometimes busy (503) or hang, have per-model daily limits (429), and the lite one now and
+  // then answers with nothing found. So: next model when one fails, or beside it when it is silent for HEDGE.
+  // Busy spells are short: each busy one is asked once more.
+  let queue = MODELS.map((model) => ({ model, round: 1 }));
+  const running = new Set();
+  while (queue.length || running.size) {
+    const next = queue.shift();
+    if (next) {
+      const job = (next.round > 1 ? pause(1500) : Promise.resolve()).then(() => ask(next.model)).then((out) => ({ ...out, ...next, job }));
+      running.add(job);
     }
-    if (good(result)) return { result };
-    fallback ??= result;
+    const done = await Promise.race([...running, pause(HEDGE)]);
+    if (!done) continue;
+    running.delete(done.job);
+    if (done.result && good(done.result)) {
+      stop.abort();
+      return { result: done.result };
+    }
+    if (done.fatal) break;
+    fallback ??= done.result;
+    if (done.again && done.round === 1) queue.push({ model: done.model, round: 2 });
+    if (fallback) queue = queue.filter((q) => q.round === 1);
   }
+  stop.abort();
   if (fallback) return { result: fallback };
 
-  if (!response) return { status: 504, error: "Couldn't reach the scanning service. Check the internet and try again." };
+  if (!response) return { status: 504, error: "The scanning service didn't answer. Please try again in a minute." };
   if (response.ok) return { status: 502, error: "Couldn't understand this photo. Please retake it with everything visible." };
   const status = response.status;
   const error =

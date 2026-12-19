@@ -110,7 +110,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   No diesel / trip sheet (round trips). Prints: `isReturn` branches of the three designs + lrPdf.
 - **Scan LR photo** (New LR): browser shrinks the photo → `POST /api/lrs/scan` → Gemini with a JSON
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
-  (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.
+  (`gemini-flash-lite-latest` first, then `gemini-3.1-flash-lite`, also when the first is silent for 7 s, the busy ones once more; backups must be really different models, see `MODELS` in scan.js). Photos are not stored. Free tier: Google may use photos.
 - **Webcam / live camera** (`src/components/DocCamera.jsx`, in ScanLR): the app's own camera for invoices: lists all cameras, opens a USB
   webcam first, remembers the pick (`localStorage.doc_camera`), falls back to the back camera if unplugged. `/camera-test` checks a device:
   cameras seen, picture size, AI read. Android tablets often don't show USB webcams to Chrome, so there is a tablet app:
