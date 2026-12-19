@@ -11,9 +11,15 @@ import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
 import { routeLabel } from "../lib/billing";
 import { lrCanChange } from "../lib/lrFields";
+import { clock } from "../lib/attendance";
 import OfficeHeader from "../components/OfficeHeader";
 import { LrEmailStatus } from "../components/LrEmail";
 import { lrTripMoney, sumWeightKg, rupees, UNIT_LABEL } from "../lib/transporters";
+
+// Saved times are UTC text; people read India time.
+const dayIST = (utc) => new Date(`${utc.replace(" ", "T")}Z`).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+// When the LR was made, beside its date. LR dated another day: that day is shown too.
+const madeAt = (lr) => (dayIST(lr.created_at) === lr.lr_date ? "" : `Made ${dayIST(lr.created_at)}, `) + clock(lr.created_at);
 
 const NEXT_STATUS = {
   Draft: ["In Transit", "Cancelled"],
@@ -84,7 +90,10 @@ export default function LRDetail() {
           <h1 className="text-3xl font-semibold text-ink-secondary flex items-center gap-3">
             {lr.lr_no} <CategoryBadge value={lr.category} kind={lr.other_kind || lr.transporter?.kind} />
           </h1>
-          <p className="text-on-surface-variant text-sm mt-xs">{lr.lr_date}</p>
+          <p className="text-on-surface-variant text-sm mt-xs">
+            {lr.lr_date}
+            {lr.created_at && <> · <span className="font-semibold text-ink-secondary">{madeAt(lr)}</span></>}
+          </p>
         </div>
         <div className="flex items-center gap-md">
           <StatusBadge status={lr.status} />
@@ -229,7 +238,7 @@ export default function LRDetail() {
               <div>
                 <p className="font-medium text-sm">{log.status}</p>
                 <p className="text-xs text-on-surface-variant">
-                  {log.changed_at} {log.note ? `— ${log.note}` : ""}
+                  {dayIST(log.changed_at)}, {clock(log.changed_at)} {log.note ? `— ${log.note}` : ""}
                 </p>
               </div>
             </li>
