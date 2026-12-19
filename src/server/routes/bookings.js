@@ -31,7 +31,8 @@ export async function freeNumbers(count) {
 const phoneOf = (s) => String(s || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
 
 // The truck must be ours, not sold, not on a trip (local trucks may be) and not booked already (except by this booking).
-export async function truckProblem(vehicleId, bookingId = null) {
+// ret = for a Returnable LR: the truck may still be on its onward trip, or booked for the next one.
+export async function truckProblem(vehicleId, bookingId = null, ret = false) {
   const v = await db
     .prepare(
       `SELECT v.vehicle_no, v.status, v.category, v.transporter_id,
@@ -40,8 +41,8 @@ export async function truckProblem(vehicleId, bookingId = null) {
     )
     .get(bookingId, Number(vehicleId) || -1);
   if (!v || v.transporter_id) return "Pick one of our trucks.";
-  if (!truckFree(v)) return `${v.vehicle_no} is ${String(v.status).toLowerCase()} right now.`;
-  if (v.booked) return `${v.vehicle_no} is already booked (LR ${v.booked}).`;
+  if (!truckFree(v, ret)) return `${v.vehicle_no} is ${String(v.status).toLowerCase()} right now.`;
+  if (v.booked && !ret) return `${v.vehicle_no} is already booked (LR ${v.booked}).`;
   return null;
 }
 

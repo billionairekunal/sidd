@@ -1,6 +1,6 @@
 // Self-check for the billing rules: node src/lib/billing.check.mjs
 import assert from "node:assert/strict";
-import { fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips } from "./billing.js";
+import { matchBack, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips } from "./billing.js";
 
 assert.deepEqual([fortnight("2026-11", 1).start, fortnight("2026-11", 1).end], ["2026-11-01", "2026-11-15"]);
 assert.equal(fortnight("2026-11", 2).end, "2026-11-30");
@@ -79,5 +79,14 @@ assert.deepEqual([total(b3155).subtotal, total(b3155).total], [100000, 118000]);
 const b3159 = groupLines([...trips(kiaS, 9), ...trips(kiaR, 8), ...trips(kiaM, 12)]);
 assert.deepEqual(b3159.map((l) => l.qty), [12, 9, 8]); // route order, not trip order
 assert.deepEqual([total(b3159).subtotal, total(b3159).cgst, total(b3159).total], [1418800, 127692, 1674184]);
+
+// Returnable LR: only routes that come back to the client, found by the From place.
+const rr = [
+  { id: 1, from_location: "Acme", to_location: "Chennai", axle: "multi" },
+  { id: 2, from_location: "Chennai", to_location: "Acme (Returnable)" },
+  { id: 3, from_location: "Acme", to_location: "X Chakan" },
+];
+const back = (from, to) => matchBack({ from_location: from, to_location: to }, rr, "Acme Wheels")?.id ?? null;
+assert.deepEqual([back("Chennai", "Chakan"), back("Nashik", "Chakan"), back("Chakan", "Chennai")], [2, null, null]);
 
 console.log("billing rules ok");

@@ -8,7 +8,8 @@ import DocCamera, { shootTabletUsb, tabletUsb } from "./DocCamera";
 const MAX_SIDE = 1600; // px — plenty for handwriting, keeps uploads small and fast
 
 // Shrinks the photo in the browser and returns base64 JPEG (no "data:" prefix).
-export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85) {
+// turn = degrees clockwise (0, 90, 180, 270).
+export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85, turn = 0) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -19,12 +20,15 @@ export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85) {
     });
     const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    [canvas.width, canvas.height] = turn % 180 ? [h, w] : [w, h];
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((turn * Math.PI) / 180);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
     const dataUrl = canvas.toDataURL("image/jpeg", quality);
     return { base64: dataUrl.split(",")[1], preview: dataUrl };
   } finally {
@@ -37,8 +41,9 @@ export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85) {
  * Photos are read one after another; onResult(result, photoIndex) — index 0 is the first photo.
  */
 // plain = just the buttons (New LR: its step already says "Scan"); webcam = show the live camera button.
+// kind="returnable": reads a returnable-material document instead (New LR → Returnable).
 // onRemove(id): the ✕ on a photo; the page drops what that photo added (New LR: its goods lines).
-export default function ScanLR({ onResult, onRemove, plain = false, webcam = true }) {
+export default function ScanLR({ onResult, onRemove, plain = false, webcam = true, kind }) {
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
   const [previews, setPreviews] = useState([]); // [{ id, src }]
@@ -53,6 +58,11 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
     readPhotos(files);
   }
 
+  async function read(file, turn) {
+    const { base64, preview } = await toJpegBase64(file, MAX_SIDE, 0.85, turn);
+    return { preview, result: await api.lrs.scan({ image: base64, mimeType: "image/jpeg", kind }) };
+  }
+
   async function readPhotos(files) {
     if (!files.length) return;
     setError("");
@@ -60,8 +70,15 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
     for (const [n, file] of files.entries()) {
       setBusy(files.length > 1 ? `Reading photo ${n + 1} of ${files.length}…` : "Reading your photo… this takes a few seconds.");
       try {
-        const { base64, preview } = await toJpegBase64(file);
-        const result = await api.lrs.scan({ image: base64, mimeType: "image/jpeg" });
+        let { result, preview } = await read(file, 0);
+        // A sideways page is turned and read once more: lying on its side, the AI mixes up rows and the two companies.
+        // It can't tell left from right, so when the page now stands on its head it is turned the other way.
+        if (result.topEdge && result.topEdge !== "top") {
+          const turn = result.topEdge === "bottom" ? 180 : 270;
+          const again = await read(file, turn).catch(() => null); // limit used up or no signal: keep the first reading
+          if (again) ({ result, preview } = again);
+          if (turn === 270 && again?.result.topEdge === "bottom") ({ result, preview } = await read(file, 90).catch(() => again));
+        }
         const id = nextId.current++;
         setPreviews((p) => [...p, { id, src: preview }]);
         onResult(result, index++, id);
@@ -131,7 +148,7 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
         <div className={`grid grid-cols-2 shrink-0 ${plain ? "gap-3 md:gap-4" : "gap-2 sm:flex sm:flex-wrap"}`}>
           {plain ? (
             <>
-              <BigCard blue disabled={!!busy} onClick={() => pick(cameraRef)} Icon={busy ? Loader2 : Camera} spin={!!busy} title={busy ? "Reading…" : preview ? "Add Photo" : "Scan"} sub={preview ? "Next page or invoice" : "Capture documents"} />
+              <BigCard blue disabled={!!busy} onClick={() => pick(cameraRef)} Icon={busy ? Loader2 : Camera} spin={!!busy} title={busy ? "Reading…" : preview ? "Add Photo" : "Scan"} sub={preview ? (kind ? "Next page" : "Next page or invoice") : "Capture documents"} />
               <BigCard disabled={!!busy} onClick={() => pick(uploadRef)} Icon={CloudUpload} title={preview ? "Upload More" : "Upload Photo"} sub="From gallery" />
             </>
           ) : (

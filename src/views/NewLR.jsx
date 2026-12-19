@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, CircleCheck, Hash, Info, Plus, Route, Star, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, CarFront, ChevronRight, CircleCheck, Hash, Info, Plus, Route } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
@@ -10,7 +10,9 @@ import ClientCombobox from "../components/ClientCombobox";
 import Select from "../components/Select";
 import SolidIcon from "../components/SolidIcon";
 import ScanLR from "../components/ScanLR";
-import DriverPick, { driverBody, driverProblem, ownDriver } from "../components/DriverPick";
+import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
+import { CheckTag, Field, Step } from "../components/LRForm";
+import ReturnableLR from "./ReturnableLR";
 import { tripNote, truckFree, no12Props, is12 } from "../lib/lrFields";
 import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
 import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
@@ -160,12 +162,8 @@ export default function NewLR() {
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // "Other" LR suggestions
   const [extras, setExtras] = useState({ packing: false, seal: false, webcam: false, client: null, from: "" }); // Office's choices in Settings
   const [driver, setDriver] = useState(null);
-  const [changingDriver, setChangingDriver] = useState(false); // "Change driver" opened
   const [showRemarks, setShowRemarks] = useState(false); // Remarks box opens on tap
-  useEffect(() => {
-    setDriver(null);
-    setChangingDriver(false);
-  }, [form.vehicleId]);
+  useEffect(() => setDriver(null), [form.vehicleId]);
   const crewTruck = form.category !== "transporter" && !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
   const own = crewTruck ? ownDriver(crewTruck, crew.drivers) : null;
   // A booking picked from the list: its truck and LR type.
@@ -525,9 +523,8 @@ export default function NewLR() {
       if (!form.otherCompany.trim() || !form.otherVehicleNo.trim()) return setError("Type the truck owner's company and the truck number.");
       if (!form.otherDriverName.trim() || form.otherDriverPhone.replace(/\D/g, "").length < 10) return setError("Type the driver's name and 10-digit mobile number.");
     }
-    const driverNow = crewTruck && (driver || own);
-    const sendDriver = driverNow && (crewTruck.away || (driver && ["pick", "name", "phone"].some((k) => driver[k] !== own[k])));
-    if (sendDriver && driverProblem(driverNow)) return setError(driverProblem(driverNow));
+    const sendDriver = driverToSend(crewTruck, crew?.drivers, driver);
+    if (sendDriver && driverProblem(sendDriver)) return setError(driverProblem(sendDriver));
     setSaving(true);
     try {
       const { freightTerms, otherDriverName, otherDriverPhone, ...rest } = form;
@@ -540,7 +537,7 @@ export default function NewLR() {
         invoiceTotal,
         items: items.filter((i) => !isBlankItem(i)),
         bookingId: booking ? booking.id : null,
-        ...(sendDriver ? driverBody(driverNow) : {}),
+        ...(sendDriver ? driverBody(sendDriver) : {}),
         ...(form.category === "other" ? { driverName: otherDriverName, driverPhone: otherDriverPhone } : {}),
       });
       router.push(`/lrs/${lr.id}/invoice`);
@@ -563,6 +560,8 @@ export default function NewLR() {
           <CategoryChooser onPick={(t) => (setError(""), setCategory(t))} />
           {bookings.length > 0 && <BookingPicker list={bookings} onPick={(b) => (setError(""), pickBooking(b))} />}
         </>
+      ) : form.category === "returnable" ? (
+        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} />
       ) : (
       <>
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
@@ -671,39 +670,7 @@ export default function NewLR() {
             </Field>
             )}
           </div>
-          {crewTruck && (
-            !crewTruck.away && own.name && !changingDriver ? (
-              // The truck's own driver, with one clear button when he is not available today.
-              <div className="rounded-lg border border-hairline bg-white p-md flex flex-wrap items-center gap-md">
-                <span className="w-11 h-11 rounded-[999px] bg-primary-container text-primary flex items-center justify-center shrink-0">
-                  <UserRound className="w-5 h-5" strokeWidth={2.2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12px] font-medium text-on-surface-variant">Driver</p>
-                  <p className="text-[16px] font-bold text-ink-secondary truncate">{own.name}</p>
-                  <p className="text-[13px] text-on-surface-variant">{own.phone || "No mobile saved"}</p>
-                </div>
-                <button type="button" onClick={() => setChangingDriver(true)} className="min-h-11 px-5 rounded-[999px] border-2 border-primary text-primary font-bold text-[14px] hover:bg-primary-container active:scale-95 transition">
-                  Change driver
-                </button>
-              </div>
-            ) : (
-              <div className="rounded-lg border border-hairline bg-white p-md space-y-sm">
-                <DriverPick crew={crew} truck={crewTruck} value={driver || own} onChange={setDriver} />
-                {crewTruck.away ? (
-                  <p className="text-[12.5px] font-medium text-[#9a3412]">
-                    {crewTruck.vehicle_no} has no driver now: its driver is on a trip with {crewTruck.away.vehicle_no} (LR {crewTruck.away.lr_no}). Pick or type the driver.
-                  </p>
-                ) : (
-                  own.name && (
-                    <button type="button" onClick={() => (setDriver(null), setChangingDriver(false))} className="text-[13px] font-semibold text-primary underline">
-                      Keep {own.name}
-                    </button>
-                  )
-                )}
-              </div>
-            )
-          )}
+          {crewTruck && <DriverCard key={crewTruck.id} crew={crew} truck={crewTruck} value={driver} onChange={setDriver} />}
           {form.category === "transporter" && trip && (
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
@@ -1214,52 +1181,6 @@ function RouteIcon() {
       <path fill="currentColor" fillRule="evenodd" d="M8.5 9a7 7 0 0 0-7 7c0 5 5 9.5 6 11.8a1.1 1.1 0 0 0 2 0c1-2.3 6-6.8 6-11.8a7 7 0 0 0-7-7zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6z" />
       <path fill="currentColor" fillRule="evenodd" d="M39 1a7 7 0 0 0-7 7c0 5 5 9.5 6 11.8a1.1 1.1 0 0 0 2 0c1-2.3 6-6.8 6-11.8a7 7 0 0 0-7-7zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6z" />
     </svg>
-  );
-}
-
-// One numbered part of the form; the number turns into a green tick when its main boxes are filled.
-function Step({ n, title, tag, done, vip, children }) {
-  return (
-    <section aria-label={`Step ${n}: ${title}`} className={`rounded-[24px] scroll-mt-3 md:scroll-mt-[68px] border shadow-[0_14px_34px_-20px_rgb(4_20_92/0.55)] ${vip ? "bg-[#04145c] border-[#04145c]" : "bg-primary-container border-hairline"}`}>
-      <div className="flex items-center gap-3 px-lg py-3 min-h-[64px]">
-        <span className={`w-10 h-10 shrink-0 rounded-[999px] flex items-center justify-center text-[18px] font-extrabold text-white ${done ? "bg-[#15803d]" : "bg-gradient-to-b from-[#1f6bff] to-[#0b4fd6]"}`}>
-          {done ? <Check className="w-5 h-5" strokeWidth={3} aria-label="Filled" /> : n}
-        </span>
-        <h2 className={`flex-1 min-w-0 text-[18px] max-[359px]:text-[15px] md:text-[20px] leading-tight font-extrabold flex items-center gap-2 flex-wrap ${vip ? "text-white" : "text-ink-secondary"}`}>
-          {title}
-          {tag}
-        </h2>
-        {vip && (
-          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-[999px] bg-gradient-to-b from-[#ffd84d] to-[#ffb800] text-[#2a1c00] text-[12px] font-bold px-3 py-2 whitespace-nowrap">
-            <Star className="w-3.5 h-3.5" fill="currentColor" aria-hidden="true" /> Very Important
-          </span>
-        )}
-      </div>
-      <div className="bg-white rounded-[22px] p-lg space-y-lg">{children}</div>
-    </section>
-  );
-}
-
-function Field({ label, sub, icon, ai = false, children }) {
-  return (
-    <label className="flex flex-col gap-xs text-sm">
-      <span className={`flex items-center gap-x-2 gap-y-1 flex-wrap ${icon ? "text-[15px] font-bold text-ink-secondary" : "font-semibold text-on-surface-variant"}`}>
-        {icon && <SolidIcon name={icon} className={icon === "truck" ? "w-7 h-7 text-primary" : "w-[22px] h-[22px] text-primary"} />}
-        {label}
-        {sub && <span className="text-[13px] font-medium text-on-surface-variant">{sub}</span>}
-        {ai && <CheckTag />}
-      </span>
-      {/* Filled from the scanned photo: highlighted until edited */}
-      <div className={ai ? "rounded-lg ring-2 ring-amber-300 bg-amber-50 [&_.input]:bg-amber-50" : ""}>{children}</div>
-    </label>
-  );
-}
-
-function CheckTag() {
-  return (
-    <span className="inline-flex items-center rounded bg-amber-100 text-amber-800 text-[10.5px] font-bold uppercase tracking-wide px-1.5 py-0.5">
-      From photo · check
-    </span>
   );
 }
 

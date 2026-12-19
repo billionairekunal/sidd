@@ -1,7 +1,7 @@
 import { db, withTransaction, istDate } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
-import { fortnight, isMonth, clientKey, norm, matchRoute, billTotals, groupLines, returnLines } from "../../lib/billing.js";
+import { fortnight, isMonth, clientKey, norm, matchRoute, billTotals, groupLines, returnLines, matchBack } from "../../lib/billing.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
@@ -28,7 +28,7 @@ const TRIP_SQL = `
          -- Unloading date = the day the Receiver marked the LR Delivered (India time).
          (SELECT to_char(min(${istDate("s.changed_at")}), 'YYYY-MM-DD') FROM lr_status_log s
            WHERE s.lr_id = l.id AND s.status = 'Delivered') AS unloaded_on,
-         l.vehicle_id, COALESCE(v.vehicle_no, l.other_vehicle_no) AS vehicle_no, v.vehicle_type, l.invoice_no, l.consignee_name,
+         l.vehicle_id, COALESCE(v.vehicle_no, l.other_vehicle_no) AS vehicle_no, v.vehicle_type, COALESCE(l.invoice_no, 'Doc ' || l.doc_no) AS invoice_no, l.consignee_name,
          COALESCE(b.id, lb.id) AS bill_id, COALESCE(b.bill_no, lb.bill_no) AS bill_no,
          (SELECT string_agg(DISTINCT NULLIF(trim(i.said_to_contain), ''), ', ') FROM lr_items i WHERE i.lr_id = l.id) AS material,
          (SELECT sum(substring(i.no_of_pkgs FROM '[0-9][0-9]*[.]{0,1}[0-9]*')::float8) FROM lr_items i WHERE i.lr_id = l.id) AS qty,
@@ -38,7 +38,10 @@ const TRIP_SQL = `
     LEFT JOIN bills b ON b.id = l.bill_id
     LEFT JOIN bills lb ON lb.lr_id = l.id
    WHERE l.status <> 'Cancelled'
-     AND regexp_replace(lower(l.consignor_name), '[^a-z0-9]', '', 'g') LIKE `;
+     -- Returnable LRs: billed to who gets the material back (lrParty). On a local truck they are paid by the 1-in-4 return
+     -- trips already, so they are not trips here unless a route was picked for them.
+     AND NOT (l.category = 'returnable' AND v.category = 'local' AND l.route_id IS NULL)
+     AND regexp_replace(lower(CASE WHEN l.category = 'returnable' THEN l.consignee_name ELSE l.consignor_name END), '[^a-z0-9]', '', 'g') LIKE `;
 
 const byBillNo = (a, b) =>
   (Number(a.bill_no) || Infinity) - (Number(b.bill_no) || Infinity) || String(a.bill_no).localeCompare(String(b.bill_no)) || a.id - b.id;
@@ -64,7 +67,7 @@ async function loadPeriod(clientName, p) {
 
   const enrich = (lr) => {
     const picked = lr.route_id ? routes.find((r) => r.id === lr.route_id) : null;
-    const route = picked || matchRoute(lr, routes);
+    const route = picked || (lr.category === "returnable" ? matchBack(lr, routes, client.name) : matchRoute(lr, routes));
     const billable = lr.status !== "Draft"; // Draft = no vehicle yet, the trip hasn't run
     return {
       ...lr,

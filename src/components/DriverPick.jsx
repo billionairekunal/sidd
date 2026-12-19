@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { UserRound } from "lucide-react";
 import Select from "./Select";
 
 // Driver of a truck: its own driver comes by itself; pick another one, or type a new driver (New LR, Change LR, Truck Booking).
@@ -17,10 +19,56 @@ export function ownDriver(truck, drivers) {
 export const driverBody = (d) => ({ driverId: /^\d+$/.test(d.pick) ? Number(d.pick) : null, driverName: d.name.trim(), driverPhone: d.phone });
 // What is missing, or "" when the driver can be saved.
 export const driverProblem = (d) => (!d.name.trim() ? "Pick the driver, or type the new driver's name." : digits(d.phone).length < 10 ? `Type ${d.name.trim()}'s 10-digit mobile number.` : "");
+// What a new LR sends: the driver picked / typed by hand (or needed, his own being away); null = the truck's own.
+export function driverToSend(truck, drivers, value) {
+  if (!truck) return null;
+  const own = ownDriver(truck, drivers);
+  return truck.away || (value && ["pick", "name", "phone"].some((k) => value[k] !== own[k])) ? value || own : null;
+}
 // The driver saved on an LR / booking → the picker's value.
 export function pickFor(drivers, id, name, phone) {
   const p = drivers.find((d) => d.id === id && (!name || d.name === name));
   return p ? { pick: String(p.id), name: p.name, phone: phone || p.phone || "" } : { pick: name ? OTHER : "", name: name || "", phone: phone || "" };
+}
+
+// New LR: the truck's own driver with one clear "Change driver" button, or the boxes to pick / type one.
+// value = null until it is changed. Give it key={truck.id}: another truck starts closed again.
+export function DriverCard({ crew, truck, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const own = ownDriver(truck, crew.drivers);
+  if (!truck.away && own.name && !open && !value) {
+    return (
+      <div className="rounded-lg border border-hairline bg-white p-md flex flex-wrap items-center gap-md">
+        <span className="w-11 h-11 rounded-[999px] bg-primary-container text-primary flex items-center justify-center shrink-0">
+          <UserRound className="w-5 h-5" strokeWidth={2.2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-medium text-on-surface-variant">Driver</p>
+          <p className="text-[16px] font-bold text-ink-secondary truncate">{own.name}</p>
+          <p className="text-[13px] text-on-surface-variant">{own.phone || "No mobile saved"}</p>
+        </div>
+        <button type="button" onClick={() => setOpen(true)} className="min-h-11 px-5 rounded-[999px] border-2 border-primary text-primary font-bold text-[14px] hover:bg-primary-container active:scale-95 transition">
+          Change driver
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-hairline bg-white p-md space-y-sm">
+      <DriverPick crew={crew} truck={truck} value={value || own} onChange={onChange} />
+      {truck.away ? (
+        <p className="text-[12.5px] font-medium text-[#9a3412]">
+          {truck.vehicle_no} has no driver now: its driver is on a trip with {truck.away.vehicle_no} (LR {truck.away.lr_no}). Pick or type the driver.
+        </p>
+      ) : (
+        own.name && (
+          <button type="button" onClick={() => (onChange(null), setOpen(false))} className="text-[13px] font-semibold text-primary underline">
+            Keep {own.name}
+          </button>
+        )
+      )}
+    </div>
+  );
 }
 
 export default function DriverPick({ crew, truck, value, onChange, className = "grid grid-cols-1 md:grid-cols-3 gap-md" }) {

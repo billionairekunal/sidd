@@ -503,7 +503,7 @@ function TruckIcon() {
   );
 }
 
-import { lrKind, lrDetails } from "../lib/lrFields";
+import { isReturn, lrKind, lrDetails } from "../lib/lrFields";
 export { lrKind, lrDetails };
 
 export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
@@ -561,14 +561,22 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
       </div>
 
       {/* Facts */}
-      <div className="mx-[14mm] mt-[3mm] grid grid-cols-5 gap-[3mm]">
+      <div className={`mx-[14mm] mt-[3mm] grid ${isReturn(lr) ? "grid-cols-4" : "grid-cols-5"} gap-[3mm]`}>
         {[
           ["Lorry No.", lr.vehicle?.vehicle_no],
-          ["Invoice No.", lr.invoice_no],
-          ["Invoice Value", lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""],
-          ["E-way Bill No.", lr.eway_bill_no],
+          ...(isReturn(lr)
+            ? [
+                ["Returnable Doc No.", lr.doc_no],
+                ["Doc Date", dmy(lr.invoice_date)],
+                ["Total Quantity", num(items.reduce((s, i) => s + (Number(i.no_of_pkgs) || 0), 0))],
+              ]
+            : [
+                ["Invoice No.", lr.invoice_no],
+                ["Invoice Value", lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""],
+                ["E-way Bill No.", lr.eway_bill_no],
+              ]),
           ["Freight", lr.freight_terms],
-        ].map(([k, v]) => (
+        ].filter(([k]) => k !== "Freight" || !isReturn(lr)).map(([k, v]) => (
           <div key={k} className="px-3 py-2 border-t-[3px]" style={{ borderColor: k === "Freight" ? C.amber : C.ink, background: "#fff", boxShadow: `inset 0 0 0 1px ${C.line}` }}>
             <Label>{k}</Label>
             <p className="text-[11.5px] font-bold mt-0.5 break-all" style={{ color: C.ink }}>{v || "—"}</p>
@@ -577,7 +585,7 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
       </div>
 
       <div className="mx-[14mm] mt-[2mm] grid grid-cols-5 gap-x-[3mm] gap-y-[1.5mm]">
-        {lrDetails(lr).filter(([k]) => k !== "E-way Bill No.").map(([k, v]) => (
+        {lrDetails(lr).filter(([k]) => !["E-way Bill No.", "Returnable Doc No.", "Doc Date"].includes(k)).map(([k, v]) => (
           <div key={k} className="px-3 py-1.5" style={{ boxShadow: `inset 0 0 0 1px ${C.line}` }}>
             <Label>{k}</Label>
             <p className="text-[10.5px] font-bold mt-0.5 break-all" style={{ color: C.ink }}>{v || "—"}</p>
@@ -602,6 +610,30 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
 
       {/* Goods */}
       <div className="mx-[14mm] mt-[4mm]">
+        {isReturn(lr) ? (
+          <table className="w-full border-collapse text-[10.5px]">
+            <thead>
+              <tr style={{ background: C.ink }}>
+                <th className={`${th} text-left text-[#111827]`} style={{ background: C.amber }}>Returnable Material</th>
+                <th className={`${th} text-right w-[32mm]`}>Quantity (Nos)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((it, i) => (
+                <tr key={it.id} style={{ background: i % 2 ? C.soft : "#fff" }}>
+                  <td className={`${td} font-semibold break-words`} style={{ color: C.ink }}>{it.said_to_contain}</td>
+                  <td className={`${td} text-right font-semibold`}>{it.no_of_pkgs}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr style={{ background: C.ink }}>
+                <td className="py-2 px-2.5 text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-white">Total</td>
+                <td className="py-2 px-2.5 text-right font-extrabold text-[#111827]" style={{ background: C.amber }}>{num(items.reduce((s, i) => s + (Number(i.no_of_pkgs) || 0), 0))}</td>
+              </tr>
+            </tfoot>
+          </table>
+        ) : (
         <table className="w-full border-collapse text-[10.5px]">
           <thead>
             <tr style={{ background: C.ink }}>
@@ -652,6 +684,7 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
             </tr>
           </tfoot>
         </table>
+        )}
       </div>
 
       <div className="mx-[14mm] mt-[4mm] grid grid-cols-2 gap-[6mm]">

@@ -72,8 +72,8 @@ export default function InspectionDetail() {
                   <p className="font-bold text-ink-secondary">{lr.lr_no}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-on-surface-variant uppercase mb-xs">Invoice No.</p>
-                  <p className="font-bold text-ink-secondary">{lr.invoice_no || "—"}</p>
+                  <p className="text-[10px] text-on-surface-variant uppercase mb-xs">{lr.doc_no ? "Returnable Doc No." : "Invoice No."}</p>
+                  <p className="font-bold text-ink-secondary">{lr.doc_no || lr.invoice_no || "—"}</p>
                 </div>
               </div>
               <div className="h-px bg-hairline" />

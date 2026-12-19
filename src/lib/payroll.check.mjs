@@ -24,6 +24,11 @@ const suresh = { kind: "local_driver", fixed_salary: 8000, bhatta: 2000, default
 const sRates = [{ id: 1, place: "RIPL", rate: 500 }, { id: 2, place: "Isuzu", rate: 400 }];
 assert.deepEqual([tripRate(lr("RIPL Chakan"), suresh, sRates).rate, tripRate(lr("Bosch"), suresh, sRates).how], [500, "default"]);
 
+// Returnable LR: only a "… Return" rate of the From place; no default, no full trip rate.
+const retRates = [{ id: 1, place: "Nashik Returnable", rate: 200 }, { id: 2, place: "Tata Motor", rate: 500 }];
+const ret = (from) => tripRate({ category: "returnable", from_location: from, to_location: "Tata Motor", consignee_name: "Tata" }, suresh, retRates);
+assert.deepEqual([ret("Nashik").rate, ret("Nashik").how, ret("Mumbai").rate, ret("Mumbai").how], [200, "rate", 0, "none"]);
+
 // Month: 8,000 + 2,000 + (3 Tata Motors × 500 + 1 Renault × 400) − 1,500 advance + 300 bonus = 10,700
 const row = payrollRow(shiv, [lr("Tata Motors"), lr("Tata Motors"), lr("Tata Motors"), lr("Renault")], shivRates, { advance_taken: 1500, adjustment: 300 });
 assert.deepEqual([row.tripCount, row.tripPay, row.net], [4, 1900, 10700]);

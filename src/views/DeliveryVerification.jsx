@@ -125,9 +125,9 @@ export default function DeliveryVerification() {
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">
-            Invoice / E-way Bill
+            {lr.doc_no ? "Returnable Doc" : "Invoice / E-way Bill"}
           </h3>
-          <p className="text-sm">{lr.invoice_no || "—"} / {lr.eway_bill_no || "—"}</p>
+          <p className="text-sm">{lr.doc_no ? `No. ${lr.doc_no}${lr.seal_no ? ` · Seal ${lr.seal_no}` : ""}` : `${lr.invoice_no || "—"} / ${lr.eway_bill_no || "—"}`}</p>
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">

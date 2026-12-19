@@ -101,6 +101,13 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
   `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,
   never in code) + names and trucks used before. Not in Salaries, not changeable in Change LR.
+- **Returnable LR** (category `returnable`, `src/views/ReturnableLR.jsx`): empty pallets / rings / separators / bags our own truck (local or line, also one still
+  In Transit: `truckFree(v, true)`) brings back against the party's returnable document. `lrs.doc_no` = Returnable Doc No. (must-fill), `invoice_date` = its date,
+  `seal_no`; no invoice, e-way bill, value, weight or 12-digit rule. Same LR number series. Same doc no. + date + sender twice = 409. Scan = `POST /lrs/scan {kind:"returnable"}`
+  (own prompt; a sideways photo is turned and read again, `topEdge`; the default company's GST no. decides who is the receiver; a TOTAL that differs from the lines warns).
+  Belongs to the CONSIGNEE's client (`lrParty`: billing, LR email). Billing: only routes that end at the client (`matchBack`, "Chennai → Kalyani (Returnable)");
+  on a local truck it is not a billing trip (the ÷ 4 bill pays it) unless a route is set. Salaries: local drivers only by their "… Return" rates, never the default rate.
+  No diesel / trip sheet (round trips). Prints: `isReturn` branches of the three designs + lrPdf.
 - **Scan LR photo** (New LR): browser shrinks the photo → `POST /api/lrs/scan` → Gemini with a JSON
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
   (`gemini-flash-lite-latest` first). Photos are not stored. Free tier: Google may use photos.

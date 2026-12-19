@@ -10,6 +10,7 @@ import Select from "../components/Select";
 import RangeCalendar, { ymd } from "../components/RangeCalendar";
 import OfficeHeader from "../components/OfficeHeader";
 import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
+import { billNoOf } from "../lib/lrFields";
 import { lrCanChange } from "../lib/lrFields";
 
 const STATUS_TABS = ["All", "Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cancelled"];
@@ -284,7 +285,7 @@ export default function LRList() {
                     <td className="py-sm px-3 text-on-surface-variant">
                       {lr.from_location} → {lr.to_location}
                     </td>
-                    <td className="py-sm px-3 text-on-surface-variant">{lr.invoice_no || "—"}</td>
+                    <td className="py-sm px-3 text-on-surface-variant">{billNoOf(lr) || "—"}</td>
                     <td className="py-sm px-3 font-medium">
                       ₹{Number(lr.amount).toLocaleString("en-IN")}
                     </td>

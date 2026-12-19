@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName.js";
-import { COMPANY, lrKind, lrLook } from "../lib/lrFields.js";
+import { COMPANY, isReturn, lrKind, lrLook, lrParty } from "../lib/lrFields.js";
 
 // The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy.
 // Each LR keeps the design it was first sent in (lrLook): "centred" (new), "old" (LR 01-04), "big" (16-18 Dec 2026).
@@ -64,6 +64,7 @@ function wrap(text, font, size, width, first = width) {
 
 function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const look = lrLook(lr);
+  const ret = isReturn(lr); // Returnable LR: its document and total quantity, no invoice, e-way bill, value, weight or packing
   const INK = look === "big" ? BLACK : SOFT;
   // y counts down from the top of the page, like the screen.
   const text = (s, x, y, { size = FS, font = reg, color = INK } = {}) =>
@@ -177,7 +178,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     spread([
       { b: "TRANSIT INSURANCE ", t: "AT OWNER'S RISK" },
       ...(mark ? [{ b: mark, size: 10, color: RED }] : []),
-      { b: "Freight : ", t: `${String(lr.freight_terms || "").toUpperCase()}${freight > 0 ? ` ${rs(freight)}` : ""}` },
+      ...(ret ? [] : [{ b: "Freight : ", t: `${String(lr.freight_terms || "").toUpperCase()}${freight > 0 ? ` ${rs(freight)}` : ""}` }]),
     ]);
   } else {
     // Header: logo + company | copy ticks, kind, insurance, freight
@@ -272,9 +273,13 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     [["Vehicle No :", v.vehicle_no]],
     [["Vehicle Type :", v.vehicle_type]],
     [["Driver Name :", lr.driver?.name || v.driver_name], ["Mob No. :", lr.driver?.phone || v.driver_phone]],
-    [["PO No. :", lr.ref_no]],
+    ...(ret ? [] : [[["PO No. :", lr.ref_no]]]),
   ]);
-  partyRow("Consignee", lr.consignee_name, lr.consignee_address, lr.consignee_gstin, [
+  partyRow("Consignee", lr.consignee_name, lr.consignee_address, lr.consignee_gstin, ret ? [
+    [["Returnable Doc No. :", lr.doc_no]],
+    [["Doc Date :", dmy(lr.invoice_date)]],
+    [["Total Quantity :", pkgs ? `${pkgs.toLocaleString("en-IN")} Nos` : ""]],
+  ] : [
     [["Invoice Dt. :", dmy(lr.invoice_date)], ["Invoice No. :", lr.invoice_no], ["Eway Bill No. :", lr.eway_bill_no]],
     [
       ["No. of Packages :", pkgs || ""],
@@ -284,14 +289,15 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   ]);
 
   // Customer | seal
-  const ch = Math.max(kv("Customer :", String(lr.consignor_name || "").toUpperCase(), M, LW), kv("Vehicle Seal No. :", lr.seal_no, R, RC));
-  kv("Customer :", String(lr.consignor_name || "").toUpperCase(), M, LW, y);
+  const ch = Math.max(kv("Customer :", String(lrParty(lr) || "").toUpperCase(), M, LW), kv("Vehicle Seal No. :", lr.seal_no, R, RC));
+  kv("Customer :", String(lrParty(lr) || "").toUpperCase(), M, LW, y);
   kv("Vehicle Seal No. :", lr.seal_no, R, RC, y);
   vline(R, y, y + ch);
   y += ch;
   hline(M, W - M, y);
 
   // Weight + description | packing + GST by
+  if (!ret) {
   const wcol = LW * 0.42;
   const wrow = LH + 6;
   const desc = [["DESCRIPTION (Said to Contain)", { font: bold }], [what]];
@@ -309,33 +315,43 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   vline(R, y, y + dh);
   y += dh;
   hline(M, W - M, y);
+  }
 
   // Goods, line by line
   if (items.length) {
-    const cols = [
+    const cols = ret ? [["Sr", 30], ["Returnable Material", 0], ["Quantity (Nos)", RC]] : [
       ["Sr", 18], ["Said to Contain", 0], ["Pkgs", 32], ["Weight (Kg)", 50], ["Invoice No.", 62],
       ["Invoice Value", 66], ["Rate/Kg", 38], ["Freight", 58], ["Remarks", 66],
     ];
     cols[1][1] = CW - cols.reduce((s, c) => s + c[1], 0);
     const xs = cols.reduce((a, c) => (a.push(a[a.length - 1] + c[1]), a), [M]);
-    const ts = 8;
+    const ts = ret ? FS : 8;
+    const right = (i) => ret && i === 2; // quantities stand on the right
+    const cell = (l, i, j, font) => text(l, right(i) ? xs[i + 1] - 5 - font.widthOfTextAtSize(l, ts) : xs[i] + 3, y + 3 + j * (ts + 2), { font, size: ts });
     const cellLines = (vals) => vals.map((c, i) => wrap(c ?? "", reg, ts, cols[i][1] - 6));
     const head = cols.map(([h], i) => wrap(h, bold, ts, cols[i][1] - 6));
     const rowH = (ls) => Math.max(...ls.map((l) => l.length)) * (ts + 2) + 6;
     const t0 = y;
     const hh2 = rowH(head);
-    head.forEach((ls, i) => ls.forEach((l, j) => text(l, xs[i] + 3, y + 3 + j * (ts + 2), { font: bold, size: ts })));
+    head.forEach((ls, i) => ls.forEach((l, j) => cell(l, i, j, bold)));
     y += hh2;
     hline(M, W - M, y);
     items.forEach((it, n) => {
-      const ls = cellLines([
+      const ls = cellLines(ret ? [n + 1, it.said_to_contain, it.no_of_pkgs] : [
         n + 1, it.said_to_contain, it.no_of_pkgs, it.weight_kg, it.invoice_no,
         it.invoice_value ? rs(it.invoice_value) : "", it.rate_per_kg, it.freight_amount ? rs(it.freight_amount) : "", it.remarks,
       ]);
-      ls.forEach((cl, i) => cl.forEach((l, j) => text(l, xs[i] + 3, y + 3 + j * (ts + 2), { size: ts })));
+      ls.forEach((cl, i) => cl.forEach((l, j) => cell(l, i, j, reg)));
       y += rowH(ls);
       hline(M, W - M, y, n === items.length - 1 ? 0.8 : 0.4);
     });
+    if (ret) {
+      const tot = cellLines(["", "", ""]);
+      cell("TOTAL", 1, 0, bold);
+      cell(pkgs.toLocaleString("en-IN"), 2, 0, bold);
+      y += rowH(tot);
+      hline(M, W - M, y);
+    }
     xs.slice(1, -1).forEach((x) => vline(x, t0, y));
   }
 

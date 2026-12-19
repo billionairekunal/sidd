@@ -5,6 +5,7 @@ import { clientKey, norm } from "../../lib/billing.js";
 import { lrPdf, clean } from "../lrPdf.js";
 import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
+import { lrParty } from "../../lib/lrFields.js";
 export { mailChanged } from "../../lib/lrFields.js";
 
 // LR email: each new LR is mailed as a PDF to the people who chose it, from the company Gmail: every person on the
@@ -32,11 +33,11 @@ export async function config() {
 const ready = (cfg) => cfg.on && !!cfg.pass && !!cfg.from;
 
 // Who gets this LR: "all" people + those who ticked its client. An LR belongs to a client when the consignor starts
-// with the client's first word (same rule as Billing).
+// with the client's first word (same rule as Billing; Returnable LR: the consignee, see lrParty).
 async function peopleFor(lr, cfg) {
   const ids = [...new Set(cfg.people.flatMap((p) => p.clientIds))];
   const clients = ids.length ? await db.prepare("SELECT id, name FROM clients WHERE id = ANY(?::int[])").all(ids) : [];
-  const mine = clients.filter((c) => clientKey(c.name) && norm(lr.consignor_name).startsWith(clientKey(c.name))).map((c) => c.id);
+  const mine = clients.filter((c) => clientKey(c.name) && norm(lrParty(lr)).startsWith(clientKey(c.name))).map((c) => c.id);
   return cfg.people.filter((p) => p.all || p.clientIds.some((id) => mine.includes(id))).map((p) => p.email);
 }
 
@@ -80,7 +81,7 @@ export const reasonChip = (r) =>
 function message(lr, kind, change) {
   const route = [lr.from_location, lr.to_location].filter(Boolean).join(" to ");
   const subject = clean(
-    `${WORD[kind]}LR No. ${lr.lr_no} - ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `Invoice ${lr.invoice_no}`].filter(Boolean).join(" - ")}`
+    `${WORD[kind]}LR No. ${lr.lr_no} - ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `Invoice ${lr.invoice_no}`, lr.doc_no && `Returnable Doc ${lr.doc_no}`].filter(Boolean).join(" - ")}`
   );
   const rows = [
     ["LR No.", lr.lr_no],
@@ -92,6 +93,7 @@ function message(lr, kind, change) {
     ["Consignor", lr.consignor_name],
     ["Consignee", lr.consignee_name],
     ["Invoice No.", lr.invoice_no],
+    ["Returnable Doc No.", lr.doc_no],
     ["E-way Bill No.", lr.eway_bill_no],
   ].filter(([, v]) => v);
   // "Change LR": what changed, on top of the full details.

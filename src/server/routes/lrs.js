@@ -70,7 +70,7 @@ function forUser(lr, user) {
 const mineOnly = (user) => (user?.role === "transporter" ? user.transporterId ?? -1 : null);
 
 // Consignment Note boxes: body key (camelCase) → column. Blank = null; GSTINs uppercased.
-const NOTE_COLS = ["ref_no", "invoice_date", "seal_no", "packing", "consignor_gstin", "consignee_gstin"];
+const NOTE_COLS = ["doc_no", "ref_no", "invoice_date", "seal_no", "packing", "consignor_gstin", "consignee_gstin"];
 const camel = (c) => c.replace(/_(\w)/g, (_, x) => x.toUpperCase());
 function noteFields(body = {}) {
   const out = {};
@@ -123,7 +123,7 @@ export const list = route(async (req, res) => {
     clauses.push("status = ?");
     params.push(status);
   }
-  if (["line", "local", "transporter", "other"].includes(category)) {
+  if (["line", "local", "transporter", "other", "returnable"].includes(category)) {
     clauses.push("category = ?");
     params.push(category);
   }
@@ -142,8 +142,8 @@ export const list = route(async (req, res) => {
   }
   if (search) {
     // ILIKE: case-insensitive, like SQLite's LIKE was.
-    clauses.push("(lr_no ILIKE ? OR consignor_name ILIKE ? OR invoice_no ILIKE ?)");
-    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    clauses.push("(lr_no ILIKE ? OR consignor_name ILIKE ? OR invoice_no ILIKE ? OR doc_no ILIKE ?)");
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
 
@@ -176,7 +176,7 @@ export const summary = route(requireRole(["owner", "dispatcher"]), async (req, r
          (SELECT COUNT(*) FROM lrs WHERE lr_date = ?) AS total_today,
          (SELECT COUNT(*) FROM lrs WHERE status = 'Draft') AS drafts,
          (SELECT COUNT(*) FROM lrs WHERE status = 'Disputed') AS disputed,
-         (SELECT COUNT(*) FROM lrs WHERE status = 'Delivered' AND (invoice_no IS NULL OR invoice_no = '')) AS pending_invoices,
+         (SELECT COUNT(*) FROM lrs WHERE status = 'Delivered' AND category <> 'returnable' AND (invoice_no IS NULL OR invoice_no = '')) AS pending_invoices,
          (SELECT COALESCE(SUM(amount), 0) FROM lrs WHERE lr_date >= ? AND status <> 'Cancelled') AS revenue,
          -- "Delayed": still in transit past its own dispatch day (no ETA field yet).
          (SELECT COUNT(*) FROM lrs WHERE status = 'In Transit' AND lr_date < ?) AS delayed,
@@ -388,8 +388,21 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   let routeId = isTransporter ? null : req.body?.routeId;
   const note = noteFields(req.body);
 
-  if (!["line", "local", "transporter", "other"].includes(category)) {
+  if (!["line", "local", "transporter", "other", "returnable"].includes(category)) {
     return res.status(400).json({ error: "Choose Local, Line or Transporter for this LR" });
+  }
+  // Returnable LR: made against the party's returnable document, so no invoice, e-way bill or value.
+  const ret = category === "returnable";
+  if (!ret) delete note.doc_no;
+  if (ret) {
+    if (!note.doc_no) return res.status(400).json({ error: "Type the Returnable Doc No. of the paper" });
+    if (!vehicleId) return res.status(400).json({ error: "Pick the truck" });
+    if (!(Array.isArray(items) && items.some((i) => String(i?.saidToContain || "").trim()))) return res.status(400).json({ error: "Fill the returnable material (name and quantity)" });
+    // The same paper scanned twice must not make two LRs.
+    const twin = await db
+      .prepare("SELECT lr_no FROM lrs WHERE category = 'returnable' AND status <> 'Cancelled' AND lower(doc_no) = lower(?) AND invoice_date IS NOT DISTINCT FROM ?::text AND lower(trim(consignor_name)) = lower(trim(?))")
+      .get(note.doc_no, note.invoice_date ?? null, String(consignorName || ""));
+    if (twin) return res.status(409).json({ error: `Returnable Doc No. ${note.doc_no} already has an LR: LR ${twin.lr_no}` });
   }
   // Transporter LR: their truck + one of their trips; the trip's rates are copied onto the LR.
   let trip = null;
@@ -427,7 +440,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     // The rate-card route must belong to this consignor's client (Billing bills it at that route).
     const [r, client] = await Promise.all([
       db.prepare("SELECT client_name FROM rate_routes WHERE id = ?").get(routeId),
-      clientForConsignor(consignorName),
+      clientForConsignor(ret ? consigneeName : consignorName), // lrParty
     ]);
     if (!r || r.client_name !== client?.name) {
       if (r && trip?.rates.routeId === routeId) {
@@ -438,7 +451,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   }
   // Truck Booking: the LR takes the booked LR no., truck and driver.
   let booking = null;
-  if (bookingId && !isTransporter) {
+  if (bookingId && !isTransporter && !ret) {
     booking = await db.prepare("SELECT * FROM truck_bookings WHERE id = ?").get(Number(bookingId));
     if (!booking || booking.status !== "booked") return res.status(409).json({ error: "This truck booking already has an LR (or was cancelled). Reload the page." });
     if (Number(vehicleId) !== booking.vehicle_id) return res.status(400).json({ error: "The truck is not the booked truck. Pick the booked truck or remove the booking." });
@@ -447,7 +460,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     const v = await db.prepare("SELECT vehicle_no, category, status FROM vehicles WHERE id = ?").get(vehicleId);
     if (!v) return res.status(400).json({ error: "Vehicle not found" });
     if (v.status === "Sold") return res.status(400).json({ error: `${v.vehicle_no} is sold — pick another vehicle` });
-    if (v.category !== category) {
+    if (ret) {
+      if (!["local", "line"].includes(v.category)) return res.status(400).json({ error: "Pick one of our own trucks" });
+    } else if (v.category !== category) {
       return res.status(400).json({ error: `${v.vehicle_no} is a ${v.category} vehicle — pick a ${category} vehicle for a ${category} LR` });
     }
   }
@@ -487,14 +502,14 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
 
   // Each goods line can carry its own tax invoice. The LR keeps the list of invoice nos. and the
   // summed value, so search, billing and the dashboard keep reading lrs.invoice_no / invoice_value.
-  const lines = Array.isArray(items) ? items : [];
+  const lines = (Array.isArray(items) ? items : []).map((i) => (ret ? { noOfPkgs: i?.noOfPkgs, saidToContain: i?.saidToContain } : i));
   const lineInvoices = [...new Set(lines.map((i) => String(i.invoiceNo || "").trim()).filter(Boolean))];
   const lineValues = lines.map((i) => money(i.invoiceValue)).filter((v) => v != null);
   // The LR's Invoice No. box plus any per-line invoice nos., each once.
-  const lrInvoiceNo = [...new Set([...String(invoiceNo || "").split(",").map((x) => x.trim()), ...lineInvoices].filter(Boolean))].join(", ");
-  if (!is12(lrInvoiceNo)) return res.status(400).json({ error: "Invoice No. must be 12 digits (numbers only)" });
-  if (!is12(ewayBillNo)) return res.status(400).json({ error: "E-way Bill No. must be 12 digits (numbers only)" });
-  const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : money(invoiceValue);
+  const lrInvoiceNo = ret ? "" : [...new Set([...String(invoiceNo || "").split(",").map((x) => x.trim()), ...lineInvoices].filter(Boolean))].join(", ");
+  if (!ret && !is12(lrInvoiceNo)) return res.status(400).json({ error: "Invoice No. must be 12 digits (numbers only)" });
+  if (!ret && !is12(ewayBillNo)) return res.status(400).json({ error: "E-way Bill No. must be 12 digits (numbers only)" });
+  const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : ret ? null : money(invoiceValue);
 
   let lrId;
   try {
@@ -530,10 +545,10 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         toLocation.trim(),
         lrInvoiceNo || null,
         lrInvoiceValue,
-        money(invoiceTax),
+        ret ? null : money(invoiceTax),
         // blank total = value + taxes
-        money(invoiceTotal) ?? (lrInvoiceValue != null || money(invoiceTax) != null ? (lrInvoiceValue || 0) + (money(invoiceTax) || 0) : null),
-        String(ewayBillNo).split(",").map((x) => x.trim()).join(", "),
+        ret ? null : money(invoiceTotal) ?? (lrInvoiceValue != null || money(invoiceTax) != null ? (lrInvoiceValue || 0) + (money(invoiceTax) || 0) : null),
+        ret ? null : String(ewayBillNo).split(",").map((x) => x.trim()).join(", "),
         // LR Creator doesn't set freight terms — always the default.
         (isOffice(req.user) && freightTerms) || "To Pay",
         amount || 0,

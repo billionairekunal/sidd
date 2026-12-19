@@ -1,7 +1,7 @@
 "use client";
 
 import BrandLogo from "../components/BrandLogo";
-import { lrLook } from "../lib/lrFields";
+import { isReturn, lrLook, lrParty } from "../lib/lrFields";
 import ConsignmentNoteBig from "./ConsignmentNoteBig";
 import { lrKind } from "./CreativePrint";
 
@@ -59,6 +59,7 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
   const pan = company.gstin ? company.gstin.slice(2, 12) : "";
   const rs = (n) => `Rs.${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const tax = num(lr.invoice_tax);
+  const ret = isReturn(lr); // Returnable LR: its document and total quantity, no invoice, e-way bill, value, weight or packing
   const freight = num(lr.amount) || items.reduce((s, i) => s + num(i.freight_amount), 0);
 
   return (
@@ -107,10 +108,12 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
               <span>
                 <span className="font-bold">TRANSIT INSURANCE</span> AT OWNER'S RISK
               </span>
-              <span>
-                <span className="font-bold">Freight :</span> <span className="uppercase">{lr.freight_terms}</span>
-                {freight > 0 && ` ${rs(freight)}`}
-              </span>
+              {!ret && (
+                <span>
+                  <span className="font-bold">Freight :</span> <span className="uppercase">{lr.freight_terms}</span>
+                  {freight > 0 && ` ${rs(freight)}`}
+                </span>
+              )}
             </div>
           </header>
         ) : (
@@ -180,7 +183,7 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
               <KV k="Driver Name :" className="pb-0">{lr.driver?.name || v.driver_name}</KV>
               <KV k="Mob No. :">{lr.driver?.phone || v.driver_phone}</KV>
             </div>
-            <KV k="PO No. :">{lr.ref_no}</KV>
+            {!ret && <KV k="PO No. :">{lr.ref_no}</KV>}
           </div>
         </div>
 
@@ -189,6 +192,13 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
           <div className={`border-r ${B}`}>
             <Party title="Consignee" name={lr.consignee_name} address={lr.consignee_address} gstin={lr.consignee_gstin} />
           </div>
+          {ret ? (
+          <div className="divide-y divide-[#111827]">
+            <KV k="Returnable Doc No. :"><b>{lr.doc_no}</b></KV>
+            <KV k="Doc Date :">{dmy(lr.invoice_date)}</KV>
+            <KV k="Total Quantity :">{pkgs ? `${pkgs.toLocaleString("en-IN")} Nos` : ""}</KV>
+          </div>
+          ) : (
           <div className="flex flex-col">
             <div className="flex-1">
               <KV k="Invoice Dt. :" className="pb-0">{dmy(lr.invoice_date)}</KV>
@@ -204,15 +214,17 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
               {tax > 0 && <KV k="incl. GST :">{rs(tax)}</KV>}
             </div>
           </div>
+          )}
         </div>
 
         {/* Customer | seal */}
         <div className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
-          <KV k="Customer :" className={`border-r ${B}`}><span className="uppercase">{lr.consignor_name}</span></KV>
+          <KV k="Customer :" className={`border-r ${B}`}><span className="uppercase">{lrParty(lr)}</span></KV>
           <KV k="Vehicle Seal No. :">{lr.seal_no}</KV>
         </div>
 
         {/* Weight, description | packing, GST by */}
+        {!ret && (
         <div className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
           <div className={`border-r ${B}`}>
             <div className={`grid grid-cols-[42%_1fr] border-b ${B} text-[12px]`}>
@@ -232,9 +244,35 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
             <KV k="GST By" className={`border-t ${B}`}>CONSIGNOR / CONSIGNEE</KV>
           </div>
         </div>
+        )}
 
         {/* Goods, line by line (as filled on the LR) */}
-        {items.length > 0 && (
+        {ret && (
+          <table className={`w-full text-[12px] border-collapse border-b ${B}`}>
+            <thead>
+              <tr className={`border-b ${B}`}>
+                <th className={`px-2 py-1.5 w-[12mm] text-left border-r ${B}`}>Sr</th>
+                <th className={`px-2 py-1.5 text-left border-r ${B}`}>Returnable Material</th>
+                <th className="px-2 py-1.5 w-[62mm] text-right">Quantity (Nos)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i, n) => (
+                <tr key={i.id ?? n} className="border-b border-[#9ca3af] align-top">
+                  <td className={`px-2 py-1.5 border-r ${B}`}>{n + 1}</td>
+                  <td className={`px-2 py-1.5 border-r ${B} break-words`}>{i.said_to_contain}</td>
+                  <td className="px-2 py-1.5 text-right">{i.no_of_pkgs}</td>
+                </tr>
+              ))}
+              <tr className={`border-t ${B} font-bold`}>
+                <td className={`px-2 py-1.5 border-r ${B}`} />
+                <td className={`px-2 py-1.5 border-r ${B}`}>TOTAL</td>
+                <td className="px-2 py-1.5 text-right">{pkgs.toLocaleString("en-IN")}</td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+        {!ret && items.length > 0 && (
           <table className={`w-full text-[11px] border-collapse border-b ${B}`}>
             <thead>
               <tr className={`border-b ${B} text-left`}>

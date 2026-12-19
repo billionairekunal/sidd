@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
 import { axleOf } from "../../lib/billing.js";
-import { LR_REASONS, lrKind, is12 } from "../../lib/lrFields.js";
+import { LR_REASONS, lrKind, is12, isReturn } from "../../lib/lrFields.js";
 import { getFull, money } from "./lrs.js";
 import { crew, driverOf, truckProblem } from "./bookings.js";
 
@@ -33,10 +33,12 @@ const view = (lr) => [
   ["Driver", lr.driver?.name || lr.vehicle?.driver_name],
   ["Driver Mobile", lr.driver?.phone || lr.vehicle?.driver_phone],
   ["Invoice No.", lr.invoice_no],
-  ["Invoice Date", dmy(lr.invoice_date)],
+  ["Returnable Doc No.", lr.doc_no],
+  [isReturn(lr) ? "Doc Date" : "Invoice Date", dmy(lr.invoice_date)],
   ["E-way Bill No.", lr.eway_bill_no],
   ["Invoice Value", rs(lr.invoice_value)],
   ["Taxes", rs(lr.invoice_tax)],
+  ["Seal No.", lr.seal_no],
   ["Consignee", lr.consignee_name],
   ["Consignee Address", lr.consignee_address],
   ["Consignee GST No.", lr.consignee_gstin],
@@ -77,9 +79,9 @@ async function checkTruck(lr, vehicleId, booking) {
     if (r?.axle && axleOf(v.vehicle_type) !== r.axle) throw fail(`This trip is for ${r.axle === "multi" ? "MXL" : "SXL"} trucks.`);
     return v;
   }
-  const bad = await truckProblem(vehicleId, booking?.id ?? null);
+  const bad = await truckProblem(vehicleId, booking?.id ?? null, isReturn(lr));
   if (bad) throw fail(bad, 409);
-  if (v.category !== lr.category) throw fail(`The LR is a ${lr.category} LR. Pick a ${lr.category} truck.`);
+  if (!isReturn(lr) && v.category !== lr.category) throw fail(`The LR is a ${lr.category} LR. Pick a ${lr.category} truck.`);
   return v;
 }
 
@@ -135,17 +137,22 @@ export const changeLr = route(who, async (req, res) => {
       // ---- goods, invoice, receiving company
       const hired = lr.category === "transporter"; // its pay depends on the weight and the trip: those stay
       const items = newItems(lr.items, b.items, hired);
+      const ret = isReturn(lr); // Returnable LR: its document instead of invoice and e-way bill
+      const docNo = ret && has("docNo") ? str(b.docNo, 120) || null : lr.doc_no;
+      const sealNo = ret && has("sealNo") ? str(b.sealNo, 120) || null : lr.seal_no;
+      if (ret && !docNo) throw fail("Type the Returnable Doc No. of the paper.");
+      if (ret && !items.some((i) => i.said_to_contain)) throw fail("Fill the returnable material (name and quantity).");
       const lineNos = [...new Set(items.map((i) => i.invoice_no).filter(Boolean))];
-      const invoiceNo = has("invoiceNo") || has("items") ? [...new Set([...invoicesOf(has("invoiceNo") ? b.invoiceNo : lr.invoice_no), ...lineNos])].join(", ") || null : lr.invoice_no;
-      const eway = has("ewayBillNo") ? invoicesOf(b.ewayBillNo).join(", ") : lr.eway_bill_no;
-      if (!is12(invoiceNo)) throw fail("Invoice No. must be 12 digits (numbers only)");
-      if (!is12(eway)) throw fail("E-way Bill No. must be 12 digits (numbers only)");
+      const invoiceNo = ret ? null : has("invoiceNo") || has("items") ? [...new Set([...invoicesOf(has("invoiceNo") ? b.invoiceNo : lr.invoice_no), ...lineNos])].join(", ") || null : lr.invoice_no;
+      const eway = ret ? null : has("ewayBillNo") ? invoicesOf(b.ewayBillNo).join(", ") : lr.eway_bill_no;
+      if (!ret && !is12(invoiceNo)) throw fail("Invoice No. must be 12 digits (numbers only)");
+      if (!ret && !is12(eway)) throw fail("E-way Bill No. must be 12 digits (numbers only)");
       const lineValues = items.map((i) => money(i.invoice_value)).filter((v) => v != null);
       const value = lineValues.length ? lineValues.reduce((x, y) => x + y, 0) : has("invoiceValue") ? money(b.invoiceValue) : lr.invoice_value;
       const tax = has("invoiceTax") ? money(b.invoiceTax) : lr.invoice_tax;
       const total = value === lr.invoice_value && tax === lr.invoice_tax ? lr.invoice_total : value != null || tax != null ? (value || 0) + (tax || 0) : null;
       const date = has("invoiceDate") ? str(b.invoiceDate, 10) : lr.invoice_date;
-      if (date && !isDate(date)) throw fail("The invoice date is not right.");
+      if (date && !isDate(date)) throw fail("The date is not right.");
       const party = (key, col, f = str) => (has(key) && !hired ? f(b[key]) || null : lr[col]);
       const consignee = party("consigneeName", "consignee_name");
       const to = party("toLocation", "to_location");
@@ -156,14 +163,14 @@ export const changeLr = route(who, async (req, res) => {
         .prepare(
           `UPDATE lrs SET vehicle_id = ?, driver_id = ?, driver_name = ?, driver_phone = ?, invoice_no = ?, invoice_date = ?, invoice_value = ?,
              invoice_tax = ?, invoice_total = ?, eway_bill_no = ?, consignee_name = ?, consignee_address = ?, consignee_gstin = ?, to_location = ?,
-             route_id = ?, status = ?, other_kind = ?, other_company = ?, other_vehicle_no = ?, updated_at = ${NOW} WHERE id = ?`
+             route_id = ?, status = ?, other_kind = ?, other_company = ?, other_vehicle_no = ?, doc_no = ?, seal_no = ?, updated_at = ${NOW} WHERE id = ?`
         )
         .run(
           vehicleId || null, d.driver_id, d.driver_name, d.driver_phone, invoiceNo, date || null, value, tax, total,
           eway, consignee, party("consigneeAddress", "consignee_address"),
           party("consigneeGstin", "consignee_gstin", gst), to,
-          to === lr.to_location ? lr.route_id : null, // another place = another rate: Billing finds the route again
-          starts ? "In Transit" : lr.status, out.other_kind, out.other_company, out.other_vehicle_no, id
+          ret || to === lr.to_location ? lr.route_id : null, // another place = another rate: Billing finds the route again
+          starts ? "In Transit" : lr.status, out.other_kind, out.other_company, out.other_vehicle_no, docNo, sealNo, id
         );
       if (Array.isArray(b.items)) {
         const keep = items.map((i) => i.id).filter(Boolean);

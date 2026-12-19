@@ -1,4 +1,5 @@
 import { requireRole, route } from "../auth.js";
+import { COMPANY } from "../../lib/lrFields.js";
 
 // Reads a photo of a (often handwritten) lorry receipt / bilty / challan with
 // Gemini and returns the LR form fields. Nothing is saved here: the person
@@ -213,13 +214,86 @@ export async function askGemini(parts, schema, clean, good = () => true) {
   return { status: status === 429 ? 429 : 502, error };
 }
 
+// ---- Returnable LR: the party's returnable-material document (pallets, rings, separators, bags coming back) ----
+const RET_PROMPT = `You are reading a photo of an Indian RETURNABLE MATERIAL document: a company or warehouse sends empty
+packing material (pallets, rings, separators, covers, bags, top layers) back on a truck. It is usually a printed
+form titled "RETURNABLE MATERIAL" / "STEEL RETURNABLE MATERIAL", sometimes a handwritten note, a delivery challan
+or a transporter's lorry receipt. The photo may be sideways or upside down: turn it in your mind first and read it all.
+
+Rules:
+- topEdge: look at how the letters stand in the photo. Which edge of the PHOTO is the top of the page (where the title and
+  sender's name are)? "top" when the photo is upright, "right" / "left" when it is sideways, "bottom" when upside down.
+- text: FIRST write out the whole document line by line, from the top of the upright page to the bottom (a description's
+  second line such as "(PART NO …)" directly after its own row). Take every other field from this text.
+- Only report what is actually written. If a field is missing or unreadable return "". Never guess or invent.
+- Write names and places in English letters.
+- consignor = the SENDER: the company / warehouse whose name and address is printed first, at the top.
+  When it says "X C/O Y", keep the full name "X C/O Y".
+- consignee = the RECEIVER: the second company block (often after "To"), where the material goes back.
+- consignorAddress / consigneeAddress: the address only, without the company name and without the GST number.
+- consignorGstin / consigneeGstin: the 15-character GST number written in each company's own block.
+- fromLocation = only the town of the sender's address; toLocation = only the town of the receiver's address
+  (not a small village, district or state; a village under a town's mandal / nagar panchayat -> that town): "Kuruli Village, Chakan, Tal. Khed, Dist. Pune" -> "Chakan".
+- docNo: the document number ("RETURNABLE MATERIAL DOC NO", "DOC NO", "Challan No", "Sr. No."), exactly as written.
+- docDate: the document date as YYYY-MM-DD. Indian dates are day first: 18-12-2026 and 18.12.2026 -> 2026-12-18.
+- vehicleNo: the truck number like MH-12-AB-1234, uppercase.
+- driverPhone: the driver's 10-digit mobile number ("Mobile Phone", "Driver Number"), digits only. driverName if written.
+- sealNo: the seal number exactly as written, e.g. "ST-1234".
+- items: EVERY row of the table in order, also rows with quantity 0.
+  saidToContain = the full description of that row, with its size, colour and "(PART NO …)" when written below it.
+  quantity = that row's number in the QUANTITY column, digits only, "0" when it is 0, "" when nothing is written.
+- totalQty: the number printed beside the word TOTAL, digits only. "" when the paper has no TOTAL row: never add it up yourself.
+- remarks: the text after REMARK. Not the seal number.
+- legible: false only if the photo is too blurry/dark/cropped to read the main fields.
+- unclearFields: names of fields you saw but could not read with confidence.`;
+const RET_KEYS = [
+  "consignorName", "consignorAddress", "consignorGstin", "consigneeName", "consigneeAddress", "consigneeGstin",
+  "fromLocation", "toLocation", "docNo", "docDate", "vehicleNo", "driverName", "driverPhone", "sealNo", "totalQty", "remarks",
+];
+const RET_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    topEdge: { type: "STRING", enum: ["top", "right", "bottom", "left"] },
+    text: S, // read out first: without it the small models mix up rows and parties on sideways photos
+    legible: { type: "BOOLEAN" },
+    ...Object.fromEntries(RET_KEYS.map((k) => [k, S])),
+    items: { type: "ARRAY", items: { type: "OBJECT", properties: { saidToContain: S, quantity: S }, required: ["saidToContain", "quantity"] } },
+    unclearFields: { type: "ARRAY", items: S },
+  },
+  required: ["topEdge", "text", "legible", ...RET_KEYS, "items"],
+  propertyOrdering: ["topEdge", "text", "legible", ...RET_KEYS, "items", "unclearFields"],
+};
+function cleanReturn(raw) {
+  const fields = Object.fromEntries(RET_KEYS.map((k) => [k, str(raw[k])]));
+  for (const k of ["consignorGstin", "consigneeGstin"]) {
+    fields[k] = fields[k].replace(/\s/g, "").toUpperCase();
+    if (fields[k] === COMPANY.gstin) fields[k] = ""; // ours, printed on our own old LR book
+  }
+  fields.vehicleNo = fields.vehicleNo.toUpperCase();
+  fields.docDate = /^\d{4}-\d{2}-\d{2}$/.test(fields.docDate) ? fields.docDate : "";
+  const phone = fields.driverPhone.replace(/\D/g, "").slice(-10);
+  fields.driverPhone = phone.length === 10 ? phone : "";
+  fields.totalQty = /total/i.test(str(raw.text)) ? num(fields.totalQty) : ""; // no TOTAL on the paper: the AI made it up
+  return {
+    topEdge: str(raw.topEdge) || "top", // sideways photo: ScanLR turns it and asks once more (rows and parties get mixed up otherwise)
+    legible: raw.legible !== false,
+    fields,
+    // Rows printed on the form but not sent this time (quantity 0) are left out.
+    items: (Array.isArray(raw.items) ? raw.items : [])
+      .map((i) => ({ saidToContain: str(i.saidToContain).replace(/\s+/g, " "), noOfPkgs: num(i.quantity) }))
+      .filter((i) => i.saidToContain && Number(i.noOfPkgs || 1) > 0),
+    unclearFields: Array.isArray(raw.unclearFields) ? raw.unclearFields.map(str).filter(Boolean) : [],
+  };
+}
+
 export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
   const bad = badImage(req.body);
   if (bad) return res.status(bad.includes("large") ? 413 : 400).json({ error: bad });
   const { image, mimeType } = req.body;
-  const parts = [{ inline_data: { mime_type: mimeType, data: image } }, { text: PROMPT }];
+  const ret = req.body.kind === "returnable";
+  const parts = [{ inline_data: { mime_type: mimeType, data: image } }, { text: ret ? RET_PROMPT : PROMPT }];
   // Every LR / invoice has goods lines, so an answer without them is a last resort.
-  const { result, status, error } = await askGemini(parts, RESPONSE_SCHEMA, clean, (r) => r.items.length);
+  const { result, status, error } = await askGemini(parts, ret ? RET_SCHEMA : RESPONSE_SCHEMA, ret ? cleanReturn : clean, (r) => r.items.length);
   if (error) return res.status(status).json({ error });
   res.json(result);
 });

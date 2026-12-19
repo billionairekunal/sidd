@@ -1,12 +1,20 @@
 // Shared by the LR print designs (browser) and the emailed LR PDF (server).
 // LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER / LOCAL OTHER / LINE OTHER.
 export const lrKind = (lr) =>
-  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
+  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "returnable" ? "Returnable" : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
 
 // Which Consignment Note design an LR prints and emails with: always the one it was first sent in, because paper copies
 // are already out. "old" = LR 01-04 (before the big name went live, 16 Dec 2026 07:57:51 UTC), "big" = big SIDDHESHWAR
 // TRANSPORT name (16-18 Dec 2026), "centred" = every LR made since (saved in lrs.print_look).
 export const lrLook = (lr) => lr.print_look || (String(lr.created_at || "") < "2026-12-16 07:57:51" ? "old" : "big");
+
+// Returnable LR: packing material (pallets, rings, bags…) coming back on our truck against the party's returnable document.
+// No invoice, e-way bill or value; lrs.doc_no = its Returnable Doc No., lrs.invoice_date = its date.
+export const isReturn = (lr) => lr?.category === "returnable";
+// The client an LR belongs to (Billing, LR email): who sends the goods; for a Returnable LR who gets its material back.
+export const lrParty = (lr) => (isReturn(lr) ? lr.consignee_name : lr.consignor_name);
+// "Invoice No." columns of the lists: a Returnable LR shows its Doc No. there.
+export const billNoOf = (lr) => lr.invoice_no || (lr.doc_no ? `Doc ${lr.doc_no}` : "");
 
 // Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
 export function lrDetails(lr) {
@@ -16,12 +24,20 @@ export function lrDetails(lr) {
     ["Vehicle Type", v.vehicle_type],
     ["Driver", lr.driver?.name || v.driver_name],
     ["Driver Mob.", lr.driver?.phone || v.driver_phone],
-    ["Invoice Date", lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
-    ["Taxes (GST)", tax ? `₹${tax.toLocaleString("en-IN")}` : ""],
-    ["E-way Bill No.", lr.eway_bill_no],
-    ["PO No.", lr.ref_no],
-    ["Seal No.", lr.seal_no],
-    ["Packing", lr.packing],
+    ...(isReturn(lr)
+      ? [
+          ["Returnable Doc No.", lr.doc_no],
+          ["Doc Date", lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
+          ["Seal No.", lr.seal_no],
+        ]
+      : [
+          ["Invoice Date", lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
+          ["Taxes (GST)", tax ? `₹${tax.toLocaleString("en-IN")}` : ""],
+          ["E-way Bill No.", lr.eway_bill_no],
+          ["PO No.", lr.ref_no],
+          ["Seal No.", lr.seal_no],
+          ["Packing", lr.packing],
+        ]),
     ...(lr.transporter?.name ? [["Transporter", lr.transporter.name]] : []),
   ];
 }
@@ -40,7 +56,8 @@ export const DECLARATION =
   "We confirm that neither credit on input/capital goods nor the benefit of notification 12/2017 has been availed by us.";
 
 // Can this truck go on a new trip? Local trucks make many trips a day, so one that is on a trip can be picked again.
-export const truckFree = (v) => v.status === "Available" || (v.category === "local" && v.status === "In Transit");
+// ret = a Returnable LR: the truck loads it where it has just unloaded, so its first LR is often still In Transit.
+export const truckFree = (v, ret = false) => v.status === "Available" || ((ret || v.category === "local") && v.status === "In Transit");
 // Its running LRs, for the lists: "on trip now, LR 05" (trips = LR numbers, newest first).
 export const tripNote = (t) => (t?.trips?.length ? `on trip now, LR ${t.trips[0]}${t.trips.length > 1 ? ` +${t.trips.length - 1}` : ""}` : "");
 
@@ -56,7 +73,7 @@ export const lrCanChange = (lr, user) =>
 const MAIL_FIELDS = [
   "lr_date", "consignor_name", "consignor_address", "consignor_gstin", "consignee_name", "consignee_address",
   "consignee_gstin", "vehicle_id", "from_location", "to_location", "invoice_no", "invoice_value", "invoice_tax",
-  "invoice_total", "invoice_date", "eway_bill_no", "seal_no", "packing",
+  "invoice_total", "invoice_date", "eway_bill_no", "seal_no", "packing", "doc_no",
 ];
 const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a != null && b != null && a !== "" && b !== "" && Number(a) === Number(b));
 export const mailChanged = (before, after) => MAIL_FIELDS.filter((f) => !same(before?.[f], after?.[f]));

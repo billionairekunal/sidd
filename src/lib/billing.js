@@ -75,6 +75,15 @@ export function matchRoute(lr, routes) {
   return c.length === 1 ? c[0] : null;
 }
 
+// Returnable LR: it can only be one of the client's return loads (routes that end at the client: "Chennai → Kalyani"),
+// found by where the truck loads. Never a normal outward rate.
+export const backRoutes = (routes, client) => routes.filter((r) => clientKey(client) && norm(r.to_location).startsWith(clientKey(client)));
+export function matchBack(lr, routes, client) {
+  const back = backRoutes(routes, client);
+  const m = matchRoute({ to_location: lr.from_location, vehicle_type: lr.vehicle_type }, back.map((r) => ({ ...r, from_location: "", to_location: r.from_location })));
+  return m ? back.find((r) => r.id === m.id) : null;
+}
+
 export const axleLabel = (axle) => (axle === "multi" ? "Multi Axle" : axle === "single" ? "Single Axle" : "");
 // Rate of a paid returnable trip.
 export const returnRate = (r) => (r.return_rate ?? r.rate);

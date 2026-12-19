@@ -491,7 +491,9 @@ ALTER TABLE transporter_rates
   ADD COLUMN IF NOT EXISTS pay_rate_above double precision,
   ADD COLUMN IF NOT EXISTS route_id_above integer REFERENCES rate_routes(id) ON DELETE SET NULL;
 ALTER TABLE lrs DROP CONSTRAINT IF EXISTS lrs_category_check;
-ALTER TABLE lrs ADD CONSTRAINT lrs_category_check CHECK (category IN ('line', 'local', 'transporter', 'other'));
+ALTER TABLE lrs ADD CONSTRAINT lrs_category_check CHECK (category IN ('line', 'local', 'transporter', 'other', 'returnable'));
+-- Returnable LR (empty pallets, rings, bags coming back): the party's Returnable Doc No. Its date is in invoice_date.
+ALTER TABLE lrs ADD COLUMN IF NOT EXISTS doc_no text;
 -- "Other" LR: an outside truck (all ours busy) typed on New LR; no vehicles row, the driver is lrs.driver_name / phone.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_company text;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_vehicle_no text;

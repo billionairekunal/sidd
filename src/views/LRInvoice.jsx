@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
 import BrandLogo from "../components/BrandLogo";
+import { isReturn } from "../lib/lrFields";
 import { useDesign, DesignSwitch, CreativeWayBill, lrDetails, lrKind } from "./CreativePrint";
 import ConsignmentNote from "./ConsignmentNote";
 import { COMPANY, DECLARATION } from "../lib/lrFields";
@@ -211,15 +212,42 @@ function WayBill({ lr, copyLabel, fit, last }) {
         <Box label="Lorry No.">{lr.vehicle?.vehicle_no}</Box>
         <Box label="From">{lr.from_location}</Box>
         <Box label="To">{lr.to_location}</Box>
-        <Box label="Invoice No.">{lr.invoice_no}</Box>
-        <Box label="Invoice Value">{lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
+        <Box label={isReturn(lr) ? "Returnable Doc No." : "Invoice No."}>{isReturn(lr) ? lr.doc_no : lr.invoice_no}</Box>
+        <Box label={isReturn(lr) ? "Total Quantity" : "Invoice Value"}>{isReturn(lr) ? items.reduce((s, i) => s + num(i.no_of_pkgs), 0) : lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
       </div>
       <div className={`border-x border-b ${RULE} grid grid-cols-5 [&>*]:border-[#111827] [&>*:not(:nth-child(5n))]:border-r [&>*:nth-child(n+6)]:border-t`}>
-        {lrDetails(lr).map(([k, val]) => <Box key={k} label={k} className="py-1.5">{val}</Box>)}
+        {lrDetails(lr).filter(([k]) => k !== "Returnable Doc No.").map(([k, val]) => <Box key={k} label={k} className="py-1.5">{val}</Box>)}
       </div>
 
       {/* Goods */}
-      <table className={`w-full text-[11px] border-collapse border-x border-b ${RULE}`}>
+      {isReturn(lr) ? (
+        <table className={`w-full text-[11px] border-collapse border-x border-b ${RULE}`}>
+          <thead>
+            <tr className={`border-b ${RULE} text-[8.5px] uppercase tracking-[0.1em] bg-[#f3f4f6]`} style={{ color: NAVY }}>
+              <th className={`${td} text-left font-bold`}>Returnable Material</th>
+              <th className={`${td} text-right font-bold w-[130px]`}>Quantity (Nos)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id} className="border-b border-[#d1d5db] align-top">
+                <td className={`${td} font-semibold`}>{item.said_to_contain}</td>
+                <td className={`${td} text-right font-semibold`}>{item.no_of_pkgs}</td>
+              </tr>
+            ))}
+            {Array.from({ length: blankRows }).map((_, i) => (
+              <tr key={`blank-${i}`} className="border-b border-[#e5e7eb] h-[28px]"><td className={td} /><td className={td} /></tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className={`border-t ${RULE} font-bold bg-[#f9fafb]`}>
+              <td className={`${td} text-[9px] uppercase tracking-[0.14em]`}>Total</td>
+              <td className={`${td} text-right`}>{items.reduce((s, i) => s + num(i.no_of_pkgs), 0)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        ) : (
+        <table className={`w-full text-[11px] border-collapse border-x border-b ${RULE}`}>
         <thead>
           <tr className={`border-b ${RULE} text-[8.5px] uppercase tracking-[0.1em] bg-[#f3f4f6]`} style={{ color: NAVY }}>
             <th rowSpan={2} className={`${td} text-left font-bold`}>Said to Contain</th>
@@ -271,10 +299,11 @@ function WayBill({ lr, copyLabel, fit, last }) {
           </tr>
         </tfoot>
       </table>
+        )}
 
       {/* Amount in words + remarks */}
       <div className={`border-x border-b ${RULE} grid grid-cols-[1fr_1fr] divide-x divide-[#111827]`}>
-        <Box label="Freight in words">{total ? amountInWords(total) : ""}</Box>
+        {!isReturn(lr) && <Box label="Freight in words">{total ? amountInWords(total) : ""}</Box>}
         <Box label="Remarks">{lr.remarks}</Box>
       </div>
 

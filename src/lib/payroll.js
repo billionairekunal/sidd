@@ -14,7 +14,14 @@ const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 // Per-trip pay of a local driver for one LR: the driver's rate whose company / place best matches the
 // LR's To or consignee; several equally good matches count only if they pay the same. Otherwise the
 // driver's default rate ("same rate for other companies"), else 0 and flagged.
+// A Returnable LR (empties coming back) pays only by the driver's own "… Return" rates ("Nashik Returnable"), found by
+// the From place; without one it is flagged for the office, never paid at a full trip's or the default rate.
 export function tripRate(lr, payee, rates) {
+  if (lr.category === "returnable") {
+    const back = rates.filter((r) => /return/i.test(r.place)).map((r) => ({ ...r, place: r.place.replace(/return\w*/i, "").trim() }));
+    const got = tripRate({ to_location: lr.from_location }, {}, back);
+    return got.place ? { ...got, place: `${got.place} Return` } : got;
+  }
   let best = 0;
   let hits = [];
   for (const r of rates) {

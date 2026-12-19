@@ -1,4 +1,4 @@
-import { CircleEllipsis, Handshake, MapPin, Route, Truck } from "lucide-react";
+import { CircleEllipsis, Handshake, MapPin, PackageOpen, Route, Truck } from "lucide-react";
 
 // LR types. local / line = our own trucks (vehicles.category). Hired trucks are category "transporter"
 // in the database, shown as Local Transporter or Line Transporter by the transporter's kind
@@ -10,6 +10,7 @@ export const LR_CATEGORIES = [
   { value: "transporter-local", label: "Local Transporter", hint: "Hired trucks of local transporters", Icon: Handshake, cls: "bg-[#f3e8ff] text-[#7e22ce]", tile: "bg-[#f4e8fe] border-[#dcbcf6]", tileIcon: "bg-[#e5c9fb] text-[#6a0bc9]" },
   { value: "transporter-line", label: "Line Transporter", hint: "Hired SXL / MXL trucks for long routes", Icon: Truck, cls: "bg-[#e0e7ff] text-[#4338ca]", tile: "bg-[#fff0e6] border-[#fdcdb0]", tileIcon: "bg-[#ffd3b0] text-[#f96a12]" },
   { value: "other", label: "Other", hint: "Outside truck when ours are busy: type its company, number and driver", Icon: CircleEllipsis, cls: "bg-[#fde7ef] text-[#be185d]", tile: "bg-[#e6f8f9] border-[#b0e6e8]", tileIcon: "bg-[#ccf1f1] text-[#00a9b8]" },
+  { value: "returnable", label: "Returnable", hint: "Empty pallets, rings and bags coming back on our truck", Icon: PackageOpen, cls: "bg-[#fef3c7] text-[#854d0e]", tile: "bg-[#fff8db] border-[#f3dc8c]", tileIcon: "bg-[#fde99b] text-[#a16207]" },
 ];
 
 // "Other" asks Local or Line next (lrs.other_kind); older Other LRs have no kind.
