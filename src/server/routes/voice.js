@@ -1,24 +1,41 @@
 import { db } from "../db.js";
 import { route } from "../auth.js";
 import { CATEGORY_KEYS } from "../../lib/expenses.js";
+import { OAI, tryKey } from "../openai.js";
 
 // Voice note on Add Expense: office staff say why they paid (Marathi, Hindi or English) →
 // OpenAI writes it down → a small model picks reason / category / truck. Nothing is saved here.
 // Cost per note (Dec 2026 prices): ~15 s of speech ≈ $0.0011 + ~600 tokens ≈ $0.0001 → about ₹0.1.
-const OAI = "https://api.openai.com/v1";
 const STT_MODEL = process.env.OPENAI_STT_MODEL || "gpt-transcribe"; // $0.0045/min, many languages
 const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL || "gpt-6-luna"; // $0.10 in / $0.50 out per 1M tokens
 const MAX_AUDIO_CHARS = 3_000_000; // base64 ≈ 2.2 MB; the phone stops recording at 60 s (~0.3 MB)
-const KEY_ROW = "openai_key"; // app_meta row; set by the owner in Settings (OPENAI_API_KEY env is the fallback)
+// app_meta rows, set by the owner in Settings. The env key is only the fallback.
+const KEY_ROW = "openai_key";
+const AI_ROW = "scan_ai"; // who reads LR photos first: "openai" (default once there is a key) or "gemini"
+const PROBLEM_ROW = "openai_problem"; // { what: "key" | "credit", at }: why Gemini had to step in
+const UPSERT = "INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key";
+const envKey = () => process.env.OPENAI_API_KEY || process.env.OPEN_AI_API_KEY || "";
 
-export async function openaiKey() {
-  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(KEY_ROW);
-  return row?.value || process.env.OPENAI_API_KEY || "";
+export async function aiSettings() {
+  const rows = await db.prepare("SELECT key, value FROM app_meta WHERE key IN (?, ?, ?)").all(KEY_ROW, AI_ROW, PROBLEM_ROW);
+  const at = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const key = at[KEY_ROW] || envKey();
+  return {
+    key,
+    from: at[KEY_ROW] ? "settings" : key ? "server" : "",
+    ai: key && at[AI_ROW] !== "gemini" ? "openai" : "gemini",
+    problem: at[PROBLEM_ROW] ? JSON.parse(at[PROBLEM_ROW]) : null,
+  };
 }
+
+export const noteProblem = (what) =>
+  what
+    ? db.prepare(UPSERT).run(PROBLEM_ROW, JSON.stringify({ what, at: new Date().toISOString() }))
+    : db.prepare("DELETE FROM app_meta WHERE key = ?").run(PROBLEM_ROW);
 
 // OpenAI's error → a sentence the office understands.
 function oaiError(status) {
-  if (status === 401) return "The OpenAI key is wrong or was removed. Owner: change it in Settings → AI voice key.";
+  if (status === 401) return "The OpenAI key is wrong or was removed. Owner: change it in Settings → AI for scanning.";
   if (status === 429) return "OpenAI credits are finished (or too many tries). Owner: check billing at platform.openai.com.";
   return "Voice service didn't answer. Try again, or type the reason.";
 }
@@ -47,8 +64,8 @@ const trucks = () => db.prepare("SELECT id, vehicle_no, driver_name FROM vehicle
 
 export const voiceExpense = route({ roles: ["owner", "dispatcher"] }, async (req, res) => {
   const { warm, audio, text, mimeType = "", paidTo = "", amount = "" } = req.body || {};
-  const key = await openaiKey();
-  if (!key) return res.status(503).json({ error: "Voice isn't set up yet. Owner: add the OpenAI key in Settings → AI voice key." });
+  const { key } = await aiSettings();
+  if (!key) return res.status(503).json({ error: "Voice isn't set up yet. Owner: add the OpenAI key in Settings → AI for scanning." });
   if (warm) {
     await fetch(`${OAI}/models/${TEXT_MODEL}`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => {}); // free; keeps the line open
     return res.json({ ok: true });
@@ -123,26 +140,38 @@ async function analyse(key, text, paidTo, amount) {
   };
 }
 
-// Settings → AI voice key (owner only). The key itself never goes back to the browser.
+// Settings → AI for scanning (owner only). The key itself never goes back to the browser.
 const owner = { roles: ["owner"] };
+const shown = async () => {
+  const { key, from, ai, problem } = await aiSettings();
+  return { set: !!key, last4: key.slice(-4), from, ai, problem };
+};
 
-export const getKey = route(owner, async (req, res) => {
-  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(KEY_ROW);
-  const k = row?.value || process.env.OPENAI_API_KEY || "";
-  res.json({ set: !!k, last4: k ? k.slice(-4) : "", from: row?.value ? "settings" : k ? "server" : "" });
-});
+export const getKey = route(owner, async (req, res) => res.json(await shown()));
 
+// PUT { ai: "openai" | "gemini" } picks who reads first; PUT { key } saves a new key.
 export const saveKey = route(owner, async (req, res) => {
+  const { ai } = req.body || {};
+  if (ai !== undefined) {
+    if (!["openai", "gemini"].includes(ai)) return res.status(400).json({ error: "Pick OpenAI or Gemini." });
+    if (ai === "openai" && !(await aiSettings()).key) return res.status(400).json({ error: "Add the OpenAI key first." });
+    await db.prepare(UPSERT).run(AI_ROW, ai);
+    return res.json(await shown());
+  }
   const k = String(req.body?.key || "").trim();
   if (!/^sk-[\w-]{20,}$/.test(k)) return res.status(400).json({ error: "That doesn't look like an OpenAI key (it starts with sk-)." });
-  // Free check: listing models costs nothing and fails for a bad key.
-  const r = await fetch(`${OAI}/models`, { headers: { Authorization: `Bearer ${k}` } });
-  if (!r.ok) return res.status(400).json({ error: r.status === 401 ? "OpenAI says this key is wrong." : `OpenAI didn't accept the key (${r.status}).` });
-  await db.prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key").run(KEY_ROW, k);
-  res.json({ set: true, last4: k.slice(-4), from: "settings" });
+  const bad = await tryKey(k);
+  if (bad) {
+    return res.status(400).json({
+      error: { key: "OpenAI says this key is wrong.", credit: "This key has no credits. Add credits at platform.openai.com, then save it again." }[bad] || "OpenAI didn't answer. Try again in a minute.",
+    });
+  }
+  await db.prepare(UPSERT).run(KEY_ROW, k);
+  await noteProblem(null);
+  res.json(await shown());
 });
 
 export const removeKey = route(owner, async (req, res) => {
-  await db.prepare("DELETE FROM app_meta WHERE key = ?").run(KEY_ROW);
-  res.json({ ok: true });
+  await db.prepare("DELETE FROM app_meta WHERE key IN (?, ?)").run(KEY_ROW, PROBLEM_ROW);
+  res.json(await shown());
 });

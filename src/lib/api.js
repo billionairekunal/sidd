@@ -162,6 +162,7 @@ export const api = {
   aiKey: {
     get: () => request("/settings/openai"),
     save: (key) => request("/settings/openai", { method: "PUT", body: { key } }),
+    use: (ai) => request("/settings/openai", { method: "PUT", body: { ai } }),
     remove: () => request("/settings/openai", { method: "DELETE" }),
   },
   lrMail: {

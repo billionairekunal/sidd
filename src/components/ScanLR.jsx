@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Camera, ChevronRight, CloudUpload, ImageUp, Loader2, ScanText, Plus, Video, X } from "lucide-react";
+import { Camera, ChevronRight, CloudUpload, ImageUp, Loader2, ScanText, Plus, TriangleAlert, Video, X } from "lucide-react";
 import { api } from "../lib/api";
 import DocCamera, { shootTabletUsb, tabletUsb } from "./DocCamera";
 
@@ -50,6 +50,7 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
   const nextId = useRef(1);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(""); // the main AI failed and the backup read the photo: the office must know
   const [live, setLive] = useState(false); // the app's own camera: phone, laptop or USB webcam
 
   async function handleFile(e) {
@@ -66,19 +67,21 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
   async function readPhotos(files) {
     if (!files.length) return;
     setError("");
+    setNotice("");
     let index = previews.length;
     for (const [n, file] of files.entries()) {
       setBusy(files.length > 1 ? `Reading photo ${n + 1} of ${files.length}…` : "Reading your photo… this takes a few seconds.");
       try {
         let { result, preview } = await read(file, 0);
         // A sideways page is turned and read once more: lying on its side, the AI mixes up rows and the two companies.
-        // It can't tell left from right, so when the page now stands on its head it is turned the other way.
+        // Gemini mixes up left and right, so when the page now stands on its head it is turned the other way.
         if (result.topEdge && result.topEdge !== "top") {
-          const turn = result.topEdge === "bottom" ? 180 : 270;
+          const turn = { bottom: 180, left: 90 }[result.topEdge] || 270;
           const again = await read(file, turn).catch(() => null); // limit used up or no signal: keep the first reading
           if (again) ({ result, preview } = again);
-          if (turn === 270 && again?.result.topEdge === "bottom") ({ result, preview } = await read(file, 90).catch(() => again));
+          if (turn !== 180 && again?.result.topEdge === "bottom") ({ result, preview } = await read(file, 360 - turn).catch(() => again));
         }
+        if (result.notice) setNotice(result.notice);
         const id = nextId.current++;
         setPreviews((p) => [...p, { id, src: preview }]);
         onResult(result, index++, id);
@@ -95,6 +98,11 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
 
   return (
     <section className={plain ? "" : "rounded-xl border border-dashed border-primary/50 bg-primary-container/40 p-4 md:p-5"}>
+      {notice && (
+        <p role="alert" className="mb-4 flex items-start gap-3 rounded-xl border-2 border-[#f59e0b] bg-[#fffbeb] px-4 py-3 text-[15px] font-bold leading-snug text-[#92400e]">
+          <TriangleAlert className="w-6 h-6 shrink-0" strokeWidth={2.4} /> {notice}
+        </p>
+      )}
       <div className={`flex flex-col gap-4 ${plain ? "" : "sm:flex-row sm:items-center"}`}>
         {preview ? (
           <div className={`flex gap-2 shrink-0 overflow-x-auto max-w-full ${plain ? "" : "sm:max-w-[260px]"}`}>

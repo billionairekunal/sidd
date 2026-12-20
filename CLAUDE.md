@@ -177,7 +177,10 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Voice reason** (Add Expense step 2, `src/components/VoiceReason.jsx`; `src/server/routes/voice.js`): mic → MediaRecorder (≤60 s) →
   `POST /api/expenses/voice` (`{warm}` on mic open, then `{audio}` → words, then `{text}` → picks; words show first) → OpenAI `gpt-transcribe` (languages mr/hi/en, truck digits as keywords) → `gpt-6-luna` (reasoning none, JSON schema
   limited to our categories + truck numbers) → card "You said …" → "Use this" fills reason / category / truck. ~₹0.1 per note. Key: Settings
-  (owner only) → `app_meta.openai_key`, else env `OPENAI_API_KEY`; checked free via `/v1/models`; never sent back to the browser.
+  (owner only) → `app_meta.openai_key`, else env `OPENAI_API_KEY`; checked with one tiny question (`tryKey`), so a key without credits is refused; never sent back to the browser.
+- **AI for scanning** (Settings, owner only): LR photos (`/lrs/scan`) are read by OpenAI or Gemini, `app_meta.scan_ai`; OpenAI once a key exists.
+  `scan.js askScan` → `openai.js` (gpt-6.1-terra, fast lane); on any OpenAI error Gemini reads and `notice` is shown to the LR creator; key/credit
+  problems are kept in `app_meta.openai_problem` for the owner. Driver and payment photos stay on Gemini. Wrong GST check letter → box left empty (`lib/gstin.js`).
   `gpt-4o-*-transcribe` and `whisper-1` shut down 26 Feb 2027, so do not switch to them.
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.

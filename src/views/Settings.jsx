@@ -110,68 +110,105 @@ function ClientsPanel() {
   );
 }
 
-// Owner only: the OpenAI key for the voice note on Add Expense. The saved key is never shown again, only its end.
+// Owner only: which AI reads LR photos, and the OpenAI key (also used by the mic on Add Expense).
+// The saved key is never shown again, only its end.
+const AIS = [
+  ["openai", "OpenAI (ChatGPT)", "Most correct. Uses your credits. Gemini takes over if it fails."],
+  ["gemini", "Gemini", "Free. OpenAI helps only if Gemini fails."],
+];
+const PROBLEMS = {
+  credit: "OpenAI credits are finished. Add credits at platform.openai.com, or save a new key.",
+  key: "The OpenAI key is not working. Save a new key.",
+};
+
 function AiKeyPanel() {
   const { user } = useAuth();
-  const [info, setInfo] = useState(null); // { set, last4, from }
+  const [info, setInfo] = useState(null); // { set, last4, from, ai, problem }
   const [key, setKey] = useState("");
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({});
+  const [busy, setBusy] = useState("");
   useEffect(() => {
-    if (user?.role === "owner") api.aiKey.get().then(setInfo).catch((e) => setMsg(e.message));
+    if (user?.role === "owner") api.aiKey.get().then(setInfo).catch((e) => setMsg({ bad: e.message }));
   }, [user?.role]);
   if (user?.role !== "owner") return null;
 
+  async function run(what, job, done) {
+    setBusy(what);
+    setMsg({});
+    try {
+      setInfo(await job());
+      setMsg({ good: done });
+      return true;
+    } catch (err) {
+      setMsg({ bad: err.message });
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function save(e) {
     e.preventDefault();
-    setBusy(true);
-    setMsg("");
-    try {
-      setInfo(await api.aiKey.save(key.trim()));
-      setKey("");
-      setMsg("Saved. Voice notes use this key from now on.");
-    } catch (err) {
-      setMsg(err.message);
-    }
-    setBusy(false);
+    if (await run("key", () => api.aiKey.save(key.trim()), "Key saved. It works from now on.")) setKey("");
   }
 
   async function remove() {
-    if (!await askConfirm("Remove the AI voice key? The mic on Add Expense stops working until a new key is added.")) return;
-    await api.aiKey.remove();
-    setInfo(await api.aiKey.get());
-    setMsg("Removed.");
+    if (!await askConfirm("Remove the OpenAI key? Gemini will read the LR photos, and the mic on Add Expense stops working.")) return;
+    run("key", api.aiKey.remove, "Key removed.");
   }
 
   return (
-    <section className="bg-surface rounded-xl border border-hairline p-lg space-y-sm max-w-2xl">
-      <h2 className="text-xl font-semibold text-ink-secondary">AI voice key (OpenAI)</h2>
-      <p className="text-sm text-on-surface-variant">
-        Used by the mic on Add Expense (Marathi, Hindi, English). About ₹0.1 per voice note. Get or change a key at
-        platform.openai.com → API keys.
-      </p>
-      <p className="text-sm">
-        {info?.set
-          ? <>Key in use: <b>sk-…{info.last4}</b>{info.from === "server" ? " (from the server settings)" : ""}</>
-          : <b className="text-error">No key yet: the mic won't work.</b>}
-      </p>
-      <form onSubmit={save} className="flex flex-wrap gap-sm">
-        <input
-          className="input flex-1 min-w-[240px]"
-          type="password"
-          autoComplete="off"
-          placeholder={info?.set ? "Paste a new key to change it" : "Paste the key (sk-…)"}
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-        />
-        <button disabled={busy || !key.trim()} className="px-lg py-sm rounded-full bg-primary text-on-primary font-medium disabled:opacity-50">
-          {busy ? "Checking…" : "Save key"}
-        </button>
-        {info?.from === "settings" && (
-          <button type="button" onClick={remove} className="px-md text-error text-sm">Remove</button>
-        )}
+    <section id="ai" className="bg-surface rounded-xl border border-hairline p-lg space-y-md max-w-2xl">
+      <h2 className="text-xl font-semibold text-ink-secondary">AI for scanning</h2>
+      {info?.problem && (
+        <p role="alert" className="rounded-xl border-2 border-[#f8b4b4] bg-[#fdf2f2] px-md py-sm font-bold text-[#991b1b]">
+          {PROBLEMS[info.problem.what]} Gemini is reading the photos now.
+        </p>
+      )}
+      <div role="radiogroup" aria-label="AI that reads LR photos" className="grid sm:grid-cols-2 gap-sm">
+        {AIS.map(([id, name, about]) => {
+          const on = info?.ai === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={!info || !!busy || (id === "openai" && !info.set)}
+              onClick={() => !on && run("ai", () => api.aiKey.use(id), `${name} reads the LR photos from now on.`)}
+              className={`text-left rounded-xl border-2 p-md transition disabled:opacity-60 ${on ? "border-primary bg-primary-container" : "border-hairline bg-white"}`}
+            >
+              <span className="flex items-center justify-between gap-sm text-[16px] font-bold text-ink-secondary">
+                {name}
+                {on && <span className="rounded-full bg-primary px-sm py-[2px] text-[12px] text-white">In use</span>}
+              </span>
+              <span className="block mt-xs text-sm text-on-surface-variant">{about}</span>
+            </button>
+          );
+        })}
+      </div>
+      <form onSubmit={save} className="space-y-sm">
+        <p className="text-sm font-semibold text-ink-secondary">
+          {info?.set ? `OpenAI key: sk-…${info.last4}` : info ? "OpenAI key: not added yet" : "OpenAI key"}
+        </p>
+        <div className="flex flex-wrap gap-sm">
+          <input
+            className="input flex-1 min-w-[240px]"
+            type="password"
+            autoComplete="off"
+            aria-label="OpenAI key"
+            placeholder={info?.set ? "Paste a new key to change it" : "Paste the key (sk-…)"}
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <button disabled={!!busy || !key.trim()} className="px-lg py-sm rounded-full bg-primary text-on-primary font-medium disabled:opacity-50">
+            {busy === "key" ? "Checking…" : "Save key"}
+          </button>
+          {info?.from === "settings" && (
+            <button type="button" disabled={!!busy} onClick={remove} className="px-md text-error text-sm">Remove</button>
+          )}
+        </div>
       </form>
-      {msg && <p className="text-sm text-ink-secondary">{msg}</p>}
+      {(msg.good || msg.bad) && <p className={`text-sm font-semibold ${msg.bad ? "text-error" : "text-[#166534]"}`}>{msg.bad || msg.good}</p>}
     </section>
   );
 }

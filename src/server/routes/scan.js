@@ -1,8 +1,11 @@
 import { requireRole, route } from "../auth.js";
 import { COMPANY } from "../../lib/lrFields.js";
+import { gstinOk } from "../../lib/gstin.js";
+import { askOpenAI } from "../openai.js";
+import { aiSettings, noteProblem } from "./voice.js";
 
 // Reads a photo of a (often handwritten) lorry receipt / bilty / challan with
-// Gemini and returns the LR form fields. Nothing is saved here: the person
+// OpenAI or Gemini (the owner picks in Settings) and returns the LR form fields. Nothing is saved here: the person
 // reviews and edits the filled form before creating the LR.
 
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024; // client resizes first; this is a safety cap
@@ -54,13 +57,17 @@ Rules:
   party (their GSTINs too); fromLocation = "Place of Dispatch" town, toLocation = "Place of Delivery" town;
   invoiceNo of the item = "Document No.", invoiceDate = "Document Date", invoiceValue = "Value of Goods";
   saidToContain = the HSN description. The "Transporter" line is us, not a party.
+- topEdge: look at how the letters stand in the photo. Which edge of the PHOTO is the top of the page (where the title is)?
+  "top" when the photo is upright, "right" / "left" when it is sideways, "bottom" when upside down.
 - legible: false only if the photo is too blurry/dark/cropped to read the main fields.
 - unclearFields: names of fields you saw but could not read with confidence.`;
 
 const S = { type: "STRING" };
+const TOP_EDGE = { type: "STRING", enum: ["top", "right", "bottom", "left"] };
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
+    topEdge: TOP_EDGE,
     legible: { type: "BOOLEAN" },
     lrDate: S,
     consignorName: S,
@@ -102,10 +109,12 @@ const RESPONSE_SCHEMA = {
     unclearFields: { type: "ARRAY", items: S },
   },
   // Lite models skip optional keys (often the whole goods list), so ask for the main ones always.
-  required: ["legible", "consignorName", "consigneeName", "invoiceNo", "items", "taxAmount"],
+  required: ["topEdge", "legible", "consignorName", "consigneeName", "invoiceNo", "items", "taxAmount"],
 };
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
+// A GST number carries its own check letter: one wrong letter and it is left empty instead of going on the LR.
+const gst = (v) => { const g = str(v).replace(/\s/g, "").toUpperCase(); return gstinOk(g) ? g : ""; };
 const num = (v) => str(v).replace(/[^\d.]/g, ""); // "1,200 kg" -> "1200"
 
 function clean(raw) {
@@ -124,6 +133,7 @@ function clean(raw) {
     }))
     .filter(({ invoiceNo, ...rest }) => Object.values(rest).some(Boolean));
   return {
+    topEdge: str(raw.topEdge) || "top",
     legible: raw.legible !== false,
     fields: {
       lrDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "",
@@ -140,8 +150,8 @@ function clean(raw) {
       invoiceDate: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.invoiceDate)) ? str(raw.invoiceDate) : "",
       sealNo: str(raw.sealNo),
       packing: /^(nos?|pcs?|pieces?|kgs?|ea|each|sets?|units?)\.?$/i.test(str(raw.packing)) ? "" : str(raw.packing), // a unit isn't packing
-      consignorGstin: str(raw.consignorGstin).replace(/\s/g, "").toUpperCase(),
-      consigneeGstin: str(raw.consigneeGstin).replace(/\s/g, "").toUpperCase(),
+      consignorGstin: gst(raw.consignorGstin),
+      consigneeGstin: gst(raw.consigneeGstin),
       freightTerms: terms,
       remarks: str(raw.remarks),
       taxAmount: num(raw.taxAmount),
@@ -236,6 +246,58 @@ export async function askGemini(parts, schema, clean, good = () => true) {
   return { status: status === 429 ? 429 : 502, error };
 }
 
+// ---- LR photos: the AI the owner picked in Settings, the other one when it fails ----
+const OPENAI_TIMEOUT = 25_000; // a normal answer takes 3–6 s
+const OPENAI_HEDGE = 12_000; // silent this long: Gemini is asked too, the first good answer wins
+const NOTICE = {
+  credit: "OpenAI credits are finished. Please ask the admin to add credits or change the key ASAP.",
+  key: "The OpenAI key is not working. Please ask the admin to change it ASAP.",
+  busy: "OpenAI did not answer. If you see this again, please ask the admin to change the AI in Settings.",
+};
+
+// → { result, notice } or { status, error }. notice = shown to the LR creator when the backup had to read the photo.
+async function askScan({ image, mimeType, prompt, schema, clean }) {
+  const good = (r) => r.items.length; // every LR / invoice has goods lines
+  const gemini = () => askGemini([{ inline_data: { mime_type: mimeType, data: image } }, { text: prompt }], schema, clean, good);
+  const { key, ai, problem: old } = await aiSettings();
+  const openai = async () => {
+    const { text, ...properties } = schema.properties; // OpenAI reads right without writing the paper out first: half the wait and price
+    const signal = AbortSignal.timeout(OPENAI_TIMEOUT);
+    const ask = () => askOpenAI({ key, image, mimeType, prompt, schema: { ...schema, properties }, signal });
+    const t = Date.now();
+    let out = await ask();
+    if (out.problem === "busy" && Date.now() - t < 5_000) out = await ask(); // a short hiccup: once more
+    if (!out.raw) return out;
+    return { result: clean(out.raw) };
+  };
+
+  if (!key) return gemini();
+  if (ai === "gemini") {
+    const g = await gemini();
+    if (!g.error) return g;
+    const o = await openai();
+    return o.result ? o : g;
+  }
+  const viaGemini = (g, what = "busy") => ({ ...g, notice: `${NOTICE[what]} Gemini read this photo.` });
+  const first = openai();
+  let o = await Promise.race([first, pause(OPENAI_HEDGE)]);
+  let g;
+  if (!o) {
+    const second = gemini();
+    const win = (p, yes) => p.then((x) => (yes(x) ? x : Promise.reject()));
+    const fast = await Promise.any([win(first, (x) => x.result), win(second, (x) => !x.error).then((x) => viaGemini(x))]).catch(() => null);
+    if (fast) return fast;
+    [o, g] = await Promise.all([first, second]);
+  }
+  if (o.result) {
+    if (old) await noteProblem(null); // works again
+    return o;
+  }
+  if (o.problem !== "busy" && old?.what !== o.problem) await noteProblem(o.problem); // the owner sees it in Settings
+  g ??= await gemini();
+  return g.error ? { status: g.status, error: `${NOTICE[o.problem]} Gemini could not read it either: ${g.error}` } : viaGemini(g, o.problem);
+}
+
 // ---- Returnable LR: the party's returnable-material document (pallets, rings, separators, bags coming back) ----
 const RET_PROMPT = `You are reading a photo of an Indian RETURNABLE MATERIAL document: a company or warehouse sends empty
 packing material (pallets, rings, separators, covers, bags, top layers) back on a truck. It is usually a printed
@@ -275,7 +337,7 @@ const RET_KEYS = [
 const RET_SCHEMA = {
   type: "OBJECT",
   properties: {
-    topEdge: { type: "STRING", enum: ["top", "right", "bottom", "left"] },
+    topEdge: TOP_EDGE,
     text: S, // read out first: without it the small models mix up rows and parties on sideways photos
     legible: { type: "BOOLEAN" },
     ...Object.fromEntries(RET_KEYS.map((k) => [k, S])),
@@ -288,14 +350,14 @@ const RET_SCHEMA = {
 function cleanReturn(raw) {
   const fields = Object.fromEntries(RET_KEYS.map((k) => [k, str(raw[k])]));
   for (const k of ["consignorGstin", "consigneeGstin"]) {
-    fields[k] = fields[k].replace(/\s/g, "").toUpperCase();
+    fields[k] = gst(fields[k]);
     if (fields[k] === COMPANY.gstin) fields[k] = ""; // ours, printed on our own old LR book
   }
   fields.vehicleNo = fields.vehicleNo.toUpperCase();
   fields.docDate = /^\d{4}-\d{2}-\d{2}$/.test(fields.docDate) ? fields.docDate : "";
   const phone = fields.driverPhone.replace(/\D/g, "").slice(-10);
   fields.driverPhone = phone.length === 10 ? phone : "";
-  fields.totalQty = /total/i.test(str(raw.text)) ? num(fields.totalQty) : ""; // no TOTAL on the paper: the AI made it up
+  fields.totalQty = raw.text === undefined || /total/i.test(str(raw.text)) ? num(fields.totalQty) : ""; // no TOTAL on the paper: the AI made it up
   return {
     topEdge: str(raw.topEdge) || "top", // sideways photo: ScanLR turns it and asks once more (rows and parties get mixed up otherwise)
     legible: raw.legible !== false,
@@ -313,9 +375,13 @@ export const scan = route(requireRole(["owner", "dispatcher", "creator", "transp
   if (bad) return res.status(bad.includes("large") ? 413 : 400).json({ error: bad });
   const { image, mimeType } = req.body;
   const ret = req.body.kind === "returnable";
-  const parts = [{ inline_data: { mime_type: mimeType, data: image } }, { text: ret ? RET_PROMPT : PROMPT }];
-  // Every LR / invoice has goods lines, so an answer without them is a last resort.
-  const { result, status, error } = await askGemini(parts, ret ? RET_SCHEMA : RESPONSE_SCHEMA, ret ? cleanReturn : clean, (r) => r.items.length);
+  const { result, notice, status, error } = await askScan({
+    image,
+    mimeType,
+    prompt: ret ? RET_PROMPT : PROMPT,
+    schema: ret ? RET_SCHEMA : RESPONSE_SCHEMA,
+    clean: ret ? cleanReturn : clean,
+  });
   if (error) return res.status(status).json({ error });
-  res.json(result);
+  res.json(notice ? { ...result, notice } : result);
 });
