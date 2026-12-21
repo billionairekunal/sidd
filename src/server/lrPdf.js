@@ -383,11 +383,16 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
 }
 
 /** lr = the LR as getFull() returns it. mark = "" | "REVISED" | "CANCELLED". All 3 copies, one page each. */
-export async function lrPdf(lr, { mark = "" } = {}) {
+export const lrPdf = (lr, { mark = "" } = {}) => lrsPdf([lr], { mark, title: `LR ${lr.lr_no}` });
+
+/** Many LRs in one PDF (History → Download): each LR's copies one after another. A cancelled LR says CANCELLED. */
+export async function lrsPdf(list, { copies = COPIES, mark, title }) {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(clean(`LR ${lr.lr_no} - ${COMPANY.name}`));
+  pdf.setTitle(clean(`${title} - ${COMPANY.name}`));
   pdf.setAuthor(COMPANY.name);
   const [reg, bold] = await Promise.all([pdf.embedFont(StandardFonts.Helvetica), pdf.embedFont(StandardFonts.HelveticaBold)]);
-  for (const c of COPIES) drawCopy(pdf.addPage([W, H]), reg, bold, lr, c, mark);
+  for (const lr of list) {
+    for (const c of copies) drawCopy(pdf.addPage([W, H]), reg, bold, lr, c, mark ?? (lr.status === "Cancelled" ? "CANCELLED" : ""));
+  }
   return pdf.save();
 }

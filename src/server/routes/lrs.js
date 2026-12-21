@@ -7,6 +7,7 @@ import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
 import { mailChanged, is12 } from "../../lib/lrFields.js";
 import { freeNumbers, driverOf } from "./bookings.js";
+import { lrsPdf } from "../lrPdf.js";
 
 // The email code (Gmail + PDF) loads only when an LR is mailed, after the answer, so saving an LR stays fast.
 const mailLr = (...a) => import("./lrmail.js").then((m) => m.mailLr(...a));
@@ -109,12 +110,12 @@ async function nextLrNumber() {
   return (await freeNumbers(1))[0];
 }
 
-export const list = route(async (req, res) => {
-  const { status, category, dateFrom, dateTo, search, transporterId, page = "1", pageSize = "10" } = req.query;
-
+// History's filters → SQL WHERE (the list and its PDF download).
+function lrWhere(query, user) {
+  const { status, category, dateFrom, dateTo, search, transporterId } = query;
   const clauses = [];
   const params = [];
-  const mine = mineOnly(req.user);
+  const mine = mineOnly(user);
   if (mine != null || transporterId) {
     clauses.push("transporter_id = ?");
     params.push(mine ?? Number(transporterId));
@@ -145,8 +146,12 @@ export const list = route(async (req, res) => {
     clauses.push("(lr_no ILIKE ? OR consignor_name ILIKE ? OR invoice_no ILIKE ? OR doc_no ILIKE ?)");
     params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+}
 
+export const list = route(async (req, res) => {
+  const { page = "1", pageSize = "10" } = req.query;
+  const { where, params } = lrWhere(req.query, req.user);
   const limit = Math.max(1, Math.min(100, parseInt(pageSize, 10) || 10));
   const offset = (Math.max(1, parseInt(page, 10) || 1) - 1) * limit;
 
@@ -161,6 +166,22 @@ export const list = route(async (req, res) => {
     page: Number(page),
     pageSize: limit,
   });
+});
+
+// GET /api/lrs/pdf?<History filters> (Office) → every LR that matches as ONE PDF for the office file: only the Consignor
+// Copy (one page an LR), oldest first, in each LR's own Consignment Note design. The LR page still prints all 3 copies.
+const PDF_MAX_PAGES = 750; // ~5 KB a page; the live server answers 4.5 MB at most
+export const pdfAll = route(requireRole(["owner", "dispatcher"]), async (req, res) => {
+  const copies = ["Consignor Copy"];
+  const { where, params } = lrWhere(req.query, req.user);
+  const n = await count(`SELECT COUNT(*) AS c FROM lrs ${where}`, ...params);
+  if (!n) return res.status(404).json({ error: "No LRs match these filters." });
+  if (n * copies.length > PDF_MAX_PAGES) {
+    return res.status(413).json({ error: `${n} LRs is too many for one PDF (up to ${PDF_MAX_PAGES}). Pick fewer days and download again.` });
+  }
+  const rows = await db.prepare(`${LR_FULL} ${where} ORDER BY lr_date, id`).all(...params);
+  const pdf = await lrsPdf(rows, { copies, title: `${n} LRs` });
+  res.out = new Response(pdf, { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" } });
 });
 
 export const summary = route(requireRole(["owner", "dispatcher"]), async (req, res) => {

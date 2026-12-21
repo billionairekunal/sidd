@@ -184,6 +184,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   `gpt-4o-*-transcribe` and `whisper-1` shut down 26 Feb 2027, so do not switch to them.
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
+- **LR History → Download** (Office only): `GET /api/lrs/pdf` with the History filters → every matching LR in one PDF, Consignor Copy only (the office file; the LR page prints all 3)
+  (`lrsPdf` in `src/server/lrPdf.js`), oldest first, cancelled ones stamped; max 750 pages (Vercel 4.5 MB answer limit).
 - **LR email** (`src/server/routes/lrmail.js`, PDF `src/server/lrPdf.js` with pdf-lib, Gmail via nodemailer): Settings → LR email (owner):
   ON/OFF (OFF = demos safe), Gmail + app password (`app_meta.lr_mail_pass`, checked with Gmail, never sent back), `people`: each has all LRs or
   some clients (consignor first-word match like Billing) and / or `books` (Truck Booking emails). New LR → PDF mailed to its people after the answer (`after()`); an edit of a
