@@ -45,7 +45,7 @@ export default function LRChange() {
         c.trucks = (t?.vehicles || []).filter((v) => v.id === l.vehicle_id || !axle || axleOf(v.vehicle_type) === axle).map((v) => ({ ...v, status: "Available", category: "transporter" }));
         c.drivers = [];
       }
-      if (l.category === "other") api.lrs.others().then(setOthers).catch(() => {});
+      if (l.category === "other" || l.other_kind === "returnable") api.lrs.others().then(setOthers).catch(() => {});
       setLr(l);
       setCrew(c);
       setDriver(pickFor(c.drivers, l.driver_id, l.driver?.name || l.vehicle?.driver_name, l.driver?.phone || l.vehicle?.driver_phone));
@@ -71,7 +71,7 @@ export default function LRChange() {
   }
 
   const hired = lr.category === "transporter";
-  const other = lr.category === "other";
+  const other = lr.category === "other" || lr.other_kind === "returnable"; // outside truck, typed
   const ret = isReturn(lr); // Returnable LR: its document instead of invoice and e-way bill; any of our trucks
   // Other LR: a truck typed before brings its company and driver.
   function pickOtherTruck(e) {
@@ -141,7 +141,7 @@ export default function LRChange() {
       {other ? (
       <Card title="Outside truck and driver">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Which Other LR">
-          {[["local", "Local Other"], ["line", "Line Other"]].map(([k, label]) => (
+          {(lr.category === "other" ? [["local", "Local Other"], ["line", "Line Other"], ["transporter", "Line Transporter Other"]] : []).map(([k, label]) => (
             <button key={k} type="button" aria-pressed={f.otherKind === k} onClick={() => setF((x) => ({ ...x, otherKind: k }))} className={`min-h-11 px-5 rounded-full border-2 font-bold text-[14px] ${f.otherKind === k ? "bg-primary border-primary text-white" : "bg-surface border-hairline text-ink-secondary"}`}>
               {label}
             </button>

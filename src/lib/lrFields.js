@@ -1,7 +1,8 @@
 // Shared by the LR print designs (browser) and the emailed LR PDF (server).
-// LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER / LOCAL OTHER / LINE OTHER.
+// LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER / RETURNABLE / LOCAL, LINE, LINE TRANSPORTER
+// or RETURNABLE OTHER.
 export const lrKind = (lr) =>
-  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "returnable" ? "Returnable" : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
+  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "returnable" ? (lr.other_kind ? "Returnable Other" : "Returnable") : lr.category === "other" ? `${{ local: "Local ", line: "Line ", transporter: "Line Transporter " }[lr.other_kind] || ""}Other` : "";
 
 // Which Consignment Note design an LR prints and emails with: always the one it was first sent in, because paper copies
 // are already out. "old" = LR 01-04 (before the big name went live, 16 Dec 2026 07:57:51 UTC), "big" = big SIDDHESHWAR

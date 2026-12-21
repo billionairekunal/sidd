@@ -13,18 +13,21 @@ export const LR_CATEGORIES = [
   { value: "returnable", label: "Returnable", hint: "Empty pallets, rings and bags coming back on our truck", Icon: PackageOpen, cls: "bg-[#fef3c7] text-[#854d0e]", tile: "bg-[#fff8db] border-[#f3dc8c]", tileIcon: "bg-[#fde99b] text-[#a16207]" },
 ];
 
-// "Other" asks Local or Line next (lrs.other_kind); older Other LRs have no kind.
+// "Other" asks which next (lrs.other_kind); older Other LRs have no kind. Returnable Other is a Returnable LR
+// (category "returnable") on an outside truck: other_kind "returnable".
 const other = LR_CATEGORIES.find((c) => c.value === "other");
 const tileOf = (v) => (({ tile, tileIcon, Icon }) => ({ tile, tileIcon, Icon }))(LR_CATEGORIES.find((c) => c.value === v));
 export const OTHER_KINDS = [
   { ...other, ...tileOf("local"), value: "other-local", label: "Local Other" },
   { ...other, ...tileOf("line"), value: "other-line", label: "Line Other" },
+  { ...other, ...tileOf("transporter-line"), value: "other-transporter", label: "Line Transporter Other" },
+  { ...other, ...tileOf("returnable"), value: "other-returnable", label: "Returnable Other" },
 ];
 export const typeInfo = (type) => [...LR_CATEGORIES, ...OTHER_KINDS].find((c) => c.value === type);
 
 // Type of an LR: its category, and the kind of a hired truck's transporter or of an Other LR.
 export const lrType = (category, kind) =>
-  category === "transporter" ? `transporter-${kind === "line" ? "line" : "local"}` : category === "other" && kind ? `other-${kind}` : category;
+  category === "transporter" ? `transporter-${kind === "line" ? "line" : "local"}` : (category === "other" || category === "returnable") && kind ? `other-${kind}` : category;
 
 export function CategoryBadge({ value, kind }) {
   const c = typeInfo(lrType(value, kind));

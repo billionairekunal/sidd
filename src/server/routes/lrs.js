@@ -124,7 +124,9 @@ function lrWhere(query, user) {
     clauses.push("status = ?");
     params.push(status);
   }
-  if (["line", "local", "transporter", "other", "returnable"].includes(category)) {
+  // Other = every outside truck, Returnable Other too (it is also under Returnable).
+  if (category === "other") clauses.push("(category = 'other' OR other_vehicle_no IS NOT NULL)");
+  else if (["line", "local", "transporter", "returnable"].includes(category)) {
     clauses.push("category = ?");
     params.push(category);
   }
@@ -368,7 +370,7 @@ export const othersList = route({ roles: ["owner", "dispatcher", "creator"] }, a
     db.prepare("SELECT DISTINCT other_company AS name FROM lrs WHERE other_company IS NOT NULL").all(),
     db.prepare(
       `SELECT DISTINCT ON (other_vehicle_no) other_vehicle_no AS vehicle_no, other_company AS company, driver_name, driver_phone
-         FROM lrs WHERE category = 'other' AND other_vehicle_no IS NOT NULL ORDER BY other_vehicle_no, id DESC`
+         FROM lrs WHERE other_vehicle_no IS NOT NULL ORDER BY other_vehicle_no, id DESC`
     ).all(),
   ]);
   let list = [];
@@ -414,10 +416,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   }
   // Returnable LR: made against the party's returnable document, so no invoice, e-way bill or value.
   const ret = category === "returnable";
+  const outside = category === "other" || (ret && req.body?.otherKind === "returnable"); // typed outside truck
   if (!ret) delete note.doc_no;
   if (ret) {
     if (!note.doc_no) return res.status(400).json({ error: "Type the Returnable Doc No. of the paper" });
-    if (!vehicleId) return res.status(400).json({ error: "Pick the truck" });
+    if (!vehicleId && !outside) return res.status(400).json({ error: "Pick the truck" });
     if (!(Array.isArray(items) && items.some((i) => String(i?.saidToContain || "").trim()))) return res.status(400).json({ error: "Fill the returnable material (name and quantity)" });
     // The same paper scanned twice must not make two LRs.
     const twin = await db
@@ -491,10 +494,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   // Another driver than the truck's own was picked or typed (a booking brings its own driver).
   let driver = booking;
   // "Other": an outside truck, typed by hand. Company, truck no., driver and mobile are all needed.
-  const other = category === "other" && {
+  const other = outside && {
     company: String(req.body?.otherCompany || "").trim().slice(0, 80),
     vehicleNo: String(req.body?.otherVehicleNo || "").trim().toUpperCase().slice(0, 20),
-    kind: ["local", "line"].includes(req.body?.otherKind) ? req.body.otherKind : null, // Local Other / Line Other
+    // Local / Line / Line Transporter Other; Returnable Other
+    kind: ret ? "returnable" : ["local", "line", "transporter"].includes(req.body?.otherKind) ? req.body.otherKind : null,
   };
   if (other) {
     const name = String(req.body?.driverName || "").trim().slice(0, 60);

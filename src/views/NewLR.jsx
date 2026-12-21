@@ -51,7 +51,7 @@ const ITEM_COLS = [
 ];
 // Line trips are for SXL or MXL trucks only (axle); other trips for any truck.
 const fits = (r, truck) => !r.axle || (truck && axleOf(truck.vehicle_type) === r.axle);
-const typeOf = (f) => lrType(f.category, f.category === "other" ? f.otherKind : f.transporterKind);
+const typeOf = (f) => lrType(f.category, f.category === "transporter" ? f.transporterKind : f.otherKind);
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 const emptyItem = () => ({
@@ -292,9 +292,10 @@ export default function NewLR() {
   // Switching the LR type drops a vehicle (and transporter / trip) from another type.
   // type = local | line | transporter-local | transporter-line | other-local | other-line.
   function setCategory(type) {
-    const [category, kind = ""] = type.split("-");
+    let [category, kind = ""] = type.split("-");
+    if (type === "other-returnable") category = "returnable"; // Returnable Other: the Returnable form, outside truck
     const transporterKind = category === "transporter" ? kind : "";
-    const otherKind = category === "other" ? kind : "";
+    const otherKind = category === "transporter" ? "" : kind;
     setForm((f) => {
       if (typeOf(f) === type) return f;
       const v = vehicles.find((x) => String(x.id) === f.vehicleId);
@@ -561,7 +562,7 @@ export default function NewLR() {
           {bookings.length > 0 && <BookingPicker list={bookings} onPick={(b) => (setError(""), pickBooking(b))} />}
         </>
       ) : form.category === "returnable" ? (
-        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} />
+        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} outside={form.otherKind === "returnable"} />
       ) : (
       <>
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
@@ -1140,7 +1141,7 @@ function TypeStrip({ type, onBack }) {
   );
 }
 
-// First step of a new LR: the LR types. "Other" opens its two kinds.
+// First step of a new LR: the LR types. "Other" opens its kinds.
 function CategoryChooser({ onPick }) {
   const [others, setOthers] = useState(false);
   return (

@@ -40,7 +40,7 @@ const TRIP_SQL = `
    WHERE l.status <> 'Cancelled'
      -- Returnable LRs: billed to who gets the material back (lrParty). On a local truck they are paid by the 1-in-4 return
      -- trips already, so they are not trips here unless a route was picked for them.
-     AND NOT (l.category = 'returnable' AND v.category = 'local' AND l.route_id IS NULL)
+     AND NOT (l.category = 'returnable' AND COALESCE(v.category, '') = 'local' AND l.route_id IS NULL)
      AND regexp_replace(lower(CASE WHEN l.category = 'returnable' THEN l.consignee_name ELSE l.consignor_name END), '[^a-z0-9]', '', 'g') LIKE `;
 
 const byBillNo = (a, b) =>

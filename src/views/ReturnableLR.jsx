@@ -22,9 +22,15 @@ const FIELDS = ["docNo", "docDate", "sealNo", "consignorName", "consignorAddress
 const PAIRS = [["consignorName", "consigneeName"], ["consignorAddress", "consigneeAddress"], ["consignorGstin", "consigneeGstin"], ["fromLocation", "toLocation"]];
 
 // props come from NewLR.jsx: trucks, clients, crew (drivers) and Office's New LR settings (extras).
-export default function ReturnableLR({ vehicles, clients, crew, extras }) {
+// outside = Returnable Other: a market truck we don't have, so its owner, number and driver are typed.
+const OUT = ["otherCompany", "otherVehicleNo", "otherDriverName", "otherDriverPhone"];
+export default function ReturnableLR({ vehicles, clients, crew, extras, outside = false }) {
   const router = useRouter();
-  const [form, setForm] = useState({ ...Object.fromEntries(FIELDS.map((k) => [k, ""])), vehicleId: "", lrDate: today(), remarks: "Returnable Material" });
+  const [form, setForm] = useState({ ...Object.fromEntries([...FIELDS, ...OUT].map((k) => [k, ""])), vehicleId: "", lrDate: today(), remarks: "Returnable Material" });
+  const [others, setOthers] = useState({ companies: [], trucks: [] }); // outside trucks used before
+  useEffect(() => {
+    if (outside) api.lrs.others().then(setOthers).catch(() => {});
+  }, [outside]);
   const [items, setItems] = useState([emptyItem()]);
   const [paperTotal, setPaperTotal] = useState(null); // TOTAL printed on the paper
   const [ai, setAi] = useState(() => new Set()); // boxes filled from the photo, highlighted until edited
@@ -62,7 +68,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras }) {
     };
   }, [client]);
   const autoRoute = client && matchBack({ from_location: form.fromLocation, vehicle_type: truck?.vehicle_type }, routes, client);
-  const showRoute = truck?.category === "line" && routes.length > 0;
+  const showRoute = (outside || truck?.category === "line") && routes.length > 0;
   const routeId = !showRoute || route === "none" ? null : Number(route) || autoRoute?.id || null;
 
   function set(key, value) {
@@ -71,6 +77,12 @@ export default function ReturnableLR({ vehicles, clients, crew, extras }) {
     setForm((f) => ({ ...f, [key]: value }));
   }
   const pickTruck = (id) => (setDriver(null), set("vehicleId", id));
+  // An outside truck used before brings its owner and last driver (only into empty boxes).
+  function pickOtherTruck(value) {
+    set("otherVehicleNo", value);
+    const t = others.trucks.find((x) => plate(x.vehicle_no) === plate(value));
+    if (t) setForm((f) => ({ ...f, otherCompany: f.otherCompany.trim() ? f.otherCompany : t.company || "", otherDriverName: f.otherDriverName.trim() ? f.otherDriverName : t.driver_name || "", otherDriverPhone: f.otherDriverPhone.trim() ? f.otherDriverPhone : t.driver_phone || "" }));
+  }
   const box = (key, rest = {}) => ({ className: "input", value: form[key], onChange: (e) => set(key, e.target.value), ...rest });
 
   // First photo fills the form; more photos (next pages) only fill empty boxes and add their lines.
@@ -85,7 +97,10 @@ export default function ReturnableLR({ vehicles, clients, crew, extras }) {
     // Nothing of the default company may stay with another one.
     if (patch.consigneeName && clientKey(patch.consigneeName) !== clientKey(f.consigneeName)) for (const k of ["consigneeAddress", "consigneeGstin", "toLocation"]) if (!hand.current.has(k)) patch[k] = got[k];
 
-    if (got.vehicleNo) {
+    if (outside) {
+      if (got.vehicleNo && !hand.current.has("otherVehicleNo") && (index === 0 || !f.otherVehicleNo)) patch.otherVehicleNo = got.vehicleNo.toUpperCase();
+      if (got.driverPhone && !f.otherDriverPhone.trim()) patch.otherDriverPhone = got.driverPhone;
+    } else if (got.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(got.vehicleNo));
       if (hand.current.has("vehicleId") && truck) {
         if (plate(truck.vehicle_no) !== plate(got.vehicleNo)) say.push(`The paper shows truck ${got.vehicleNo}, but you picked ${truck.vehicle_no}.`);
@@ -130,17 +145,20 @@ export default function ReturnableLR({ vehicles, clients, crew, extras }) {
     setError("");
     const rows = items.filter((i) => i.saidToContain.trim());
     const send = driverToSend(crewTruck, crew?.drivers, driver);
-    if (!form.vehicleId) return setError("Pick the truck.");
+    if (outside) {
+      if (!form.otherCompany.trim() || !form.otherVehicleNo.trim()) return setError("Type the truck owner's company and the truck number.");
+      if (!form.otherDriverName.trim() || form.otherDriverPhone.replace(/\D/g, "").length < 10) return setError("Type the driver's name and 10-digit mobile number.");
+    } else if (!form.vehicleId) return setError("Pick the truck.");
     if (send && driverProblem(send)) return setError(driverProblem(send));
     if (!rows.length) return setError("Fill the returnable material (name and quantity).");
     setSaving(true);
     try {
-      const { docDate, ...rest } = form;
+      const { docDate, otherDriverName, otherDriverPhone, ...rest } = form;
       const lr = await api.lrs.create({
         ...rest,
         category: "returnable",
         invoiceDate: docDate, // saved as the document's date
-        vehicleId: Number(form.vehicleId),
+        ...(outside ? { otherKind: "returnable", vehicleId: null, driverName: otherDriverName, driverPhone: otherDriverPhone } : { vehicleId: Number(form.vehicleId) }),
         routeId,
         items: rows.map(({ saidToContain, noOfPkgs }) => ({ saidToContain: saidToContain.trim(), noOfPkgs })),
         ...(send ? driverBody(send) : {}),
@@ -160,7 +178,26 @@ export default function ReturnableLR({ vehicles, clients, crew, extras }) {
         {notes.length > 0 && <Warn>{notes.map((t) => <p key={t}>{t}</p>)}</Warn>}
       </section>
 
-      <Step n={2} title="Truck and Document" vip done={Boolean(form.vehicleId && form.docNo.trim())}>
+      <Step n={2} title="Truck and Document" vip done={Boolean((outside ? form.otherVehicleNo.trim() && form.otherDriverName.trim() : form.vehicleId) && form.docNo.trim())}>
+        {outside ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
+            <Field icon="user" label="Truck owner's company" ai={tag("otherCompany")}>
+              <input {...box("otherCompany", { list: "other-companies", autoComplete: "off", placeholder: "Pick from the list, or type a new name", maxLength: 80, required: true })} />
+              <datalist id="other-companies">{others.companies.map((n) => <option key={n} value={n} />)}</datalist>
+            </Field>
+            <Field icon="truck" label="Truck number" ai={tag("otherVehicleNo")}>
+              <input {...box("otherVehicleNo", { className: "input uppercase", list: "other-trucks", autoComplete: "off", onChange: (e) => pickOtherTruck(e.target.value), placeholder: "MH-14-XX-0000", maxLength: 20, required: true })} />
+              <datalist id="other-trucks">{others.trucks.map((t) => <option key={t.vehicle_no} value={t.vehicle_no}>{[t.company, t.driver_name].filter(Boolean).join(" · ")}</option>)}</datalist>
+            </Field>
+            <Field icon="user" label="Driver name">
+              <input {...box("otherDriverName", { placeholder: "Name", maxLength: 60, required: true })} />
+            </Field>
+            <Field icon="user" label="Driver mobile" ai={tag("otherDriverPhone")}>
+              <input {...box("otherDriverPhone", { inputMode: "tel", placeholder: "10-digit mobile", maxLength: 14, required: true })} />
+            </Field>
+          </div>
+        ) : (
+        <>
         <Field icon="truck" label="Truck" ai={tag("vehicleId")}>
           <Select
             icon={<CarFront className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
@@ -175,6 +212,8 @@ export default function ReturnableLR({ vehicles, clients, crew, extras }) {
           />
         </Field>
         {crewTruck && <DriverCard key={crewTruck.id} crew={crew} truck={crewTruck} value={driver} onChange={setDriver} />}
+        </>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-lg items-end">
           <Field icon="doc" label="Returnable Doc No." ai={tag("docNo")}>
             <input {...box("docNo", { required: true, maxLength: 60, placeholder: "Number on the paper" })} />
