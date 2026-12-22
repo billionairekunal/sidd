@@ -293,7 +293,7 @@ export async function clientForConsignor(consignor) {
 export const routesForConsignor = route({ roles: ["owner", "dispatcher", "creator"] }, async (req, res) => {
   const client = await clientForConsignor(req.query.consignor);
   const routes = client
-    ? await db.prepare("SELECT id, from_location, to_location, axle FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name)
+    ? await db.prepare("SELECT id, from_location, to_location, axle, is_local, returnable FROM rate_routes WHERE client_name = ? ORDER BY id").all(client.name)
     : [];
   res.json({ client: client?.name || null, routes });
 });
@@ -309,6 +309,7 @@ function cleanRate(b = {}) {
     rate: Number(b.rate),
     mathadi: blank(b.mathadi) ? 0 : Number(b.mathadi),
     mathadi_label: String(b.mathadi_label || "").trim().slice(0, 30) || "Mathadi",
+    is_local: typeof b.is_local === "boolean" ? b.is_local : null, // null = not sent: stays as it is
     returnable: !!b.returnable,
     return_rate: b.returnable && !blank(b.return_rate) ? Number(b.return_rate) : null,
     bill_group_id: Number(b.bill_group_id) || null,
@@ -319,7 +320,7 @@ function cleanRate(b = {}) {
   if (out.return_rate != null && !(out.return_rate >= 0)) return [null, "Return-trip rate must be 0 or more"];
   return [out, null];
 }
-const RATE_COLS = ["from_location", "to_location", "axle", "rate", "mathadi", "mathadi_label", "returnable", "return_rate", "bill_group_id"];
+const RATE_COLS = ["from_location", "to_location", "axle", "is_local", "rate", "mathadi", "mathadi_label", "returnable", "return_rate", "bill_group_id"];
 
 export const listRates = route(office, async (req, res) => {
   const client = await db.prepare("SELECT * FROM clients WHERE name = ?").get(req.query.client);
@@ -336,7 +337,7 @@ export const createRate = route(office, async (req, res) => {
   if (!client) return res.status(400).json({ error: "Client not found" });
   const [v, error] = cleanRate(req.body);
   if (error) return res.status(400).json({ error });
-  const r = await db.prepare(`INSERT INTO rate_routes (client_name, ${RATE_COLS}) VALUES (?, ${RATE_COLS.map(() => "?")})`)
+  const r = await db.prepare(`INSERT INTO rate_routes (client_name, ${RATE_COLS}) VALUES (?, ${RATE_COLS.map((k) => (k === "is_local" ? "COALESCE(?::boolean, false)" : "?"))})`)
     .run(client.name, ...RATE_COLS.map((k) => v[k]));
   res.status(201).json(await db.prepare("SELECT * FROM rate_routes WHERE id = ?").get(r.lastInsertRowid));
 });
@@ -344,7 +345,7 @@ export const createRate = route(office, async (req, res) => {
 export const updateRate = route(office, async (req, res) => {
   const [v, error] = cleanRate(req.body);
   if (error) return res.status(400).json({ error });
-  await db.prepare(`UPDATE rate_routes SET ${RATE_COLS.map((k) => `${k} = ?`)} WHERE id = ?`)
+  await db.prepare(`UPDATE rate_routes SET ${RATE_COLS.map((k) => (k === "is_local" ? "is_local = COALESCE(?::boolean, is_local)" : `${k} = ?`))} WHERE id = ?`)
     .run(...RATE_COLS.map((k) => v[k]), req.params.id);
   res.json(await db.prepare("SELECT * FROM rate_routes WHERE id = ?").get(req.params.id));
 });

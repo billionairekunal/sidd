@@ -124,7 +124,9 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Billing** (`/billing`, Office only) — modelled on Kalyani's real Excel tax invoices (Nov 2026).
   Fortnights 1–15 / 16–month end per client. Rate card `rate_routes` (rate per trip, `axle` MXL=multi /
   SXL=single, extra charge `mathadi` + `mathadi_label` e.g. "Unloading", `returnable` + `return_rate`,
-  default `bill_group_id`). `bill_groups` = which routes share ONE tax invoice (+ PO no., order).
+  default `bill_group_id`). `is_local` ("Local" tick): New LR lists it on Local LRs only (Local, Local Other, Local Transporter), where the route fills
+  From / To; Line lists the rest without return loads; Returnable has the return loads + our local trucks' return trips (`routesFor`, `localReturns` in lib/billing.js).
+  `bill_groups` = which routes share ONE tax invoice (+ PO no., order).
   LRs match a client by the consignor's first word and a route by place names (Mahindra = M & M,
   Pithampur = Pritampur); office can override the route per LR and set `pod_pending`; the invoice
   (bill group) follows the route; unloading date = when the LR was marked Delivered. "Generate" = one `kind=group` invoice per bill group

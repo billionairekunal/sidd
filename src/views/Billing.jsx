@@ -731,7 +731,7 @@ function RateCard({ client }) {
           <p className="text-[12px] text-on-surface-variant mt-0.5">
             Bill group: which tax invoice the route's trips go on. Axle: different rates by truck (MXL = multi, SXL =
             single). Extra charge (Mathadi / Unloading) is added per trip as its own line. Returnable: return trips =
-            trips ÷ {RETURNABLE_EVERY} at the return rate.
+            trips ÷ {RETURNABLE_EVERY} at the return rate. Local: the route shows on Local LRs only; without the tick, on Line LRs.
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -742,6 +742,7 @@ function RateCard({ client }) {
                 <th className={th}>From</th>
                 <th className={th}>To</th>
                 <th className={th}>Axle</th>
+                <th className={th}>Local</th>
                 <th className={`${th} text-right`}>Rate (₹)</th>
                 <th className={th}>Bill group</th>
                 <th className={th}>Extra charge</th>
@@ -849,7 +850,7 @@ function GroupRow({ group, onChanged, onError }) {
   );
 }
 
-const FIELDS = ["from_location", "to_location", "axle", "rate", "mathadi", "mathadi_label", "returnable", "return_rate", "bill_group_id"];
+const FIELDS = ["from_location", "to_location", "axle", "is_local", "rate", "mathadi", "mathadi_label", "returnable", "return_rate", "bill_group_id"];
 const asForm = (r) => ({
   ...r,
   axle: r.axle || "",
@@ -861,7 +862,7 @@ const asForm = (r) => ({
 
 // One editable rate-card row; without `route` it's the "add a route" row.
 function RateRow({ n, route, client, groups, onChanged, onError }) {
-  const blank = { from_location: "", to_location: "", axle: "", rate: "", mathadi: "", mathadi_label: "Mathadi", returnable: false, return_rate: "", bill_group_id: "" };
+  const blank = { from_location: "", to_location: "", axle: "", is_local: false, rate: "", mathadi: "", mathadi_label: "Mathadi", returnable: false, return_rate: "", bill_group_id: "" };
   const [v, setV] = useState(route ? asForm(route) : blank);
   const [busy, setBusy] = useState(false);
   const orig = route ? asForm(route) : null;
@@ -907,6 +908,12 @@ function RateRow({ n, route, client, groups, onChanged, onError }) {
           <option value="single">Single</option>
           <option value="multi">Multi</option>
         </select>
+      </td>
+      <td className={td}>
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={!!v.is_local} onChange={(e) => setV((x) => ({ ...x, is_local: e.target.checked }))} className="w-4 h-4 accent-[#13829f]" />
+          <span className="text-[12.5px]">{v.is_local ? "Yes" : "No"}</span>
+        </label>
       </td>
       <td className={td}><input type="number" min="0" className="input-sm w-24 text-right ml-auto block" placeholder="0" value={v.rate} onChange={set("rate")} /></td>
       <td className={td}>

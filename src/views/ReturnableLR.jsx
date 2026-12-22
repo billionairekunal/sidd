@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CarFront, Plus, Route, Trash2, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api";
-import { backRoutes, clientKey, matchBack, norm, routeLabel } from "../lib/billing";
+import { backRoutes, clientKey, localReturns, matchBack, norm, routeLabel } from "../lib/billing";
 import { tripNote, truckFree } from "../lib/lrFields";
 import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
 import { CheckTag, Field, Step } from "../components/LRForm";
@@ -38,6 +38,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
   const [notes, setNotes] = useState([]);
   const [driver, setDriver] = useState(null); // null = the truck's own
   const [routes, setRoutes] = useState([]);
+  const [localBack, setLocalBack] = useState([]); // our local trucks' return trips ("Mumbai → Acme")
   const [route, setRoute] = useState(""); // "" = found by itself, "none", or a route id
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -61,9 +62,10 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
   const client = clients.find((c) => clientKey(c.name) && norm(form.consigneeName).startsWith(clientKey(c.name)))?.name;
   useEffect(() => {
     setRoute("");
+    setLocalBack([]);
     if (!client) return setRoutes([]);
     let stale = false;
-    api.lrs.routes(client).then((d) => stale || setRoutes(backRoutes(d.routes, client))).catch(() => stale || setRoutes([]));
+    api.lrs.routes(client).then((d) => stale || (setRoutes(backRoutes(d.routes, client)), setLocalBack(localReturns(d.routes)))).catch(() => stale || setRoutes([]));
     return () => {
       stale = true;
     };
@@ -229,6 +231,21 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
       </Step>
 
       <Step n={3} title="From and To" done={Boolean(form.consignorName.trim() && form.consigneeName.trim() && form.fromLocation.trim() && form.toLocation.trim())}>
+        {truck?.category === "local" && localBack.length > 0 && (
+          <Field icon="pin" label="Return trip">
+            <Select
+              icon={<Route className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
+              value={String(localBack.find((r) => r.from_location === form.fromLocation && r.to_location === form.toLocation)?.id || "")}
+              onChange={(id) => {
+                const r = localBack.find((x) => String(x.id) === id);
+                set("fromLocation", r.from_location);
+                set("toLocation", r.to_location);
+              }}
+              placeholder="Pick the return trip"
+              options={localBack.map((r) => ({ value: String(r.id), label: `${routeLabel(r)} (Return Trip)` }))}
+            />
+          </Field>
+        )}
         <div className="grid grid-cols-[1fr_auto_1fr] gap-2 md:gap-md items-end">
           <Field icon="pin" label="From" ai={tag("fromLocation")}>
             <input {...box("fromLocation", { required: true, placeholder: "Enter place" })} />

@@ -1,6 +1,6 @@
 // Self-check for the billing rules: node src/lib/billing.check.mjs
 import assert from "node:assert/strict";
-import { matchBack, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips } from "./billing.js";
+import { matchBack, routesFor, localReturns, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips } from "./billing.js";
 
 assert.deepEqual([fortnight("2026-11", 1).start, fortnight("2026-11", 1).end], ["2026-11-01", "2026-11-15"]);
 assert.equal(fortnight("2026-11", 2).end, "2026-11-30");
@@ -88,5 +88,12 @@ const rr = [
 ];
 const back = (from, to) => matchBack({ from_location: from, to_location: to }, rr, "Acme Wheels")?.id ?? null;
 assert.deepEqual([back("Chennai", "Chakan"), back("Nashik", "Chakan"), back("Chakan", "Chennai")], [2, null, null]);
+
+
+// Local LRs list the Local routes, Line LRs the rest without the return loads.
+const all = [...rr, { id: 4, from_location: "Acme", to_location: "Mumbai", is_local: true, returnable: true }, { id: 5, from_location: "Acme Chennai", to_location: "Acme Pune" }];
+const ids = (l) => l.map((r) => r.id);
+assert.deepEqual([ids(routesFor(all, true, "Acme Wheels")), ids(routesFor(all, false, "Acme Wheels"))], [[4], [1, 3, 5]]);
+assert.deepEqual(localReturns(all), [{ id: 4, from_location: "Mumbai", to_location: "Acme" }]);
 
 console.log("billing rules ok");

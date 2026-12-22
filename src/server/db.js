@@ -254,7 +254,8 @@ CREATE TABLE IF NOT EXISTS rate_routes (
 ALTER TABLE rate_routes
   ADD COLUMN IF NOT EXISTS axle text CHECK (axle IN ('single', 'multi')),
   ADD COLUMN IF NOT EXISTS mathadi double precision NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS return_rate double precision;
+  ADD COLUMN IF NOT EXISTS return_rate double precision,
+  ADD COLUMN IF NOT EXISTS is_local boolean NOT NULL DEFAULT false; -- shown on Local LRs only (routesFor in src/lib/billing.js)
 -- Route office picked for an LR on the Billing screen (else matched from the place names).
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS route_id integer REFERENCES rate_routes(id) ON DELETE SET NULL;
 -- kind trip: one bill per LR. kind returnable: one per client per fortnight (no number while ₹0).

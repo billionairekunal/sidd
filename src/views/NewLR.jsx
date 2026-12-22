@@ -15,7 +15,7 @@ import { CheckTag, Field, Step } from "../components/LRForm";
 import ReturnableLR from "./ReturnableLR";
 import { tripNote, truckFree, no12Props, is12 } from "../lib/lrFields";
 import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
-import { matchRoute, routeLabel, axleOf, axleLabel } from "../lib/billing";
+import { matchRoute, routeLabel, routesFor, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
@@ -202,7 +202,13 @@ export default function NewLR() {
   // Rate-card routes of the consignor's client (e.g. Kalyani). The LR saves the chosen route so
   // Billing charges exactly that rate. how: "auto" = suggested from From/To + truck,
   // "picked" = chosen from the list, "off" = "Not on rate card".
-  const [rateRoutes, setRateRoutes] = useState([]);
+  // Local LRs (also Local Other and Local Transporter) list only the client's Local routes, and the route fills From / To.
+  const [saved, setSaved] = useState({ routes: [], client: "" });
+  const setRateRoutes = (routes, client = "") => setSaved({ routes, client });
+  const isLocal = (form.category === "transporter" ? form.transporterKind : form.category === "other" ? form.otherKind : form.category) === "local";
+  const rateRoutes = useMemo(() => routesFor(saved.routes, isLocal, saved.client), [saved, isLocal]);
+  const [typing, setTyping] = useState(false); // the cursor is in From or To: the route waits until it leaves
+  const beforeRoute = useRef(null); // From / To as they were before the route filled them
   const [route, setRoute] = useState({ id: "", how: "auto" });
 
   // Transporters (company, owner, trucks, trips) — loaded when a transporter LR is being made.
@@ -225,9 +231,9 @@ export default function NewLR() {
     const name = form.consignorName.trim();
     if (!name || isTransporterUser) return setRateRoutes([]);
     let stale = false; // a slow answer for the company before must not replace this one's routes
-    const show = (list) => !stale && setRateRoutes(list);
+    const show = (list, client) => !stale && setRateRoutes(list, client);
     const t = setTimeout(() => {
-      api.lrs.routes(name).then((d) => show(d.routes)).catch(() => show([]));
+      api.lrs.routes(name).then((d) => show(d.routes, d.client)).catch(() => show([]));
     }, 350);
     return () => {
       stale = true;
@@ -256,10 +262,34 @@ export default function NewLR() {
     });
   }, [form.fromLocation, form.toLocation, vehicleType, rateRoutes]);
 
+  // Local LR: From / To are the route's own names. Without the route ("Not on rate card", another company or LR type) they
+  // go back to what they were.
+  useEffect(() => {
+    if (typing) return;
+    const r = isLocal && rateRoutes.find((x) => x.id === route.id);
+    const old = beforeRoute.current;
+    const now = { fromLocation: form.fromLocation, toLocation: form.toLocation };
+    const same = (a) => a.fromLocation === now.fromLocation && a.toLocation === now.toLocation;
+    if (r) {
+      const fill = { fromLocation: r.from_location, toLocation: r.to_location };
+      if (same(fill)) return;
+      beforeRoute.current = { was: old && same(old.fill) ? old.was : now, fill };
+      setForm((f) => ({ ...f, ...fill }));
+    } else if (old) {
+      beforeRoute.current = null;
+      ["fromLocation", "toLocation"].forEach((k) => hand.current.delete(k));
+      if (same(old.fill)) setForm((f) => ({ ...f, ...old.was }));
+    }
+  }, [typing, isLocal, rateRoutes, route.id, form.fromLocation, form.toLocation]);
+
   function pickRoute(value) {
     if (value === "none") return setRoute({ id: "", how: "off" });
-    // The route is the billing rate; From / To are only the places, so they stay as they are.
+    // Line: the route is the billing rate; From / To are only the places, so they stay as they are.
     setRoute({ id: Number(value), how: "picked" });
+    if (isLocal) {
+      ["fromLocation", "toLocation"].forEach(clearAi);
+      byHand("fromLocation", "toLocation"); // a photo doesn't change them
+    }
   }
 
   const availableVehicles = useMemo(
@@ -339,11 +369,13 @@ export default function NewLR() {
   function pickTransporter(id) {
     const t = transporters.find((x) => String(x.id) === id);
     setForm((f) => ({ ...f, ...transporterPatch(t) }));
+    setRoute({ id: "", how: "auto" });
     ["vehicleId", "fromLocation", "toLocation"].forEach(clearAi);
     byHand("vehicleId", "fromLocation", "toLocation");
   }
   function pickTrip(id) {
     setForm((f) => ({ ...f, ...tripPatch(transporter.rates.find((r) => String(r.id) === id)) }));
+    setRoute({ id: "", how: "auto" }); // the new trip's From / To find the route
     clearAi("fromLocation");
     clearAi("toLocation");
     byHand("fromLocation", "toLocation");
@@ -677,8 +709,8 @@ export default function NewLR() {
             <TripMoney trip={trip} gstPct={transporter.gst_pct} weightKg={sumWeightKg(items)} showMoney={isOfficeUser} />
           )}
           <div className="border-t border-hairline" aria-hidden="true" />
-          {/* Always there; a transporter LR has its Trip instead. */}
-          {form.category !== "transporter" && (
+          {/* Always there; a Line transporter LR has its Trip instead (the trip knows its route). */}
+          {(form.category !== "transporter" || (isLocal && !isTransporterUser)) && (
             <div>
               <label className="flex flex-col gap-xs text-sm">
                 <span className="text-[15px] font-bold text-ink-secondary flex items-center gap-2 flex-wrap">
@@ -704,7 +736,7 @@ export default function NewLR() {
               <p className="text-[13px] text-on-surface-variant mt-1.5 flex items-start gap-1.5">
                 <Info className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden="true" />
                 {route.id
-                  ? (() => {
+                  ? isLocal ? "From and To come from this route." : (() => {
                       const r = rateRoutes.find((x) => x.id === route.id);
                       return r?.axle && axleOf(vehicleType) === r.axle
                         ? `${axleLabel(r.axle)} picked from the truck (${vehicleType}).`
@@ -725,7 +757,10 @@ export default function NewLR() {
           <div className="grid grid-cols-[1fr_auto_1fr] gap-2 md:gap-md items-end">
             <Field icon="pin" label="From" ai={aiFilled.has("fromLocation")}>
               <input
-                className="input"
+                className={`input ${isLocal && route.id ? "!bg-surface-container" : ""}`}
+                readOnly={Boolean(isLocal && route.id)}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTyping(false)}
                 value={form.fromLocation}
                 onChange={(e) => updateField("fromLocation", e.target.value)}
                 placeholder="Enter place"
@@ -737,7 +772,10 @@ export default function NewLR() {
             </span>
             <Field icon="pin" label="To" ai={aiFilled.has("toLocation")}>
               <input
-                className="input"
+                className={`input ${isLocal && route.id ? "!bg-surface-container" : ""}`}
+                readOnly={Boolean(isLocal && route.id)}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTyping(false)}
                 value={form.toLocation}
                 onChange={(e) => updateField("toLocation", e.target.value)}
                 placeholder="Enter destination"

@@ -78,6 +78,14 @@ export function matchRoute(lr, routes) {
 // Returnable LR: it can only be one of the client's return loads (routes that end at the client: "Chennai → Kalyani"),
 // found by where the truck loads. Never a normal outward rate.
 export const backRoutes = (routes, client) => routes.filter((r) => clientKey(client) && norm(r.to_location).startsWith(clientKey(client)));
+// New LR's route list. Local LRs: only the routes ticked "Local" on the rate card. Line LRs: the rest, without the return
+// loads ("Chennai → Acme"; a route inside one company, "Acme Chennai → Acme Pune", is a normal one): those are for Returnable LRs.
+export const routesFor = (routes, local, client) =>
+  routes.filter((r) => (local ? r.is_local : !r.is_local && !(backRoutes([r], client).length && !norm(r.from_location).startsWith(clientKey(client)))));
+// Return trips of our local trucks ("Mumbai → Acme"): the Local routes that are ticked Returnable, turned round. Only
+// From / To for the LR: Billing already pays them by the 1-in-4 rule.
+export const localReturns = (routes) =>
+  routes.filter((r) => r.is_local && r.returnable).map((r) => ({ id: r.id, from_location: r.to_location, to_location: r.from_location }));
 export function matchBack(lr, routes, client) {
   const back = backRoutes(routes, client);
   const m = matchRoute({ to_location: lr.from_location, vehicle_type: lr.vehicle_type }, back.map((r) => ({ ...r, from_location: "", to_location: r.from_location })));
