@@ -499,7 +499,8 @@ ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_company text;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_vehicle_no text;
 -- Local Other / Line Other; NULL = made before the two kinds (17 Dec 2026), shown as plain Other.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS other_kind text;
--- + Line Transporter Other ('transporter'), and Returnable Other ('returnable': a Returnable LR on an outside truck).
+-- + on a Returnable LR (category 'returnable'), a typed truck we don't have: 'returnable' = Returnable Other (market truck),
+-- 'transporter' = Returnable Other Line Transporter (a line transporter's truck).
 ALTER TABLE lrs DROP CONSTRAINT IF EXISTS lrs_other_kind_check;
 ALTER TABLE lrs ADD CONSTRAINT lrs_other_kind_check CHECK (other_kind IN ('local', 'line', 'transporter', 'returnable'));
 CREATE INDEX IF NOT EXISTS lrs_transporter_id ON lrs (transporter_id);

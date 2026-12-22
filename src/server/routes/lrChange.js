@@ -105,12 +105,12 @@ export const changeLr = route(who, async (req, res) => {
       const booking = await db.prepare("SELECT * FROM truck_bookings WHERE lr_id = ?").get(id);
 
       // ---- Other LR (outside truck, typed): Local / Line Other, company, truck no., driver and mobile
-      const other = lr.category === "other" || lr.other_kind === "returnable"; // Returnable Other: its kind stays
+      const other = lr.category === "other" || (lr.category === "returnable" && !!lr.other_kind); // Returnable (Line Transporter) Other: its kind stays
       let out = { other_kind: lr.other_kind, other_company: lr.other_company, other_vehicle_no: lr.other_vehicle_no };
       if (other) {
         if (Number(b.vehicleId)) throw fail("An Other LR has no truck of ours.");
         out = {
-          other_kind: has("otherKind") ? (lr.category === "other" && ["local", "line", "transporter"].includes(b.otherKind) ? b.otherKind : lr.other_kind) : lr.other_kind,
+          other_kind: has("otherKind") ? (lr.category === "other" && ["local", "line"].includes(b.otherKind) ? b.otherKind : lr.other_kind) : lr.other_kind,
           other_company: has("otherCompany") ? str(b.otherCompany, 80) : lr.other_company,
           other_vehicle_no: has("otherVehicleNo") ? str(b.otherVehicleNo, 20).toUpperCase() : lr.other_vehicle_no,
         };

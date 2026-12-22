@@ -416,7 +416,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   }
   // Returnable LR: made against the party's returnable document, so no invoice, e-way bill or value.
   const ret = category === "returnable";
-  const outside = category === "other" || (ret && req.body?.otherKind === "returnable"); // typed outside truck
+  const retKind = ret && ["returnable", "transporter"].includes(req.body?.otherKind) ? req.body.otherKind : null; // Returnable (Line Transporter) Other
+  const outside = category === "other" || !!retKind; // typed outside truck
   if (!ret) delete note.doc_no;
   if (ret) {
     if (!note.doc_no) return res.status(400).json({ error: "Type the Returnable Doc No. of the paper" });
@@ -497,8 +498,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const other = outside && {
     company: String(req.body?.otherCompany || "").trim().slice(0, 80),
     vehicleNo: String(req.body?.otherVehicleNo || "").trim().toUpperCase().slice(0, 20),
-    // Local / Line / Line Transporter Other; Returnable Other
-    kind: ret ? "returnable" : ["local", "line", "transporter"].includes(req.body?.otherKind) ? req.body.otherKind : null,
+    // Local / Line Other; Returnable Other / Returnable Other Line Transporter
+    kind: ret ? retKind : ["local", "line"].includes(req.body?.otherKind) ? req.body.otherKind : null,
   };
   if (other) {
     const name = String(req.body?.driverName || "").trim().slice(0, 60);
@@ -621,7 +622,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       .prepare("INSERT INTO lr_status_log (lr_id, status, note, changed_by) VALUES (?, ?, ?, ?)")
       .run(lrId, lrStatus, lrStatus === "In Transit" ? "LR created and dispatched" : "LR created", req.user?.id || null);
 
-    if (lrStatus === "In Transit") {
+    if (lrStatus === "In Transit" && vehicleId) { // Other LRs have no truck of ours
       await db.prepare("UPDATE vehicles SET status = 'In Transit' WHERE id = ?").run(vehicleId);
     }
     if (booking) await db.prepare("UPDATE truck_bookings SET status = 'lr', lr_id = ? WHERE id = ?").run(lrId, booking.id);

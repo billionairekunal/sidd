@@ -13,15 +13,16 @@ export const LR_CATEGORIES = [
   { value: "returnable", label: "Returnable", hint: "Empty pallets, rings and bags coming back on our truck", Icon: PackageOpen, cls: "bg-[#fef3c7] text-[#854d0e]", tile: "bg-[#fff8db] border-[#f3dc8c]", tileIcon: "bg-[#fde99b] text-[#a16207]" },
 ];
 
-// "Other" asks which next (lrs.other_kind); older Other LRs have no kind. Returnable Other is a Returnable LR
-// (category "returnable") on an outside truck: other_kind "returnable".
+// "Other" asks which next (lrs.other_kind); older Other LRs have no kind. Returnable Other and Returnable Line Transporter
+// Other are Returnable LRs (category "returnable") on a truck we don't have, typed: other_kind "returnable" (market truck)
+// or "transporter" (a line transporter's truck).
 const other = LR_CATEGORIES.find((c) => c.value === "other");
 const tileOf = (v) => (({ tile, tileIcon, Icon }) => ({ tile, tileIcon, Icon }))(LR_CATEGORIES.find((c) => c.value === v));
 export const OTHER_KINDS = [
   { ...other, ...tileOf("local"), value: "other-local", label: "Local Other" },
   { ...other, ...tileOf("line"), value: "other-line", label: "Line Other" },
-  { ...other, ...tileOf("transporter-line"), value: "other-transporter", label: "Line Transporter Other" },
   { ...other, ...tileOf("returnable"), value: "other-returnable", label: "Returnable Other" },
+  { ...other, ...tileOf("transporter-line"), value: "other-transporter", label: "Returnable Other Line Transporter" },
 ];
 export const typeInfo = (type) => [...LR_CATEGORIES, ...OTHER_KINDS].find((c) => c.value === type);
 

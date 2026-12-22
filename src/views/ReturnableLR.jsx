@@ -22,7 +22,8 @@ const FIELDS = ["docNo", "docDate", "sealNo", "consignorName", "consignorAddress
 const PAIRS = [["consignorName", "consigneeName"], ["consignorAddress", "consigneeAddress"], ["consignorGstin", "consigneeGstin"], ["fromLocation", "toLocation"]];
 
 // props come from NewLR.jsx: trucks, clients, crew (drivers) and Office's New LR settings (extras).
-// outside = Returnable Other: a market truck we don't have, so its owner, number and driver are typed.
+// outside = a truck we don't have, so its owner, number and driver are typed: "returnable" = Returnable Other (market truck),
+// "transporter" = Returnable Other Line Transporter (a line transporter's truck).
 const OUT = ["otherCompany", "otherVehicleNo", "otherDriverName", "otherDriverPhone"];
 export default function ReturnableLR({ vehicles, clients, crew, extras, outside = false }) {
   const router = useRouter();
@@ -158,7 +159,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
         ...rest,
         category: "returnable",
         invoiceDate: docDate, // saved as the document's date
-        ...(outside ? { otherKind: "returnable", vehicleId: null, driverName: otherDriverName, driverPhone: otherDriverPhone } : { vehicleId: Number(form.vehicleId) }),
+        ...(outside ? { otherKind: outside, vehicleId: null, driverName: otherDriverName, driverPhone: otherDriverPhone } : { vehicleId: Number(form.vehicleId) }),
         routeId,
         items: rows.map(({ saidToContain, noOfPkgs }) => ({ saidToContain: saidToContain.trim(), noOfPkgs })),
         ...(send ? driverBody(send) : {}),
@@ -181,7 +182,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
       <Step n={2} title="Truck and Document" vip done={Boolean((outside ? form.otherVehicleNo.trim() && form.otherDriverName.trim() : form.vehicleId) && form.docNo.trim())}>
         {outside ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
-            <Field icon="user" label="Truck owner's company" ai={tag("otherCompany")}>
+            <Field icon="user" label={outside === "transporter" ? "Line transporter (company)" : "Truck owner's company"} ai={tag("otherCompany")}>
               <input {...box("otherCompany", { list: "other-companies", autoComplete: "off", placeholder: "Pick from the list, or type a new name", maxLength: 80, required: true })} />
               <datalist id="other-companies">{others.companies.map((n) => <option key={n} value={n} />)}</datalist>
             </Field>

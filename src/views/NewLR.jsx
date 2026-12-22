@@ -290,10 +290,11 @@ export default function NewLR() {
   }
 
   // Switching the LR type drops a vehicle (and transporter / trip) from another type.
-  // type = local | line | transporter-local | transporter-line | other-local | other-line.
+  // type = local | line | transporter-local | transporter-line | returnable | other-local | other-line | other-returnable | other-transporter.
   function setCategory(type) {
     let [category, kind = ""] = type.split("-");
-    if (type === "other-returnable") category = "returnable"; // Returnable Other: the Returnable form, outside truck
+    // Returnable Other / Returnable Other Line Transporter: the Returnable form with a typed truck.
+    if (type === "other-returnable" || type === "other-transporter") category = "returnable";
     const transporterKind = category === "transporter" ? kind : "";
     const otherKind = category === "transporter" ? "" : kind;
     setForm((f) => {
@@ -562,7 +563,7 @@ export default function NewLR() {
           {bookings.length > 0 && <BookingPicker list={bookings} onPick={(b) => (setError(""), pickBooking(b))} />}
         </>
       ) : form.category === "returnable" ? (
-        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} outside={form.otherKind === "returnable"} />
+        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} outside={form.otherKind || false} />
       ) : (
       <>
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
