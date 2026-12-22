@@ -6,7 +6,8 @@ export const lrKind = (lr) =>
 
 // Which Consignment Note design an LR prints and emails with: always the one it was first sent in, because paper copies
 // are already out. "old" = LR 01-04 (before the big name went live, 16 Dec 2026 07:57:51 UTC), "big" = big SIDDHESHWAR
-// TRANSPORT name (16-18 Dec 2026), "centred" = every LR made since (saved in lrs.print_look).
+// TRANSPORT name (16-18 Dec 2026), "centred" = 18-22 Dec 2026, "short" = every LR made since: like "centred", with the LR no. and
+// date beside their names and no second goods description (lrs.print_look).
 export const lrLook = (lr) => lr.print_look || (String(lr.created_at || "") < "2026-12-16 07:57:51" ? "old" : "big");
 
 // Returnable LR: packing material (pallets, rings, bags…) coming back on our truck against the party's returnable document.

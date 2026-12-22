@@ -751,7 +751,7 @@ ALTER TABLE truck_booking_changes ENABLE ROW LEVEL SECURITY;
 -- Who really drives this LR when it isn't the paid driver's own name (replacement driver).
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS driver_name text;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS driver_phone text;
--- Which Consignment Note design this LR prints / emails with (lrLook in src/lib/lrFields.js). NULL = made before 18 Dec 2026.
+-- Which Consignment Note design this LR prints / emails with (lrLook in src/lib/lrFields.js). NULL = made before 18 Dec 2026, centred = 18-22 Dec, short = since.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS print_look text;
 -- "Change LR": what was changed after the LR was made. changes = JSON [[label, before, after], …], emailed with the REVISED PDF.
 CREATE TABLE IF NOT EXISTS lr_changes (

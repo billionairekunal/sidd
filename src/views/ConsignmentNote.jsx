@@ -5,8 +5,9 @@ import { isReturn, lrLook, lrParty } from "../lib/lrFields";
 import ConsignmentNoteBig from "./ConsignmentNoteBig";
 import { lrKind } from "./CreativePrint";
 
-// Every LR prints in the design it was first sent in (lrLook): "centred" = new LRs (letterhead top: light grey ST logo, name
-// and details in the middle, "Date", form in the middle of the page), "old" = LR 01-04 (as first made), "big" = ConsignmentNoteBig.jsx.
+// Every LR prints in the design it was first sent in (lrLook): "short" = new LRs (letterhead top: light grey ST logo, name
+// and details in the middle, form in the middle of the page; LR no. and date beside their names; goods written once), "centred" = 18-22 Dec 2026
+// (the same with the number and date below and a second goods description), "old" = LR 01-04 (as first made), "big" = ConsignmentNoteBig.jsx.
 // Consignment Note — laid out like the consignment notes Kalyani's other transporters give
 // (one boxed form: party blocks on the left, trip / invoice boxes on the right).
 const INK = "#111827";
@@ -46,10 +47,10 @@ function Party({ title, name, address, gstin, children }) {
 
 export default function ConsignmentNote(props) {
   const look = lrLook(props.lr);
-  return look === "big" ? <ConsignmentNoteBig {...props} /> : <Note {...props} centred={look === "centred"} />;
+  return look === "big" ? <ConsignmentNoteBig {...props} /> : <Note {...props} centred={look !== "old"} short={look === "short"} />;
 }
 
-function Note({ lr, copyLabel, company, fit, last, centred }) {
+function Note({ lr, copyLabel, company, fit, last, centred, short }) {
   const v = lr.vehicle || {};
   const items = lr.items || [];
   const pkgs = items.reduce((s, i) => s + num(i.no_of_pkgs), 0);
@@ -157,6 +158,13 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
 
         {/* Note no. / date | From, To */}
         <div className={`grid grid-cols-[1fr_1fr_62mm] border-b ${B} text-[12px]`}>
+          {short ? (
+          <>
+            <p className={`border-r ${B} px-2 flex items-center gap-2 font-bold text-[13.5px]`}>LR No. : <span className="text-[19px] leading-none">{lr.lr_no}</span></p>
+            <p className={`border-r ${B} px-2 flex items-center gap-2 font-bold text-[13.5px]`}>Date : <span className="text-[15px] leading-none">{dmy(lr.lr_date)}</span></p>
+          </>
+          ) : (
+          <>
           <div className={`border-r ${B}`}>
             <p className={`px-2 py-[5px] font-bold border-b ${B}`}>LR No.</p>
             <p className="px-2 py-[5px] font-bold text-[13px]">{lr.lr_no}</p>
@@ -165,6 +173,8 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
             <p className={`px-2 py-[5px] font-bold border-b ${B}`}>{centred ? "Date" : "Consignment Note Date"}</p>
             <p className="px-2 py-[5px]">{dmy(lr.lr_date)}</p>
           </div>
+          </>
+          )}
           <div>
             <KV k="From :" className={`border-b ${B}`}>{lr.from_location}</KV>
             <KV k="To :">{lr.to_location}</KV>
@@ -223,8 +233,14 @@ function Note({ lr, copyLabel, company, fit, last, centred }) {
           <KV k="Vehicle Seal No. :">{lr.seal_no}</KV>
         </div>
 
-        {/* Weight, description | packing, GST by */}
-        {!ret && (
+        {/* Weight, description | packing, GST by. "short": the goods lines below already say what and how much. */}
+        {short && !ret && (
+        <div className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
+          <KV k="GST By :" className={`border-r ${B}`}>CONSIGNOR / CONSIGNEE</KV>
+          <KV k="Method of Packing :">{lr.packing}</KV>
+        </div>
+        )}
+        {!short && !ret && (
         <div className={`grid grid-cols-[1fr_62mm] border-b ${B}`}>
           <div className={`border-r ${B}`}>
             <div className={`grid grid-cols-[42%_1fr] border-b ${B} text-[12px]`}>

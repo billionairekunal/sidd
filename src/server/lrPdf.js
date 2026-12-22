@@ -3,7 +3,7 @@ import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName.js";
 import { COMPANY, isReturn, lrKind, lrLook, lrParty } from "../lib/lrFields.js";
 
 // The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy.
-// Each LR keeps the design it was first sent in (lrLook): "centred" (new), "old" (LR 01-04), "big" (16-18 Dec 2026).
+// Each LR keeps the design it was first sent in (lrLook): "short" (new), "centred" (18-22 Dec 2026), "old" (LR 01-04), "big" (16-18 Dec 2026).
 // (Consignee, Truck, Consignor), drawn straight into a PDF on our server: no browser, no outside service. ~30 ms.
 // ponytail: built-in Helvetica (no font files), so ₹ prints as "Rs." and non-English letters are dropped.
 // Embed a TTF with @pdf-lib/fontkit if Marathi names ever need to print.
@@ -63,7 +63,8 @@ function wrap(text, font, size, width, first = width) {
 }
 
 function drawCopy(page, reg, bold, lr, copyLabel, mark) {
-  const look = lrLook(lr);
+  const short = lrLook(lr) === "short"; // "centred" + LR no. and date beside their names, goods written once
+  const look = short ? "centred" : lrLook(lr);
   const ret = isReturn(lr); // Returnable LR: its document and total quantity, no invoice, e-way bill, value, weight or packing
   const INK = look === "big" ? BLACK : SOFT;
   // y counts down from the top of the page, like the screen.
@@ -233,11 +234,19 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const fromH = kv("From :", lr.from_location, R, RC);
   const toH = kv("To :", lr.to_location, R, RC);
   const r2 = Math.max(fromH + toH, 2 * (LH + 6));
-  text("LR No.", M + PAD, y + 4, { font: bold });
-  text(look === "centred" ? "Date" : "Consignment Note Date", M + third + PAD, y + 4, { font: bold });
-  hline(M, R, y + LH + 6);
-  text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: look === "big" ? 12 : 9.8 });
-  text(dmy(lr.lr_date), M + third + PAD, y + LH + 10);
+  if (short) {
+    const mid = y + r2 / 2;
+    for (const [k, val, x, size] of [["LR No. :", lr.lr_no, M, 14], ["Date :", dmy(lr.lr_date), M + third, 11]]) {
+      text(k, x + PAD, mid - 5, { font: bold, size: 10 });
+      text(val, x + PAD + bold.widthOfTextAtSize(k, 10) + 6, mid - size / 2 + (size - 10) * 0.12, { font: bold, size });
+    }
+  } else {
+    text("LR No.", M + PAD, y + 4, { font: bold });
+    text(look === "centred" ? "Date" : "Consignment Note Date", M + third + PAD, y + 4, { font: bold });
+    hline(M, R, y + LH + 6);
+    text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: look === "big" ? 12 : 9.8 });
+    text(dmy(lr.lr_date), M + third + PAD, y + LH + 10);
+  }
   kv("From :", lr.from_location, R, RC, y);
   hline(R, W - M, y + fromH);
   kv("To :", lr.to_location, R, RC, y + fromH);
@@ -296,8 +305,15 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   y += ch;
   hline(M, W - M, y);
 
-  // Weight + description | packing + GST by
-  if (!ret) {
+  // Weight + description | packing + GST by. "short": the goods lines below already say what and how much.
+  if (short && !ret) {
+    const h = Math.max(kv("GST By :", "CONSIGNOR / CONSIGNEE", M, LW), kv("Method of Packing :", lr.packing, R, RC));
+    kv("GST By :", "CONSIGNOR / CONSIGNEE", M, LW, y);
+    kv("Method of Packing :", lr.packing, R, RC, y);
+    vline(R, y, y + h);
+    y += h;
+    hline(M, W - M, y);
+  } else if (!ret) {
   const wcol = LW * 0.42;
   const wrow = LH + 6;
   const desc = [["DESCRIPTION (Said to Contain)", { font: bold }], [what]];

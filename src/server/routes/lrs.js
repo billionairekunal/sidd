@@ -589,7 +589,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
-           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), 'centred')` // print_look: see lrLook() in src/lib/lrFields.js
+           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), 'short')` // print_look: see lrLook() in src/lib/lrFields.js
       )
       .run(
         lrNo,
