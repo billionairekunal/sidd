@@ -8,6 +8,7 @@ import { after } from "next/server";
 import { mailChanged, is12 } from "../../lib/lrFields.js";
 import { freeNumbers, driverOf } from "./bookings.js";
 import { lrsPdf } from "../lrPdf.js";
+import { lrsExcel } from "../lrExcel.js";
 
 // The email code (Gmail + PDF) loads only when an LR is mailed, after the answer, so saving an LR stays fast.
 const mailLr = (...a) => import("./lrmail.js").then((m) => m.mailLr(...a));
@@ -110,7 +111,7 @@ async function nextLrNumber() {
   return (await freeNumbers(1))[0];
 }
 
-// History's filters → SQL WHERE (the list and its PDF download).
+// History's filters → SQL WHERE (the list and its PDF / Excel downloads).
 function lrWhere(query, user) {
   const { status, category, dateFrom, dateTo, search, transporterId } = query;
   const clauses = [];
@@ -184,6 +185,38 @@ export const pdfAll = route(requireRole(["owner", "dispatcher"]), async (req, re
   const rows = await db.prepare(`${LR_FULL} ${where} ORDER BY lr_date, id`).all(...params);
   const pdf = await lrsPdf(rows, { copies, title: `${n} LRs` });
   res.out = new Response(pdf, { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" } });
+});
+
+// GET /api/lrs/excel?<History filters> (Office) → the same LRs as an Excel file with every detail, oldest first.
+const EXCEL_MAX = 5000; // rows; the live server answers 4.5 MB at most
+const inDay = (d) => String(d).split("-").reverse().join("-");
+export const excelAll = route(requireRole(["owner", "dispatcher"]), async (req, res) => {
+  const { where, params } = lrWhere(req.query, req.user);
+  const n = await count(`SELECT COUNT(*) AS c FROM lrs ${where}`, ...params);
+  if (!n) return res.status(404).json({ error: "No LRs match these filters." });
+  const tooBig = () => res.status(413).json({ error: `${n} LRs is too many for one Excel file. Pick fewer days and download again.` });
+  if (n > EXCEL_MAX) return tooBig();
+  const [rows, extra] = await Promise.all([
+    db.prepare(`${LR_FULL} ${where} ORDER BY lr_date, id`).all(...params),
+    db.prepare(
+      `SELECT x.id, (SELECT name FROM users u WHERE u.id = x.created_by) AS made_by,
+              (SELECT b.bill_no FROM bills b WHERE b.id = x.bill_id OR b.lr_id = x.id ORDER BY b.id = x.bill_id DESC NULLS LAST LIMIT 1) AS bill_no
+         FROM (SELECT * FROM lrs ${where}) x`
+    ).all(...params),
+  ]);
+  const more = new Map(extra.map((x) => [x.id, x]));
+  const { status, category, dateFrom: f, dateTo: t, search } = req.query;
+  const type = { line: "Line", local: "Local", other: "Other", returnable: "Returnable", "transporter-local": "Local Transporter", "transporter-line": "Line Transporter" }[category];
+  const note = [
+    `${n} ${n === 1 ? "LR" : "LRs"}`,
+    `Date: ${f && t ? (f === t ? inDay(f) : `${inDay(f)} to ${inDay(t)}`) : f ? `from ${inDay(f)}` : t ? `till ${inDay(t)}` : "all dates"}`,
+    `Type: ${type || "all"}`,
+    `Status: ${status && status !== "All" ? status : "all"}`,
+    ...(search ? [`Search: ${search}`] : []),
+  ].join("   |   ");
+  const file = await lrsExcel(rows.map((r) => ({ ...r, ...more.get(r.id) })), { note });
+  if (file.length > 4_300_000) return tooBig();
+  res.out = new Response(file, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Cache-Control": "no-store" } });
 });
 
 export const summary = route(requireRole(["owner", "dispatcher"]), async (req, res) => {

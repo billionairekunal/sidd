@@ -372,11 +372,11 @@ export const api = {
     updateItems: (id, items) => request(`/lrs/${id}/items`, { method: "PATCH", body: { items } }),
     reconciliationSummary: () => request("/lrs/reconciliation/summary"),
     scan: (payload) => request("/lrs/scan", { method: "POST", body: payload }),
-    // History → Download: every LR the filters show, as one PDF (a Blob). Not cached.
-    pdf: async (params) => {
+    // History → Download: every LR the filters show, as one file (a Blob). kind = "pdf" or "excel". Not cached.
+    download: async (kind, params) => {
       const qs = new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, v]) => v !== "" && v != null)));
-      const r = await fetch(`/api/lrs/pdf?${qs}`, { headers: { Authorization: `Bearer ${getToken()}` } });
-      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't make the PDF. Please try again.");
+      const r = await fetch(`/api/lrs/${kind}?${qs}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't make the file. Please try again.");
       return r.blob();
     },
   },

@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, Loader2 } from "lucide-react";
+import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
@@ -348,40 +348,49 @@ export default function LRList() {
   );
 }
 
-// Office: every LR the filters show, as ONE PDF for the office file: one page (the Consignor Copy) an LR, oldest first.
+// Office: every LR the filters show, oldest first: ONE PDF for the office file (one page, the Consignor Copy, an LR) or an Excel file.
 const dmy = (v) => v.split("-").reverse().join("-");
 
 function DownloadAll({ total, filters }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(""); // "pdf" or "excel" while it is being made
   const [error, setError] = useState("");
-  async function download() {
-    setBusy(true);
+  async function download(kind) {
+    setBusy(kind);
     setError("");
     try {
-      const blob = await api.lrs.pdf(filters);
+      const blob = await api.lrs.download(kind, filters);
       const { dateFrom: f, dateTo: t } = filters;
       const when = f && t ? (f === t ? dmy(f) : `${dmy(f)} to ${dmy(t)}`) : f ? `from ${dmy(f)}` : t ? `till ${dmy(t)}` : "all dates";
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `LRs ${when}.pdf` });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `LRs ${when}.${kind === "pdf" ? "pdf" : "xlsx"}` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     } catch (e) {
       setError(e.message);
     }
-    setBusy(false);
+    setBusy("");
   }
+  const lrs = `${total} ${total === 1 ? "LR" : "LRs"}`;
   return (
     <div className="border-t border-hairline pt-md space-y-sm">
-      <button
-          type="button"
-          onClick={download}
-          disabled={busy || !total}
-          className="w-full sm:w-auto h-12 px-6 rounded-[14px] bg-primary hover:bg-primary-press text-white text-[16px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60"
-        >
-          {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" strokeWidth={2.4} />}
-          {busy ? "Making the PDF…" : `Download ${total} ${total === 1 ? "LR" : "LRs"} (PDF)`}
-        </button>
-      <p className="text-[13px] text-ink-mute">For the office file: one page (Consignor Copy) for every LR shown above, oldest first.</p>
-      {error && <p className="text-[14px] font-semibold text-error">{error}</p>}
+      <div className="flex flex-col sm:flex-row gap-sm">
+        {[
+          ["pdf", "PDF", Download, "bg-primary hover:bg-primary-press"],
+          ["excel", "Excel", FileSpreadsheet, "bg-[#107c41] hover:bg-[#0b5c30]"],
+        ].map(([kind, label, Icon, cls]) => (
+          <button
+            key={kind}
+            type="button"
+            onClick={() => download(kind)}
+            disabled={Boolean(busy) || !total}
+            className={`w-full sm:w-auto h-12 px-6 rounded-[14px] ${cls} text-white text-[16px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60`}
+          >
+            {busy === kind ? <Loader2 className="w-5 h-5 animate-spin" /> : <Icon className="w-5 h-5" strokeWidth={2.4} />}
+            {busy === kind ? `Making the ${label}…` : `Download ${lrs} (${label})`}
+          </button>
+        ))}
+      </div>
+      <p className="text-[13px] text-ink-mute">Only the LRs shown above. PDF: one page (Consignor Copy) for every LR. Excel: every detail of every LR.</p>
+      {error && <p role="alert" className="text-[14px] font-semibold text-error">{error}</p>}
     </div>
   );
 }

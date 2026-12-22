@@ -186,6 +186,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
 - **LR History → Download** (Office only): `GET /api/lrs/pdf` with the History filters → every matching LR in one PDF, Consignor Copy only (the office file; the LR page prints all 3)
   (`lrsPdf` in `src/server/lrPdf.js`), oldest first, cancelled ones stamped; max 750 pages (Vercel 4.5 MB answer limit).
+  Excel: `GET /api/lrs/excel`, same filters (`lrsExcel` in `src/server/lrExcel.js`, exceljs loaded only then): sheet LRs (a row per LR; add a column in `GROUPS`) + sheet Goods (a row per goods line), totals follow Excel filters; max 5000 LRs.
 - **LR email** (`src/server/routes/lrmail.js`, PDF `src/server/lrPdf.js` with pdf-lib, Gmail via nodemailer): Settings → LR email (owner):
   ON/OFF (OFF = demos safe), Gmail + app password (`app_meta.lr_mail_pass`, checked with Gmail, never sent back), `people`: each has all LRs or
   some clients (consignor first-word match like Billing) and / or `books` (Truck Booking emails). New LR → PDF mailed to its people after the answer (`after()`); an edit of a
