@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { LR_REASONS, lrCanChange, tripNote, truckFree, is12, no12Props, isReturn } from "../lib/lrFields";
+import { LR_REASONS, lrCanChange, tripNote, truckFree, is12, no12Props, isReturn, goodsProblem } from "../lib/lrFields";
 import { axleOf } from "../lib/billing";
 import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
@@ -109,6 +109,7 @@ export default function LRChange() {
       : f.vehicleId && driverChanged && driverProblem(driver);
     if (bad) return setError(bad);
     if (ret && (!f.docNo.trim() || !items.some((i) => i.saidToContain.trim()))) return setError("Returnable Doc No. and the material are needed.");
+    if (!ret && goodsProblem(items.filter((i) => Object.entries(i).some(([k, v]) => k !== "id" && String(v).trim())))) return setError(goodsProblem([]));
     const wrong = ret ? [] : [!many && !is12(f.invoiceNo) && "Invoice No.", !is12(f.ewayBillNo) && "E-way Bill No.", items.some((i) => i.invoiceNo.trim() && !is12(i.invoiceNo)) && "Invoice No. in the goods"].filter(Boolean);
     if (wrong.length) return setError(`${wrong.join(", ")}: must be 12 digits (numbers only).`);
     if (!reason.trim()) return setError("Pick or type the reason for the change.");

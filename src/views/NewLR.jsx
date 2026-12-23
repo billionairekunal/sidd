@@ -13,7 +13,7 @@ import ScanLR from "../components/ScanLR";
 import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
 import { CheckTag, Field, Step } from "../components/LRForm";
 import ReturnableLR from "./ReturnableLR";
-import { tripNote, truckFree, no12Props, is12 } from "../lib/lrFields";
+import { tripNote, truckFree, no12Props, is12, goodsProblem } from "../lib/lrFields";
 import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
 import { matchRoute, routeLabel, routesFor, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
@@ -65,6 +65,7 @@ const emptyItem = () => ({
   invoiceValue: "",
 });
 const isBlankItem = (i) => !Object.entries(i).some(([k, v]) => k !== "_photo" && String(v).trim()); // _photo = the scanned photo that added it
+const noName = (i) => !isBlankItem(i) && !i.saidToContain.trim(); // its red box: the goods name is printed on the LR
 const firstWord = (n) => String(n || "").trim().toLowerCase().split(/\s+/)[0];
 const toNum = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
 
@@ -558,6 +559,12 @@ export default function NewLR() {
       if (!form.otherDriverName.trim() || form.otherDriverPhone.replace(/\D/g, "").length < 10) return setError("Type the driver's name and 10-digit mobile number.");
     }
     const sendDriver = driverToSend(crewTruck, crew?.drivers, driver);
+    const noGoods = goodsProblem(items.filter((i) => !isBlankItem(i)));
+    if (noGoods) {
+      // Phone cards and the desktop table are both on the page: go to the one that shows.
+      [...document.querySelectorAll("[data-goods]")].find((x) => x.offsetParent && !x.value.trim())?.focus();
+      return setError(noGoods);
+    }
     if (sendDriver && driverProblem(sendDriver)) return setError(driverProblem(sendDriver));
     setSaving(true);
     try {
@@ -864,7 +871,7 @@ export default function NewLR() {
           </div>
         </Step>
 
-        <Step n={4} title="Goods" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i))}>
+        <Step n={4} title="Goods" tag={aiFilled.has("items") && <CheckTag />} done={items.some((i) => !isBlankItem(i)) && !items.some(noName)}>
           <div className="flex justify-end">
             <button
               type="button"
@@ -892,7 +899,9 @@ export default function NewLR() {
                 </div>
                 <MobileItemField label="Said to Contain">
                   <input
-                    className="input"
+                    className={`input ${noName(item) ? "!border-error !bg-error-container/40" : ""}`}
+                    data-goods
+                    placeholder="Goods name (must fill)"
                     value={item.saidToContain}
                     onChange={(e) => updateItem(i, "saidToContain", e.target.value)}
                   />
@@ -939,7 +948,7 @@ export default function NewLR() {
                   <tr key={i}>
                     {ITEM_COLS.map(([key, , width]) => (
                       <td key={key} className="py-xs pr-sm" style={{ minWidth: width }}>
-                        <input className="input-sm" value={item[key]} onChange={(e) => updateItem(i, key, e.target.value)} {...(key === "invoiceNo" && no12Props(item[key], (v) => updateItem(i, key, v), false))} />
+                        <input className={`input-sm ${key === "saidToContain" && noName(item) ? "!border-error !bg-error-container/40" : ""}`} {...(key === "saidToContain" && { "data-goods": true, placeholder: "Must fill" })} value={item[key]} onChange={(e) => updateItem(i, key, e.target.value)} {...(key === "invoiceNo" && no12Props(item[key], (v) => updateItem(i, key, v), false))} />
                       </td>
                     ))}
                     <td className="py-xs">

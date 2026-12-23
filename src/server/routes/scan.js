@@ -41,6 +41,11 @@ Rules:
 - vehicleNo: truck number like MH-12-AB-1234, uppercase.
 - freightTerms: exactly one of "Paid", "To Pay", "To Be Billed", or "".
 - items: one entry per goods line / material. Numbers as plain digits without units or commas.
+  saidToContain = what the goods ARE: the name / description printed on that line with its size, colour and part no., copied
+  as printed. On many invoices it stands in small print UNDER the material code in the same box: look closely and copy
+  those small rows too, together with the code. Leave out a row (or part no.) you cannot read letter by letter, never
+  guess it: then write only the rest, or only the code, and put "saidToContain" in unclearFields.
+  materialCode = the material / item code printed on that line (e.g. "PUN214000048100"), else "". Never the HSN code.
   noOfPkgs = the quantity (pieces / nos / packages) of that line.
   invoiceNo = the tax invoice number that line belongs to (on a tax invoice: the invoice's own number).
   invoiceValue = the transactional / taxable value of that line in rupees, BEFORE GST.
@@ -95,6 +100,7 @@ const RESPONSE_SCHEMA = {
         type: "OBJECT",
         properties: {
           noOfPkgs: S,
+          materialCode: S,
           saidToContain: S,
           weightKg: S,
           ratePerKg: S,
@@ -103,7 +109,7 @@ const RESPONSE_SCHEMA = {
           invoiceNo: S,
           invoiceValue: S,
         },
-        required: ["saidToContain", "noOfPkgs", "invoiceNo", "invoiceValue"],
+        required: ["materialCode", "saidToContain", "noOfPkgs", "invoiceNo", "invoiceValue"],
       },
     },
     unclearFields: { type: "ARRAY", items: S },
@@ -123,7 +129,7 @@ function clean(raw) {
   const items = (Array.isArray(raw.items) ? raw.items : [])
     .map((i) => ({
       noOfPkgs: num(i.noOfPkgs),
-      saidToContain: str(i.saidToContain),
+      saidToContain: str(i.saidToContain).replace(/\s+/g, " ") || str(i.materialCode), // name too small to read: its code, never an empty box
       weightKg: num(i.weightKg),
       ratePerKg: num(i.ratePerKg),
       freightAmount: num(i.freightAmount),
@@ -249,15 +255,29 @@ export async function askGemini(parts, schema, clean, good = () => true) {
 // ---- LR photos: the AI the owner picked in Settings, the other one when it fails ----
 const OPENAI_TIMEOUT = 25_000; // a normal answer takes 3–6 s
 const OPENAI_HEDGE = 12_000; // silent this long: Gemini is asked too, the first good answer wins
+const NAMES_WAIT = 12_000; // longest wait for Gemini when only a goods name is missing
 const NOTICE = {
   credit: "OpenAI credits are finished. Please ask the admin to add credits or change the key ASAP.",
   key: "The OpenAI key is not working. Please ask the admin to change it ASAP.",
   busy: "OpenAI did not answer. If you see this again, please ask the admin to change the AI in Settings.",
 };
 
+// Goods lines the AI read without their name ("Said to Contain"): take the name from another reading of the same photo.
+// Same place in the list first, else the only line with the same quantity.
+export function fillNames(items, other) {
+  const same = (a, b) => b?.saidToContain && b.noOfPkgs === a.noOfPkgs;
+  return items.map((i, n) => {
+    if (i.saidToContain) return i;
+    const alike = other.filter((o) => same(i, o));
+    const from = items.length === other.length && same(i, other[n]) ? other[n] : alike.length === 1 ? alike[0] : null;
+    return from ? { ...i, saidToContain: from.saidToContain } : i;
+  });
+}
+const named = (r) => r.items.every((i) => i.saidToContain);
+
 // → { result, notice } or { status, error }. notice = shown to the LR creator when the backup had to read the photo.
 async function askScan({ image, mimeType, prompt, schema, clean }) {
-  const good = (r) => r.items.length; // every LR / invoice has goods lines
+  const good = (r) => r.items.length && named(r); // every LR / invoice has goods lines, each with a name
   const gemini = () => askGemini([{ inline_data: { mime_type: mimeType, data: image } }, { text: prompt }], schema, clean, good);
   const { key, ai, problem: old } = await aiSettings();
   const openai = async () => {
@@ -285,12 +305,17 @@ async function askScan({ image, mimeType, prompt, schema, clean }) {
   if (!o) {
     const second = gemini();
     const win = (p, yes) => p.then((x) => (yes(x) ? x : Promise.reject()));
-    const fast = await Promise.any([win(first, (x) => x.result), win(second, (x) => !x.error).then((x) => viaGemini(x))]).catch(() => null);
+    const fast = await Promise.any([win(first, (x) => x.result && named(x.result)), win(second, (x) => !x.error).then((x) => viaGemini(x))]).catch(() => null);
     if (fast) return fast;
     [o, g] = await Promise.all([first, second]);
   }
   if (o.result) {
     if (old) await noteProblem(null); // works again
+    if (!named(o.result)) {
+      // A goods name is missing: Gemini reads the photo too and its names fill the empty ones.
+      g ??= await Promise.race([gemini(), pause(NAMES_WAIT)]);
+      if (g?.result) o.result.items = fillNames(o.result.items, g.result.items);
+    }
     return o;
   }
   if (o.problem !== "busy" && old?.what !== o.problem) await noteProblem(o.problem); // the owner sees it in Settings

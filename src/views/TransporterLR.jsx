@@ -232,7 +232,7 @@ export default function TransporterLR() {
                   <In label="Invoice No."><input className="input" {...no12Props(f.invoiceNo, (v) => setF((x) => ({ ...x, invoiceNo: v })))} /></In>
                   <In label="From company (Consignor)"><input className="input" value={f.consignor} onChange={set("consignor")} /></In>
                   <In label="To company (Consignee)"><input className="input" value={f.consignee} onChange={set("consignee")} /></In>
-                  <In label="Material"><input className="input" value={f.saidToContain} onChange={set("saidToContain")} placeholder="e.g. Coil" /></In>
+                  <In label="Material"><input className="input" value={f.saidToContain} onChange={set("saidToContain")} placeholder="e.g. Coil" required /></In>
                   <In label="No. of pieces"><input className="input" inputMode="numeric" value={f.noOfPkgs} onChange={set("noOfPkgs")} /></In>
                   <In label={perTon ? "Weight (Kg) — needed" : "Weight (Kg)"}>
                     <input className="input" inputMode="decimal" value={f.weightKg} onChange={set("weightKg")} required={perTon} />

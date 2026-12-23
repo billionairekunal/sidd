@@ -5,7 +5,7 @@ import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
-import { mailChanged, is12 } from "../../lib/lrFields.js";
+import { mailChanged, is12, goodsProblem } from "../../lib/lrFields.js";
 import { freeNumbers, driverOf } from "./bookings.js";
 import { lrsPdf } from "../lrPdf.js";
 import { lrsExcel } from "../lrExcel.js";
@@ -562,6 +562,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   // Each goods line can carry its own tax invoice. The LR keeps the list of invoice nos. and the
   // summed value, so search, billing and the dashboard keep reading lrs.invoice_no / invoice_value.
   const lines = (Array.isArray(items) ? items : []).map((i) => (ret ? { noOfPkgs: i?.noOfPkgs, saidToContain: i?.saidToContain } : i));
+  if (!ret && goodsProblem(lines)) return res.status(400).json({ error: goodsProblem(lines) });
   const lineInvoices = [...new Set(lines.map((i) => String(i.invoiceNo || "").trim()).filter(Boolean))];
   const lineValues = lines.map((i) => money(i.invoiceValue)).filter((v) => v != null);
   // The LR's Invoice No. box plus any per-line invoice nos., each once.

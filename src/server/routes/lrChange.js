@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
 import { axleOf } from "../../lib/billing.js";
-import { LR_REASONS, lrKind, is12, isReturn } from "../../lib/lrFields.js";
+import { LR_REASONS, lrKind, is12, isReturn, NO_GOODS } from "../../lib/lrFields.js";
 import { getFull, money } from "./lrs.js";
 import { crew, driverOf, truckProblem } from "./bookings.js";
 
@@ -142,6 +142,7 @@ export const changeLr = route(who, async (req, res) => {
       const sealNo = ret && has("sealNo") ? str(b.sealNo, 120) || null : lr.seal_no;
       if (ret && !docNo) throw fail("Type the Returnable Doc No. of the paper.");
       if (ret && !items.some((i) => i.said_to_contain)) throw fail("Fill the returnable material (name and quantity).");
+      if (!ret && Array.isArray(b.items) && !(items.length && items.every((i) => i.said_to_contain))) throw fail(NO_GOODS);
       const lineNos = [...new Set(items.map((i) => i.invoice_no).filter(Boolean))];
       const invoiceNo = ret ? null : has("invoiceNo") || has("items") ? [...new Set([...invoicesOf(has("invoiceNo") ? b.invoiceNo : lr.invoice_no), ...lineNos])].join(", ") || null : lr.invoice_no;
       const eway = ret ? null : has("ewayBillNo") ? invoicesOf(b.ewayBillNo).join(", ") : lr.eway_bill_no;

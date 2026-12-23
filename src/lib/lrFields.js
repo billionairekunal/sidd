@@ -1,4 +1,9 @@
 // Shared by the LR print designs (browser) and the emailed LR PDF (server).
+
+// Every goods line needs its name: "Said to Contain" is printed on the LR. items = the form's lines. → what to say, or "".
+export const NO_GOODS = "Fill Said to Contain (goods name) in every goods line. It is printed on the LR.";
+export const goodsProblem = (items) => (items?.length && items.every((i) => String(i?.saidToContain ?? "").trim()) ? "" : NO_GOODS);
+
 // LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER / RETURNABLE / LOCAL OTHER / LINE OTHER /
 // RETURNABLE OTHER / RETURNABLE LINE TRANSPORTER OTHER.
 export const lrKind = (lr) =>
