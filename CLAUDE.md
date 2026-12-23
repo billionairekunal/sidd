@@ -101,7 +101,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Other LR** (category `other`; `lrs.other_kind` local / line = Local / Line Other, null on older ones. Returnable Other / Returnable Other Line Transporter = category `returnable` with other_kind `returnable` (market truck) / `transporter` (line transporter's truck): the Returnable form with a typed truck; not in payroll, billed like a line returnable): outside truck when ours are busy. New LR types truck owner's company (`lrs.other_company`), truck no.
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
   `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,
-  never in code) + names and trucks used before. Not in Salaries, not changeable in Change LR.
+  never in code) + names and trucks used before. Not in Salaries.
 - **Returnable LR** (category `returnable`, `src/views/ReturnableLR.jsx`): empty pallets / rings / separators / bags our own truck (local or line, also one still
   In Transit: `truckFree(v, true)`) brings back against the party's returnable document. `lrs.doc_no` = Returnable Doc No. (must-fill), `invoice_date` = its date,
   `seal_no`; no invoice, e-way bill, value, weight or 12-digit rule. Same LR number series. Same doc no. + date + sender twice = 409. Scan = `POST /lrs/scan {kind:"returnable"}`
@@ -195,8 +195,10 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   some clients (consignor first-word match like Billing) and / or `books` (Truck Booking emails). New LR → PDF mailed to its people after the answer (`after()`); an edit of a
   field in `MAIL_FIELDS` → REVISED, Cancelled → CANCELLED, both only if mailed before. Log `lr_emails`; LR page shows it + Send again.
   Local test: `MAIL_SMTP_URL=smtp://127.0.0.1:2525` sends to a fake mailbox instead of Gmail.
-- **Change LR / driver** (`/lrs/[id]/change`, `src/views/LRChange.jsx`, server `src/server/routes/lrChange.js`): LR Creator + Office change truck, driver,
-  invoice, e-way bill, goods, consignee until Delivered or billed (Other LR: Local/Line Other, company, truck no., driver + mobile typed). Same LR no.; needs a reason; `lr_changes` row + status log; one email BEFORE → AFTER
+- **Change LR / driver** (`/lrs/[id]/change`, `src/views/LRChange.jsx`, server `src/server/routes/lrChange.js`): LR Creator + Office change EVERY box until Delivered or billed: LR type (truck,
+  trip and route follow; refused once advance / diesel money of the trip is entered), LR no. (free numbers only), date, truck, driver, both companies, From / To, rate-card route, hired trip (its agreed rates
+  stay unless the trip, transporter or side of the weight limit changes), invoice, goods incl. rate / freight, PO, seal, packing, remarks; Freight Terms Office only. A new LR box must be added here too (`toForm`, `row`, `view`).
+  Needs a reason; `lr_changes` row + status log; one email BEFORE → AFTER (`view`; changes only in `ownView`, e.g. PO, money, remarks, route, send none)
   with the REVISED PDF (booking people too for a booked LR). `DriverPick.jsx` (New LR, Change LR, Truck Booking) reads `GET /lrs/crew`: a driver out on
   another truck's running LR leaves his own LINE truck "away" = no driver (worked out, never stored). Local trucks and drivers never vanish (`truckFree`):
   many LRs at once, the truck is Available again after its last running LR. Typed driver = `lrs.driver_name/phone`; the truck's own

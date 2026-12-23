@@ -416,6 +416,40 @@ export const othersList = route({ roles: ["owner", "dispatcher", "creator"] }, a
   res.json({ companies, trucks });
 });
 
+// A hired truck and its trip (New LR, Change LR) → [{ transporterId, rate, rates, gstPct }] or [null, what is wrong].
+// mine = a transporter login may only use its own trucks.
+export async function hiredTrip(vehicleId, rateId, items, mine = null) {
+  if (!vehicleId) return [null, "Pick the transporter's truck"];
+  const v = await db
+    .prepare(
+      `SELECT v.vehicle_no, v.status, v.vehicle_type, t.id AS transporter_id, t.gst_pct, t.active, t.kind
+         FROM vehicles v JOIN transporters t ON t.id = v.transporter_id WHERE v.id = ?`
+    )
+    .get(vehicleId);
+  if (!v || (mine != null && v.transporter_id !== mine)) return [null, "That truck isn't one of this transporter's trucks"];
+  if (!v.active) return [null, "This transporter is switched off in Transporters"];
+  // Its own trips, or (Line transporters) the shared Line rate list.
+  const r = await db
+    .prepare(`${RATE_SQL} WHERE r.id = ? AND (r.transporter_id = ? OR (r.transporter_id IS NULL AND ? = 'line'))`)
+    .get(Number(rateId) || -1, v.transporter_id, v.kind);
+  if (!r) return [null, "Pick the trip for this truck"];
+  if (r.axle && axleOf(v.vehicle_type) !== r.axle) {
+    return [null, `${r.place} is for ${r.axle === "multi" ? "MXL" : "SXL"} trucks — ${v.vehicle_no} is ${v.vehicle_type || "not marked SXL / MXL"}`];
+  }
+  const weightKg = sumWeightKg(items);
+  const rates = tripRates(r, weightKg);
+  if (rates.needsWeight && !(weightKg > 0)) return [null, `${r.place} is paid by weight — fill the Weight (Kg) in the goods lines`];
+  return [{ transporterId: v.transporter_id, rate: r, rates, gstPct: v.gst_pct }];
+}
+
+// The rate-card route must belong to this company's client (Billing bills it at that route). → what is wrong, or null
+export async function routeProblem(routeId, company, trip = null) {
+  const [r, client] = await Promise.all([db.prepare("SELECT client_name FROM rate_routes WHERE id = ?").get(routeId), clientForConsignor(company)]);
+  if (r && r.client_name === client?.name) return null;
+  if (r && trip?.rates.routeId === routeId) return `This trip is billed to ${r.client_name} — the From company (consignor) must be ${r.client_name}`;
+  return "That route isn't on this consignor's rate card";
+}
+
 export const create = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
   const isTransporter = req.user?.role === "transporter";
   const {
@@ -465,47 +499,15 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   // Transporter LR: their truck + one of their trips; the trip's rates are copied onto the LR.
   let trip = null;
   if (category === "transporter") {
-    if (!vehicleId) return res.status(400).json({ error: "Pick the transporter's truck" });
-    const v = await db
-      .prepare(
-        `SELECT v.vehicle_no, v.status, v.vehicle_type, t.id AS transporter_id, t.gst_pct, t.active, t.kind
-           FROM vehicles v JOIN transporters t ON t.id = v.transporter_id WHERE v.id = ?`
-      )
-      .get(vehicleId);
-    if (!v || (isTransporter && v.transporter_id !== req.user.transporterId)) {
-      return res.status(400).json({ error: "That truck isn't one of this transporter's trucks" });
-    }
-    if (!v.active) return res.status(400).json({ error: "This transporter is switched off in Transporters" });
-    // Its own trips, or (Line transporters) the shared Line rate list.
-    const r = await db
-      .prepare(`${RATE_SQL} WHERE r.id = ? AND (r.transporter_id = ? OR (r.transporter_id IS NULL AND ? = 'line'))`)
-      .get(Number(transporterRateId) || -1, v.transporter_id, v.kind);
-    if (!r) return res.status(400).json({ error: "Pick the trip for this truck" });
-    if (r.axle && axleOf(v.vehicle_type) !== r.axle) {
-      return res.status(400).json({ error: `${r.place} is for ${r.axle === "multi" ? "MXL" : "SXL"} trucks — ${v.vehicle_no} is ${v.vehicle_type || "not marked SXL / MXL"}` });
-    }
-    const lines = Array.isArray(items) ? items : [];
-    const weightKg = sumWeightKg(lines);
-    const rates = tripRates(r, weightKg);
-    if (rates.needsWeight && !(weightKg > 0)) {
-      return res.status(400).json({ error: `${r.place} is paid by weight — fill the Weight (Kg) in the goods lines` });
-    }
+    const [t, err] = await hiredTrip(vehicleId, transporterRateId, Array.isArray(items) ? items : [], isTransporter ? req.user.transporterId ?? -1 : null);
+    if (err) return res.status(400).json({ error: err });
     // Rate-card route of the trip (Line trips): Billing bills the client on it.
-    if (rates.routeId) routeId = rates.routeId;
-    trip = { transporterId: v.transporter_id, rate: r, rates, gstPct: v.gst_pct };
+    if (t.rates.routeId) routeId = t.rates.routeId;
+    trip = t;
   }
   if (routeId) {
-    // The rate-card route must belong to this consignor's client (Billing bills it at that route).
-    const [r, client] = await Promise.all([
-      db.prepare("SELECT client_name FROM rate_routes WHERE id = ?").get(routeId),
-      clientForConsignor(ret ? consigneeName : consignorName), // lrParty
-    ]);
-    if (!r || r.client_name !== client?.name) {
-      if (r && trip?.rates.routeId === routeId) {
-        return res.status(400).json({ error: `This trip is billed to ${r.client_name} — the From company (consignor) must be ${r.client_name}` });
-      }
-      return res.status(400).json({ error: "That route isn't on this consignor's rate card" });
-    }
+    const err = await routeProblem(routeId, ret ? consigneeName : consignorName, trip); // lrParty
+    if (err) return res.status(400).json({ error: err });
   }
   // Truck Booking: the LR takes the booked LR no., truck and driver.
   let booking = null;
