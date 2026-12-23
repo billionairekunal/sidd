@@ -296,7 +296,7 @@ export default function NewLR() {
   const availableVehicles = useMemo(
     () =>
       vehicles.filter(
-        (v) => v.category === form.category && (truckFree(v) || String(v.id) === form.vehicleId)
+        (v) => v.category === form.category && (v.category === "line" || truckFree(v) || String(v.id) === form.vehicleId) // Line: every truck, busy ones say so
       ),
     [vehicles, form.vehicleId, form.category]
   );
@@ -688,7 +688,7 @@ export default function NewLR() {
                 </Field>
               </>
             ) : (
-            <Field icon="truck" label={form.category === "local" ? "Local Vehicle" : "Line Vehicle"} sub={form.category === "local" ? "(All, with driver)" : "(Available only)"} ai={aiFilled.has("vehicleId")}>
+            <Field icon="truck" label={form.category === "local" ? "Local Vehicle" : "Line Vehicle"} sub="(All, with driver)" ai={aiFilled.has("vehicleId")}>
               <Select
                 icon={<CarFront className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
                 value={form.vehicleId}
@@ -703,7 +703,7 @@ export default function NewLR() {
                     return {
                       value: String(v.id),
                       label: v.vehicle_no,
-                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, name, tripNote(t)].filter(Boolean).join(" · "),
+                      hint: b ? `Booked · LR ${b.lr_no} · ${b.driver_name}` : [v.vehicle_type, name, tripNote(t) || (!truckFree(v) && v.status.toLowerCase())].filter(Boolean).join(" · "),
                     };
                   }),
                 ]}
