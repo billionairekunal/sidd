@@ -22,7 +22,7 @@ const STATUSES = ["Draft", "In Transit", "Delivered", "Paid", "Disputed", "Cance
 const TRANSITIONS = {
   "Draft->In Transit": ["owner", "dispatcher"],
   "Draft->Cancelled": ["owner", "dispatcher"],
-  "In Transit->Delivered": ["receiver"],
+  "In Transit->Delivered": ["receiver", "owner", "dispatcher"], // Office: "Mark Delivered" in LR History
   "In Transit->Disputed": ["receiver"],
   "Delivered->Paid": ["receiver"],
   "Delivered->Disputed": ["owner", "dispatcher"],

@@ -1,11 +1,12 @@
 "use client";
 
-import { Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2 } from "lucide-react";
+import { Check, Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
+import { askConfirm } from "../components/confirm";
 import Select from "../components/Select";
 import RangeCalendar, { ymd } from "../components/RangeCalendar";
 import OfficeHeader from "../components/OfficeHeader";
@@ -108,6 +109,9 @@ export default function LRList() {
     if (isOffice) swr(() => api.lrs.summary(), setSummary).catch(() => {});
   }, [result, isOffice]);
 
+  // Office confirmed by phone that the goods arrived: only that LR changes.
+  const canDeliver = (lr) => isOffice && lr.status === "In Transit";
+  const delivered = (now) => setResult((r) => ({ ...r, data: r.data.map((x) => (x.id === now.id ? now : x)) }));
   const pick = (set) => (v) => (set(v), setPage(1)); // every filter change goes back to page 1
   const pickRange = (v) => {
     setRange(v);
@@ -232,9 +236,10 @@ export default function LRList() {
                     <span className="shrink-0">{lr.lr_date}</span>
                   </div>
                 </button>
-                {lrCanChange(lr, user) && (
-                  <div className="px-4 pb-3 -mt-1">
-                    <ChangeButton onClick={() => router.push(`/lrs/${lr.id}/change`)} />
+                {(lrCanChange(lr, user) || canDeliver(lr)) && (
+                  <div className="px-4 pb-3 -mt-1 flex flex-wrap items-start gap-2">
+                    {lrCanChange(lr, user) && <ChangeButton onClick={() => router.push(`/lrs/${lr.id}/change`)} />}
+                    {canDeliver(lr) && <DeliveredButton lr={lr} by={user.name} onDone={delivered} />}
                   </div>
                 )}
               </li>
@@ -292,6 +297,11 @@ export default function LRList() {
                     </td>
                     <td className="py-sm px-3">
                       <StatusBadge status={lr.status} />
+                      {canDeliver(lr) && (
+                        <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                          <DeliveredButton lr={lr} by={user.name} onDone={delivered} />
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -410,6 +420,31 @@ function ChangeButton({ onClick }) {
     <button type="button" onClick={onClick} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#c2410c] text-[#c2410c] px-3 py-1.5 text-[13px] font-semibold hover:bg-[#fff7ed]">
       <Pencil className="w-3.5 h-3.5" /> Change LR
     </button>
+  );
+}
+
+// Office: In Transit → Delivered for this one LR, after a question.
+function DeliveredButton({ lr, by, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function mark() {
+    if (!(await askConfirm(`Are the goods of LR ${lr.lr_no} delivered to ${lr.consignee_name}, ${lr.to_location}?`, { okLabel: "Yes, delivered", danger: false }))) return;
+    setBusy(true);
+    setError("");
+    try {
+      onDone(await api.lrs.setStatus(lr.id, "Delivered", `Delivery confirmed by ${by}`));
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" onClick={mark} disabled={busy} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#15803d] text-[#15803d] px-3 md:px-2 py-1.5 text-[13px] md:text-[12px] font-semibold hover:bg-[#f0fdf4] disabled:opacity-60">
+        <Check className="w-3.5 h-3.5 md:hidden" strokeWidth={2.6} /> {busy ? "Saving…" : "Mark Delivered"}
+      </button>
+      {error && <p role="alert" className="text-[13px] font-semibold text-error">{error}</p>}
+    </>
   );
 }
 
