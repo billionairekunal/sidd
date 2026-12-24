@@ -10,7 +10,7 @@ import { askConfirm } from "../components/confirm";
 import Select from "../components/Select";
 import RangeCalendar, { ymd } from "../components/RangeCalendar";
 import OfficeHeader from "../components/OfficeHeader";
-import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
+import { LR_CATEGORIES, CategoryBadge, typeInfo } from "../components/LRCategory";
 import LrPhotos from "../components/LrPhotos";
 import { billNoOf } from "../lib/lrFields";
 import { lrCanChange } from "../lib/lrFields";
@@ -83,6 +83,8 @@ export default function LRList() {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState("All");
   const [category, setCategory] = useState(""); // "" = Local and Line
+  const [transporterId, setTransporterId] = useState(""); // Office, a Transporter type picked: "" = all of that kind
+  const [transporters, setTransporters] = useState([]);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [range, setRange] = useState(""); // a RANGE_OPTIONS value
@@ -102,8 +104,20 @@ export default function LRList() {
   }, [searchParams]);
 
   useEffect(() => {
-    swr(() => api.lrs.list({ status, category, dateFrom, dateTo, search, page, pageSize: 10 }), setResult).catch((err) => setError(err.message));
-  }, [status, category, dateFrom, dateTo, search, page]);
+    swr(() => api.lrs.list({ status, category, transporterId, dateFrom, dateTo, search, page, pageSize: 10 }), setResult).catch((err) => setError(err.message));
+  }, [status, category, transporterId, dateFrom, dateTo, search, page]);
+
+  // Office: Local / Line Transporter picked → a second box to pick which one.
+  const hiredKind = isOffice && category.startsWith("transporter-") ? category.slice(12) : "";
+  useEffect(() => {
+    if (hiredKind) swr(() => api.transporters.list(), setTransporters).catch((err) => setError(err.message));
+  }, [hiredKind]);
+  const hired = typeInfo(category);
+  const hiredIcon = hiredKind && <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${hired.tileIcon}`}><hired.Icon className="w-3.5 h-3.5" strokeWidth={2.4} /></span>;
+  const transporterOptions = [
+    { value: "", label: `All ${hiredKind} transporters`, icon: hiredIcon },
+    ...transporters.filter((t) => t.kind === hiredKind).map((t) => ({ value: String(t.id), label: t.name, hint: t.active ? undefined : "switched off", icon: hiredIcon })),
+  ];
 
   // Office totals: only Office may read them.
   useEffect(() => {
@@ -160,13 +174,20 @@ export default function LRList() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-sm md:gap-md">
+        <div className={`grid grid-cols-2 ${hiredKind ? "" : "md:grid-cols-3"} gap-sm md:gap-md`}>
           <Labelled label="Status">
             <Select size="lg" value={status} onChange={pick(setStatus)} options={STATUS_OPTIONS} />
           </Labelled>
           <Labelled label="LR type">
-            <Select size="lg" value={category} onChange={pick(setCategory)} options={TYPE_OPTIONS} />
+            <Select size="lg" value={category} onChange={(v) => (pick(setCategory)(v), v !== category && setTransporterId(""))} options={TYPE_OPTIONS} />
           </Labelled>
+          {hiredKind && (
+            <div className="col-span-2 md:col-span-1">
+              <Labelled label="Transporter">
+                <Select size="lg" value={transporterId} onChange={pick(setTransporterId)} options={transporterOptions} />
+              </Labelled>
+            </div>
+          )}
           <div className="col-span-2 md:col-span-1">
             <Labelled label="Date">
               <Select size="lg" value={range} onChange={pickRange} options={RANGE_OPTIONS} />
@@ -189,13 +210,13 @@ export default function LRList() {
         {(status !== "All" || category || dateFrom || dateTo || search) && (
           <button
             type="button"
-            onClick={() => (setStatus("All"), setCategory(""), setRange(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
+            onClick={() => (setStatus("All"), setCategory(""), setTransporterId(""), setRange(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
           >
             <RotateCcw className="w-4 h-4" /> Clear all filters
           </button>
         )}
-        {isOffice && <DownloadAll total={result.total} filters={{ status, category, dateFrom, dateTo, search }} />}
+        {isOffice && <DownloadAll total={result.total} filters={{ status, category, transporterId, dateFrom, dateTo, search }} who={transporterId && transporterOptions.find((o) => o.value === transporterId)?.label} />}
       </section>
       {cal && (
         <RangeCalendar
@@ -255,15 +276,15 @@ export default function LRList() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-canvas-soft border-b border-hairline text-xs text-on-surface-variant uppercase tracking-wider">
-                <th className="py-sm px-3">LR Number</th>
-                <th className="py-sm px-3">Vehicle</th>
-                <th className="py-sm px-3">Type</th>
-                <th className="py-sm px-3">Date</th>
-                <th className="py-sm px-3">Consignor</th>
-                <th className="py-sm px-3">Route</th>
-                <th className="py-sm px-3">Invoice</th>
-                <th className="py-sm px-3">Amount</th>
-                <th className="py-sm px-3">Status</th>
+                <th className="py-sm px-2">LR Number</th>
+                <th className="py-sm px-2">Vehicle</th>
+                <th className="py-sm px-2">Type</th>
+                <th className="py-sm px-2">Date</th>
+                <th className="py-sm px-2">Consignor</th>
+                <th className="py-sm px-2">Route</th>
+                <th className="py-sm px-2">Invoice</th>
+                <th className="py-sm px-2">Amount</th>
+                <th className="py-sm px-2">Status</th>
               </tr>
             </thead>
             <tbody className="text-sm text-ink-secondary divide-y divide-hairline">
@@ -274,7 +295,7 @@ export default function LRList() {
                     className="hover:bg-surface-container-low transition-colors cursor-pointer"
                     onClick={() => router.push(`/lrs/${lr.id}`)}
                   >
-                    <td className="py-sm px-3 font-medium text-primary">
+                    <td className="py-sm px-2 font-medium text-primary">
                       <span className="flex items-center gap-2.5">
                         #{lr.lr_no} <LrPhotos lr={lr} />
                       </span>
@@ -284,22 +305,22 @@ export default function LRList() {
                         </div>
                       )}
                     </td>
-                    <td className="py-sm px-3">
+                    <td className="py-sm px-2">
                       <TruckNo no={lr.vehicle?.vehicle_no} />
                     </td>
-                    <td className="py-sm px-3">
+                    <td className="py-sm px-2">
                       <CategoryBadge value={lr.category} kind={lr.other_kind || lr.transporter?.kind} />
                     </td>
-                    <td className="py-sm px-3 text-on-surface-variant">{lr.lr_date}</td>
-                    <td className="py-sm px-3">{lr.consignor_name}</td>
-                    <td className="py-sm px-3 text-on-surface-variant">
+                    <td className="py-sm px-2 text-on-surface-variant">{lr.lr_date}</td>
+                    <td className="py-sm px-2">{lr.consignor_name}</td>
+                    <td className="py-sm px-2 text-on-surface-variant">
                       {lr.from_location} → {lr.to_location}
                     </td>
-                    <td className="py-sm px-3 text-on-surface-variant">{billNoOf(lr) || "—"}</td>
-                    <td className="py-sm px-3 font-medium">
+                    <td className="py-sm px-2 text-on-surface-variant">{billNoOf(lr) || "—"}</td>
+                    <td className="py-sm px-2 font-medium">
                       ₹{Number(lr.amount).toLocaleString("en-IN")}
                     </td>
-                    <td className="py-sm px-3">
+                    <td className="py-sm px-2">
                       <StatusBadge status={lr.status} />
                       {canDeliver(lr) && (
                         <div className="mt-1" onClick={(e) => e.stopPropagation()}>
@@ -365,7 +386,7 @@ export default function LRList() {
 // Office: every LR the filters show, oldest first: ONE PDF for the office file (one page, the Consignor Copy, an LR) or an Excel file.
 const dmy = (v) => v.split("-").reverse().join("-");
 
-function DownloadAll({ total, filters }) {
+function DownloadAll({ total, filters, who }) {
   const [busy, setBusy] = useState(""); // "pdf" or "excel" while it is being made
   const [error, setError] = useState("");
   async function download(kind) {
@@ -375,7 +396,7 @@ function DownloadAll({ total, filters }) {
       const blob = await api.lrs.download(kind, filters);
       const { dateFrom: f, dateTo: t } = filters;
       const when = f && t ? (f === t ? dmy(f) : `${dmy(f)} to ${dmy(t)}`) : f ? `from ${dmy(f)}` : t ? `till ${dmy(t)}` : "all dates";
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `LRs ${when}.${kind === "pdf" ? "pdf" : "xlsx"}` });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `LRs ${who ? `${who} ` : ""}${when}.${kind === "pdf" ? "pdf" : "xlsx"}` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     } catch (e) {

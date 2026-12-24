@@ -190,6 +190,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   `gpt-4o-*-transcribe` and `whisper-1` shut down 26 Feb 2027, so do not switch to them.
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
+- **LR History → Transporter** (Office only): LR type Local / Line Transporter opens a second box with that kind's transporters (`transporterId` in `lrWhere`; the downloads follow it).
 - **LR History → Download** (Office only): `GET /api/lrs/pdf` with the History filters → every matching LR in one PDF, Consignor Copy only (the office file; the LR page prints all 3)
   (`lrsPdf` in `src/server/lrPdf.js`), oldest first, cancelled ones stamped; max 750 pages (Vercel 4.5 MB answer limit).
   Excel: `GET /api/lrs/excel`, same filters (`lrsExcel` in `src/server/lrExcel.js`, exceljs loaded only then): sheet LRs (a row per LR; add a column in `GROUPS`) + sheet Goods (a row per goods line), totals follow Excel filters; max 5000 LRs.

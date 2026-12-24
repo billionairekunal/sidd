@@ -207,12 +207,13 @@ export const excelAll = route(requireRole(["owner", "dispatcher"]), async (req, 
     ).all(...params),
   ]);
   const more = new Map(extra.map((x) => [x.id, x]));
-  const { status, category, dateFrom: f, dateTo: t, search } = req.query;
+  const { status, category, dateFrom: f, dateTo: t, search, transporterId } = req.query;
   const type = { line: "Line", local: "Local", other: "Other", returnable: "Returnable", "transporter-local": "Local Transporter", "transporter-line": "Line Transporter" }[category];
   const note = [
     `${n} ${n === 1 ? "LR" : "LRs"}`,
     `Date: ${f && t ? (f === t ? inDay(f) : `${inDay(f)} to ${inDay(t)}`) : f ? `from ${inDay(f)}` : t ? `till ${inDay(t)}` : "all dates"}`,
     `Type: ${type || "all"}`,
+    ...(transporterId ? [`Transporter: ${rows[0].transporter?.name}`] : []),
     `Status: ${status && status !== "All" ? status : "all"}`,
     ...(search ? [`Search: ${search}`] : []),
   ].join("   |   ");
