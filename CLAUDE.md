@@ -107,7 +107,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   `back` (Om → plant): Challan No. in any format, kept in `invoice_no`, e-way bill optional; `line` (Om → line place): normal 12-digit invoice + e-way bill.
   Labels everywhere through `paperOf(lr)`. The server sets places, billing route (same rate both ways; from Om = the plant's rate; local transporters' trucks →
   the Om route that isn't "multi") and the hired trip's rates (none agreed yet = null, Office sees "rate missing"). Scan kind `om` also reads the handwritten last
-  4 digits of the truck. LR email person flag `om` = all Om LRs and nothing else. LR History type "Om Logistic".
+  4 digits of the truck. LR email: Om LRs go only to people with flag `om` (or "All LRs"), not to those who ticked the client. LR History type "Om Logistic".
 - **Returnable LR** (category `returnable`, `src/views/ReturnableLR.jsx`): empty pallets / rings / separators / bags our own truck (local or line, also one still
   In Transit: `truckFree(v, true)`) brings back against the party's returnable document. `lrs.doc_no` = Returnable Doc No. (must-fill), `invoice_date` = its date,
   `seal_no`; no invoice, e-way bill, value, weight or 12-digit rule. Same LR number series. Same doc no. + date + sender twice = 409. Scan = `POST /lrs/scan {kind:"returnable"}`

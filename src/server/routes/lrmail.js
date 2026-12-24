@@ -32,13 +32,13 @@ export async function config() {
 }
 const ready = (cfg) => cfg.on && !!cfg.pass && !!cfg.from;
 
-// Who gets this LR: "all" people + those who ticked its client; "om" people get the Om Logistic desk's LRs and nothing else. An LR belongs to a client when the consignor starts
+// Who gets this LR: "all" people + those who ticked its client; an Om Logistic LR (T number) goes only to "all" and "om" people, not to those who ticked its client. An LR belongs to a client when the consignor starts
 // with the client's first word (same rule as Billing; Returnable LR: the consignee, see lrParty).
 async function peopleFor(lr, cfg) {
   const ids = [...new Set(cfg.people.flatMap((p) => p.clientIds))];
   const clients = ids.length ? await db.prepare("SELECT id, name FROM clients WHERE id = ANY(?::int[])").all(ids) : [];
   const mine = clients.filter((c) => clientKey(c.name) && norm(lrParty(lr)).startsWith(clientKey(c.name))).map((c) => c.id);
-  return cfg.people.filter((p) => p.all || p.clientIds.some((id) => mine.includes(id)) || (p.om && lr.om_trip)).map((p) => p.email);
+  return cfg.people.filter((p) => p.all || (lr.om_trip ? p.om : p.clientIds.some((id) => mine.includes(id)))).map((p) => p.email);
 }
 
 // MAIL_SMTP_URL (e.g. smtp://127.0.0.1:2525) is only for local tests; live mail goes through Gmail.
