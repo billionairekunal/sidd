@@ -24,6 +24,7 @@ const ROUTES = {
   "expenses": () => import("@/app/api/expenses/route.js"),
   "expenses/suggest": () => import("@/app/api/expenses/suggest/route.js"),
   "in-transit": () => import("@/app/api/in-transit/route.js"),
+  "om": () => import("@/app/api/om/route.js"),
   "logins": () => import("@/app/api/logins/route.js"),
   "lrs": () => import("@/app/api/lrs/route.js"),
   "lrs/[id]": () => import("@/app/api/lrs/[id]/route.js"),

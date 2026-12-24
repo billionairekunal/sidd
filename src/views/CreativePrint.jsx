@@ -503,7 +503,7 @@ function TruckIcon() {
   );
 }
 
-import { isReturn, lrKind, lrDetails } from "../lib/lrFields";
+import { isReturn, lrKind, lrDetails, paperOf } from "../lib/lrFields";
 export { lrKind, lrDetails };
 
 export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
@@ -571,8 +571,8 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
                 ["Total Quantity", num(items.reduce((s, i) => s + (Number(i.no_of_pkgs) || 0), 0))],
               ]
             : [
-                ["Invoice No.", lr.invoice_no],
-                ["Invoice Value", lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""],
+                [`${paperOf(lr)} No.`, lr.invoice_no],
+                [`${paperOf(lr)} Value`, lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""],
                 ["E-way Bill No.", lr.eway_bill_no],
               ]),
           ["Freight", lr.freight_terms],
@@ -653,7 +653,7 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
                   {it.said_to_contain}
                   {(it.invoice_no || it.invoice_value) && (
                   <span className="block font-medium text-[9px] text-[#6b7280]">
-                    {[it.invoice_no && `Inv ${it.invoice_no}`, it.invoice_value && `Value ₹${Number(it.invoice_value).toLocaleString("en-IN")}`].filter(Boolean).join(" · ")}
+                    {[it.invoice_no && `${paperOf(lr).replace("Invoice", "Inv")} ${it.invoice_no}`, it.invoice_value && `Value ₹${Number(it.invoice_value).toLocaleString("en-IN")}`].filter(Boolean).join(" · ")}
                   </span>
                 )}
                 </td>

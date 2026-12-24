@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
 import { axleOf } from "../../lib/billing.js";
-import { LR_REASONS, lrKind, is12, isReturn, lrParty, NO_GOODS } from "../../lib/lrFields.js";
+import { LR_REASONS, lrKind, is12, isChallan, challanOk, challansOf, omTripOf, paperOf, isReturn, lrParty, NO_GOODS } from "../../lib/lrFields.js";
 import { sumWeightKg } from "../../lib/transporters.js";
 import { getFull, hiredTrip, money, routeProblem } from "./lrs.js";
 import { crew, driverOf, truckProblem } from "./bookings.js";
@@ -43,11 +43,11 @@ const view = (lr) => [
   ["Consignee", lr.consignee_name],
   ["Consignee Address", lr.consignee_address],
   ["Consignee GST No.", lr.consignee_gstin],
-  ["Invoice No.", lr.invoice_no],
+  [`${paperOf(lr)} No.`, lr.invoice_no],
   ["Returnable Doc No.", lr.doc_no],
-  [isReturn(lr) ? "Doc Date" : "Invoice Date", dmy(lr.invoice_date)],
+  [isReturn(lr) ? "Doc Date" : `${paperOf(lr)} Date`, dmy(lr.invoice_date)],
   ["E-way Bill No.", lr.eway_bill_no],
-  ["Invoice Value", rs(lr.invoice_value)],
+  [`${paperOf(lr)} Value`, rs(lr.invoice_value)],
   ["Taxes", rs(lr.invoice_tax)],
   ["Total Value", rs(lr.invoice_total)],
   ["Seal No.", lr.seal_no],
@@ -99,18 +99,20 @@ async function checkTruck(lr, vehicleId, category, booking) {
     return v;
   }
   const ret = category === "returnable";
-  const bad = vehicleId !== lr.vehicle_id && (await truckProblem(vehicleId, booking?.id ?? null, ret));
+  const bad = vehicleId !== lr.vehicle_id && (await truckProblem(vehicleId, booking?.id ?? null, ret || !!lr.om_trip)); // an Om Logistic truck loads again where it unloaded
   if (bad) throw fail(bad, 409);
   if (ret ? !["local", "line"].includes(v.category) : v.category !== category) throw fail(ret ? "Pick one of our own trucks." : `This is a ${category} LR. Pick a ${category} truck.`);
   return v;
 }
 
-// Another LR number: digits only, written like the series ("5" → "05"), and nobody else may have it.
+// Another LR number: digits only, written like the series ("5" → "05"; an Om Logistic LR: "T05"), and nobody else may have it.
 async function cleanNo(v, lr) {
   const no = str(v, 12);
   if (no === lr.lr_no) return no;
-  if (!/^\d{1,6}$/.test(no) || !Number(no)) throw fail("LR No. must be a number.");
-  const n = String(Number(no)).padStart(2, "0");
+  const T = lr.om_trip ? "T" : "";
+  const digits = T ? no.replace(/^T[\s-]*/i, "") : no;
+  if (!/^\d{1,6}$/.test(digits) || !Number(digits)) throw fail(T ? "LR No. must be T and a number, like T05." : "LR No. must be a number.");
+  const n = T + String(Number(digits)).padStart(2, "0");
   const taken = await db
     .prepare("SELECT 1 AS x FROM lrs WHERE lr_no = ? AND id <> ? UNION ALL SELECT 1 FROM truck_bookings WHERE lr_no = ? AND lr_id IS DISTINCT FROM ?::int LIMIT 1")
     .get(n, lr.id, n, lr.id);
@@ -147,6 +149,7 @@ export const changeLr = route(who, async (req, res) => {
       const sameKind = category === lr.category && (category === "other" || !has("category")); // returnable + category without a kind = our own truck
       const kind = KINDS[category]?.includes(b.otherKind) ? b.otherKind : sameKind ? lr.other_kind : null;
       if (category === "other" && !kind && lr.category !== "other") throw fail("Pick Local Other or Line Other.");
+      if (lr.om_trip && category === "returnable") throw fail("An Om Logistic LR can't be a Returnable LR.");
       const ret = category === "returnable"; // Returnable LR: its document instead of invoice and e-way bill
       const hired = category === "transporter";
       const other = category === "other" || (ret && !!kind); // outside truck, typed
@@ -224,10 +227,15 @@ export const changeLr = route(who, async (req, res) => {
       if (ret && !items.some((i) => i.said_to_contain)) throw fail("Fill the returnable material (name and quantity).");
       if (!ret && (Array.isArray(b.items) || typeChanged) && !(items.length && items.every((i) => i.said_to_contain))) throw fail(NO_GOODS);
       const lineNos = [...new Set(items.map((i) => i.invoice_no).filter(Boolean))];
-      const invoiceNo = ret ? null : has("invoiceNo") || has("items") ? [...new Set([...invoicesOf(has("invoiceNo") ? b.invoiceNo : lr.invoice_no), ...lineNos])].join(", ") || null : lr.invoice_no;
+      // An Om Logistic LR: other places can make it a challan trip or an invoice trip.
+      const place = (key, col) => (has(key) ? str(b[key]) : lr[col]);
+      const omTrip = lr.om_trip && omTripOf(place("fromLocation", "from_location"), place("toLocation", "to_location"), place("consignorName", "consignor_name"));
+      const challan = isChallan({ om_trip: omTrip });
+      const invoiceNo = ret ? null : challan ? challansOf([has("invoiceNo") ? b.invoiceNo : lr.invoice_no, ...lineNos].join(",")).join(", ") : has("invoiceNo") || has("items") ? [...new Set([...invoicesOf(has("invoiceNo") ? b.invoiceNo : lr.invoice_no), ...lineNos])].join(", ") || null : lr.invoice_no;
       const eway = ret ? null : has("ewayBillNo") ? invoicesOf(b.ewayBillNo).join(", ") : lr.eway_bill_no;
-      if (!ret && !is12(invoiceNo)) throw fail("Invoice No. must be 12 digits (numbers only)");
-      if (!ret && !is12(eway)) throw fail("E-way Bill No. must be 12 digits (numbers only)");
+      if (challan && !challanOk(invoiceNo)) throw fail("Type the Challan No. as it is on the paper");
+      if (!ret && !challan && !is12(invoiceNo)) throw fail("Invoice No. must be 12 digits (numbers only)");
+      if (!ret && !(challan && !eway) && !is12(eway)) throw fail("E-way Bill No. must be 12 digits (numbers only)");
       const lineValues = items.map((i) => money(i.invoice_value)).filter((v) => v != null);
       const value = ret ? null : lineValues.length ? lineValues.reduce((x, y) => x + y, 0) : has("invoiceValue") ? money(b.invoiceValue) : lr.invoice_value;
       const tax = ret ? null : has("invoiceTax") ? money(b.invoiceTax) : lr.invoice_tax;
@@ -263,7 +271,7 @@ export const changeLr = route(who, async (req, res) => {
         consignor_name: consignor, consignor_address: text("consignorAddress", "consignor_address", 400), consignor_gstin: has("consignorGstin") ? gst(b.consignorGstin) || null : lr.consignor_gstin,
         consignee_name: consignee, consignee_address: text("consigneeAddress", "consignee_address", 400), consignee_gstin: has("consigneeGstin") ? gst(b.consigneeGstin) || null : lr.consignee_gstin,
         from_location: from, to_location: to, route_id: routeId,
-        invoice_no: invoiceNo, invoice_date: date || null, invoice_value: value, invoice_tax: tax, invoice_total: total, eway_bill_no: eway, doc_no: docNo,
+        invoice_no: invoiceNo, invoice_date: date || null, invoice_value: value, invoice_tax: tax, invoice_total: total, eway_bill_no: eway || null, om_trip: omTrip, doc_no: docNo,
         ref_no: text("refNo", "ref_no", 120), seal_no: text("sealNo", "seal_no", 120), packing: text("packing", "packing", 120),
         freight_terms: terms, amount: amount || 0, remarks: text("remarks", "remarks", 1000), status: starts ? "In Transit" : lr.status,
       };

@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { api } from "../lib/api";
 import { amountInWords } from "../lib/amountInWords";
 import BrandLogo from "../components/BrandLogo";
-import { isReturn } from "../lib/lrFields";
+import { isReturn, paperOf } from "../lib/lrFields";
 import { useDesign, DesignSwitch, CreativeWayBill, lrDetails, lrKind } from "./CreativePrint";
 import ConsignmentNote from "./ConsignmentNote";
 import { COMPANY, DECLARATION } from "../lib/lrFields";
@@ -212,8 +212,8 @@ function WayBill({ lr, copyLabel, fit, last }) {
         <Box label="Lorry No.">{lr.vehicle?.vehicle_no}</Box>
         <Box label="From">{lr.from_location}</Box>
         <Box label="To">{lr.to_location}</Box>
-        <Box label={isReturn(lr) ? "Returnable Doc No." : "Invoice No."}>{isReturn(lr) ? lr.doc_no : lr.invoice_no}</Box>
-        <Box label={isReturn(lr) ? "Total Quantity" : "Invoice Value"}>{isReturn(lr) ? items.reduce((s, i) => s + num(i.no_of_pkgs), 0) : lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
+        <Box label={isReturn(lr) ? "Returnable Doc No." : `${paperOf(lr)} No.`}>{isReturn(lr) ? lr.doc_no : lr.invoice_no}</Box>
+        <Box label={isReturn(lr) ? "Total Quantity" : `${paperOf(lr)} Value`}>{isReturn(lr) ? items.reduce((s, i) => s + num(i.no_of_pkgs), 0) : lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
       </div>
       <div className={`border-x border-b ${RULE} grid grid-cols-5 [&>*]:border-[#111827] [&>*:not(:nth-child(5n))]:border-r [&>*:nth-child(n+6)]:border-t`}>
         {lrDetails(lr).filter(([k]) => k !== "Returnable Doc No.").map(([k, val]) => <Box key={k} label={k} className="py-1.5">{val}</Box>)}
@@ -269,7 +269,7 @@ function WayBill({ lr, copyLabel, fit, last }) {
                 {item.no_of_pkgs && <span className="font-normal text-[#4b5563]"> (Qty {item.no_of_pkgs})</span>}
                 {(item.invoice_no || item.invoice_value) && (
                   <span className="block font-normal text-[9.5px] text-[#4b5563]">
-                    {[item.invoice_no && `Inv ${item.invoice_no}`, item.invoice_value && `Value ₹${Number(item.invoice_value).toLocaleString("en-IN")}`].filter(Boolean).join(" · ")}
+                    {[item.invoice_no && `${paperOf(lr).replace("Invoice", "Inv")} ${item.invoice_no}`, item.invoice_value && `Value ₹${Number(item.invoice_value).toLocaleString("en-IN")}`].filter(Boolean).join(" · ")}
                   </span>
                 )}
               </td>

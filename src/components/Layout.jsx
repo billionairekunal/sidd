@@ -143,10 +143,12 @@ const NAV_BY_ROLE = {
 // Office staff with an attendance-only login.
 NAV_BY_ROLE.staff = [{ section: "Work", items: [{ to: "/my-attendance", label: "My Attendance", icon: UserCheck }] }];
 NAV_BY_ROLE.transporter = NAV_BY_ROLE.creator; // a transporter's login: its own LRs only
+NAV_BY_ROLE.om = NAV_BY_ROLE.creator; // Om Logistic login: its desk's LRs only
 
 const ROLE_LABEL = {
   transporter: "Transporter",
   creator: "LR Creator",
+  om: "Om Logistic",
   owner: "Office Admin",
   dispatcher: "Office Staff",
   receiver: "Receiving / Warehouse",
@@ -189,6 +191,7 @@ const BOTTOM_TABS = {
     { to: "/driver/logs", label: "History", icon: ClipboardList },
   ],
 };
+BOTTOM_TABS.om = BOTTOM_TABS.creator.filter((t) => t.to !== "/bookings");
 
 export default function Layout({ children }) {
   const { user, logout } = useAuth();
@@ -200,9 +203,9 @@ export default function Layout({ children }) {
 
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
   const roleKey = isOffice ? "office" : user?.role;
-  const canSearch = isOffice || user?.role === "creator" || user?.role === "transporter";
+  const canSearch = isOffice || ["creator", "transporter", "om"].includes(user?.role);
   // The blue look: everything in the LR Creator login, and the New LR and Truck Booking screens for Office.
-  const blue = user?.role === "creator" || (isOffice && ["/lrs/new", "/bookings"].includes(pathname));
+  const blue = user?.role === "creator" || user?.role === "om" || (isOffice && ["/lrs/new", "/bookings"].includes(pathname));
   const groups = NAV_BY_ROLE[roleKey] || NAV_BY_ROLE.office;
   const bottomTabs = BOTTOM_TABS[roleKey] || BOTTOM_TABS.office;
   const isActive = (item) => (item.match ? item.match(pathname) : pathname === item.to);

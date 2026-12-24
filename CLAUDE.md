@@ -39,6 +39,7 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 | Role | Login | Can do |
 |---|---|---|
 | `owner` / `dispatcher` (Office) | `EMP-4920` | everything office: dashboard, LRs, payments (read-only), vehicles & clients, mark Draft → In Transit, cancel |
+| `om` (Om Logistic) | own ID | only New LR (`src/views/OmLR.jsx`), LR History and LR view of its own LRs (`lrs.om_trip` set). Reaches only routes that name `om`; no money, no changes |
 | `creator` (LR Creator) | `CRT-3001` | only New LR, LR History, LR view + invoice. No status changes, no edits, no money totals, **no Freight Terms** (always "To Pay") |
 | `transporter` | set by Office on /transporters | only New LR (Transporter type, own trucks) + own LR History. Never sees client rates; sees its own pay rate |
 | `receiver` | `REC-2001` | incoming deliveries, inspect items, Delivered/Disputed, mark Paid, reconciliation |
@@ -102,6 +103,11 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
   `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,
   never in code) + names and trucks used before. Not in Salaries.
+- **Om Logistic LR** (`src/server/routes/om.js`, `src/views/OmLR.jsx`): own number series T01, T02 … (`freeNumbers(n, "T")`). `lrs.om_trip` = `out` (client plant → Om) /
+  `back` (Om → plant): Challan No. in any format, kept in `invoice_no`, e-way bill optional; `line` (Om → line place): normal 12-digit invoice + e-way bill.
+  Labels everywhere through `paperOf(lr)`. The server sets places, billing route (same rate both ways; from Om = the plant's rate; local transporters' trucks →
+  the Om route that isn't "multi") and the hired trip's rates (none agreed yet = null, Office sees "rate missing"). Scan kind `om` also reads the handwritten last
+  4 digits of the truck. LR email person flag `om` = all Om LRs and nothing else. LR History type "Om Logistic".
 - **Returnable LR** (category `returnable`, `src/views/ReturnableLR.jsx`): empty pallets / rings / separators / bags our own truck (local or line, also one still
   In Transit: `truckFree(v, true)`) brings back against the party's returnable document. `lrs.doc_no` = Returnable Doc No. (must-fill), `invoice_date` = its date,
   `seal_no`; no invoice, e-way bill, value, weight or 12-digit rule. Same LR number series. Same doc no. + date + sender twice = 409. Scan = `POST /lrs/scan {kind:"returnable"}`

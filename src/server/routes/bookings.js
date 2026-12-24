@@ -13,18 +13,19 @@ const who = { roles: ["owner", "dispatcher", "creator"] };
 
 // LR numbers 01, 02, … 99, 100: ONE series for booked trucks and LRs made directly (lrs.js uses this too).
 // The lowest numbers no LR and no booking holds, so a cancelled booking's number is given again and none goes missing.
+// prefix "T" = the Om Logistic desk's own series: T01, T02 …
 // To hand a number out, call it inside a transaction after pg_advisory_xact_lock(34441).
-export async function freeNumbers(count) {
+export async function freeNumbers(count, prefix = "") {
   return (
     await db
       .prepare(
-        `SELECT c.no FROM (SELECT n, CASE WHEN n < 10 THEN '0' || n ELSE n::text END AS no
+        `SELECT c.no FROM (SELECT n, ?::text || CASE WHEN n < 10 THEN '0' || n ELSE n::text END AS no
              FROM generate_series(1, (SELECT COUNT(*) FROM lrs) + (SELECT COUNT(*) FROM truck_bookings) + ?::int) n) c
           WHERE NOT EXISTS (SELECT 1 FROM lrs WHERE lr_no = c.no)
             AND NOT EXISTS (SELECT 1 FROM truck_bookings WHERE lr_no = c.no)
           ORDER BY c.n LIMIT ?`
       )
-      .all(count, count)
+      .all(prefix, count, count)
   ).map((r) => r.no);
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import BrandLogo from "../components/BrandLogo";
-import { isReturn, lrLook, lrParty } from "../lib/lrFields";
+import { isReturn, lrLook, lrParty, paperOf } from "../lib/lrFields";
 import ConsignmentNoteBig from "./ConsignmentNoteBig";
 import { lrKind } from "./CreativePrint";
 
@@ -211,8 +211,8 @@ function Note({ lr, copyLabel, company, fit, last, centred, short }) {
           ) : (
           <div className="flex flex-col">
             <div className="flex-1">
-              <KV k="Invoice Dt. :" className="pb-0">{dmy(lr.invoice_date)}</KV>
-              <KV k="Invoice No. :" className="pb-0">{lr.invoice_no}</KV>
+              <KV k={`${paperOf(lr)} Dt. :`} className="pb-0">{dmy(lr.invoice_date)}</KV>
+              <KV k={`${paperOf(lr)} No. :`} className="pb-0">{lr.invoice_no}</KV>
               <KV k="Eway Bill No. :">
                 <br />
                 {lr.eway_bill_no}
@@ -220,7 +220,7 @@ function Note({ lr, copyLabel, company, fit, last, centred, short }) {
             </div>
             <div className={`border-t ${B}`}>
               <KV k="No. of Packages :" className="pb-0">{pkgs || ""}</KV>
-              <KV k="Invoice Value :" className={tax ? "pb-0" : ""}>{value != null ? rs(value) : ""}</KV>
+              <KV k={`${paperOf(lr)} Value :`} className={tax ? "pb-0" : ""}>{value != null ? rs(value) : ""}</KV>
               {tax > 0 && <KV k="incl. GST :">{rs(tax)}</KV>}
             </div>
           </div>
@@ -292,7 +292,7 @@ function Note({ lr, copyLabel, company, fit, last, centred, short }) {
           <table className={`w-full text-[11px] border-collapse border-b ${B}`}>
             <thead>
               <tr className={`border-b ${B} text-left`}>
-                {["Sr", "Said to Contain", "Pkgs", "Weight (Kg)", "Invoice No.", "Invoice Value", "Rate/Kg", "Freight", "Remarks"].map((h) => (
+                {["Sr", "Said to Contain", "Pkgs", "Weight (Kg)", `${paperOf(lr)} No.`, `${paperOf(lr)} Value`, "Rate/Kg", "Freight", "Remarks"].map((h) => (
                   <th key={h} className={`px-1.5 py-1 font-bold border-r ${B} last:border-r-0`}>{h}</th>
                 ))}
               </tr>

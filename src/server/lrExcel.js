@@ -49,7 +49,7 @@ const GROUPS = [
     ["Consignee GST No.", 20, (l) => l.consignee_gstin],
   ]],
   ["INVOICE AND PAPERS", "FF0369A1", [
-    ["Invoice No.", 18, (l) => l.invoice_no, "id"],
+    ["Invoice / Challan No.", 21, (l) => l.invoice_no, "id"],
     ["Returnable Doc No.", 19, (l) => l.doc_no, "id"],
     ["Invoice / Doc Date", 18, (l) => day(l.invoice_date), "date"],
     ["Invoice Value", 17, (l) => money(l.invoice_value), "money", "total"],

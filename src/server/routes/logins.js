@@ -25,7 +25,7 @@ export const list = route(office, async (req, res) => {
     // The shared logins that belong to no employee.
     owner
       ? db.prepare(`SELECT u.id, 'shared' AS kind, u.name, true AS active, ${USER_COLS} FROM users u
-                     WHERE u.role IN ('owner', 'creator', 'receiver') AND NOT EXISTS (SELECT 1 FROM payees p WHERE p.user_id = u.id) ORDER BY u.id`).all()
+                     WHERE u.role IN ('owner', 'creator', 'om', 'receiver') AND NOT EXISTS (SELECT 1 FROM payees p WHERE p.user_id = u.id) ORDER BY u.id`).all()
       : [],
   ]);
   res.json(

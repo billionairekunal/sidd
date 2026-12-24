@@ -11,7 +11,7 @@ export const signToken = (user) =>
   jwt.sign(
     { id: user.id, employeeId: user.employee_id, name: user.name, role: user.role, transporterId: user.transporter_id ?? undefined, v: user.pw_version },
     JWT_SECRET,
-    { expiresIn: ["creator", "transporter", "staff"].includes(user.role) ? "365d" : "12h" }
+    { expiresIn: ["creator", "om", "transporter", "staff"].includes(user.role) ? "365d" : "12h" }
   );
 
 // Is this token still from the login's present password? Looked up at most every 10 s per login and server.
@@ -89,8 +89,8 @@ export function route(...args) {
       }
     }
 
-    // Drivers and attendance-only staff only reach routes that name them; "any login" routes (LRs, clients, vehicles) stay closed.
-    const allowed = roles ? roles.includes(req.user?.role) : !["driver", "staff"].includes(req.user?.role);
+    // Drivers, attendance-only staff and the Om Logistic login only reach routes that name them; "any login" routes (LRs, clients, vehicles) stay closed.
+    const allowed = roles ? roles.includes(req.user?.role) : !["driver", "staff", "om"].includes(req.user?.role);
     if (!allowed) {
       return Response.json({ error: "Not authorized for this action" }, { status: 403 });
     }

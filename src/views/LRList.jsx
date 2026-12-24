@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2 } from "lucide-react";
+import { Check, Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2, Warehouse } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
@@ -24,7 +24,8 @@ const STATUS_OPTIONS = STATUS_TABS.map((t) => ({
   label: t, // "All" = every status
   icon: <span className="w-6 h-6 rounded-full grid place-items-center shrink-0 bg-surface-container"><span className="w-2.5 h-2.5 rounded-full" style={{ background: STATUS_DOT[t] || "conic-gradient(#2563eb 0 33%, #16a34a 0 66%, #dc2626 0)" }} /></span>,
 }));
-const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "bg-primary-fixed text-primary-deep" }, ...LR_CATEGORIES].map((c) => ({
+const OM_TYPE = { value: "om", label: "Om Logistic", Icon: Warehouse, tileIcon: "bg-[#e0e7ff] text-[#3730a3]" }; // the T numbers
+const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "bg-primary-fixed text-primary-deep" }, ...LR_CATEGORIES, OM_TYPE].map((c) => ({
   value: c.value,
   label: c.label,
   icon: <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${c.tileIcon}`}><c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} /></span>,
@@ -96,6 +97,8 @@ export default function LRList() {
   const [error, setError] = useState("");
   const { user } = useAuth();
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
+  const isOm = user?.role === "om"; // only its own LRs, on our and hired trucks, and no money
+  const typeOptions = TYPE_OPTIONS.filter((o) => (isOm ? !["other", "returnable", "om"].includes(o.value) : isOffice || o.value !== "om"));
 
   useEffect(() => {
     const s = searchParams.get("search") || "";
@@ -179,7 +182,7 @@ export default function LRList() {
             <Select size="lg" value={status} onChange={pick(setStatus)} options={STATUS_OPTIONS} />
           </Labelled>
           <Labelled label="LR type">
-            <Select size="lg" value={category} onChange={(v) => (pick(setCategory)(v), v !== category && setTransporterId(""))} options={TYPE_OPTIONS} />
+            <Select size="lg" value={category} onChange={(v) => (pick(setCategory)(v), v !== category && setTransporterId(""))} options={typeOptions} />
           </Labelled>
           {hiredKind && (
             <div className="col-span-2 md:col-span-1">

@@ -26,8 +26,8 @@ export default function OfficeHeader() {
   const { user } = useAuth();
   if (user?.role === "driver" || user?.role === "staff") return null; // office tabs; they have the side / bottom menu
   // LR Creator and transporter logins: only New LR and History.
-  const isCreator = user?.role === "creator" || user?.role === "transporter";
-  const tabs = TABS.filter((t) => (!isCreator || !t.officeOnly) && !(t.noTransporter && user?.role === "transporter"));
+  const isCreator = ["creator", "transporter", "om"].includes(user?.role);
+  const tabs = TABS.filter((t) => (!isCreator || !t.officeOnly) && !(t.noTransporter && ["transporter", "om"].includes(user?.role)));
 
   return (
     <header className="hidden md:block sticky top-0 z-30 bg-canvas-soft/90 backdrop-blur border-b border-hairline">

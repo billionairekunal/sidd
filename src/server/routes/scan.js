@@ -395,17 +395,33 @@ function cleanReturn(raw) {
   };
 }
 
-export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter"]), async (req, res) => {
+// ---- Om Logistic LR: a delivery challan (or invoice / e-way bill), often with the truck and driver written on it by hand ----
+const OM_PROMPT = `${PROMPT}
+- On a DELIVERY CHALLAN: invoiceNo = the "Challan No." exactly as printed (e.g. "45470700" or "ABCD-760"), also as every
+  item's invoiceNo; invoiceDate = the challan date; ewayBillNo stays "" when that box is blank. The consignee may be the
+  same company as the consignor at another address: copy each block's own address.
+- Written BY HAND, often at the top: a 4-digit number alone is the END of the truck number. When no full truck number is
+  on the paper, vehicleNo = just those 4 digits. A person's name beside it = driverName.
+- driverName: the driver's name if written, else "". Never a signature of the sender or security.`;
+const OM_SCHEMA = { ...RESPONSE_SCHEMA, properties: { ...RESPONSE_SCHEMA.properties, driverName: S }, required: [...RESPONSE_SCHEMA.required, "vehicleNo", "driverName", "ewayBillNo", "invoiceDate"] };
+function cleanOm(raw) {
+  const r = clean(raw);
+  r.fields.driverName = str(raw.driverName);
+  return r;
+}
+const KINDS = { returnable: [RET_PROMPT, RET_SCHEMA, cleanReturn], om: [OM_PROMPT, OM_SCHEMA, cleanOm] };
+
+export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter", "om"]), async (req, res) => {
   const bad = badImage(req.body);
   if (bad) return res.status(bad.includes("large") ? 413 : 400).json({ error: bad });
   const { image, mimeType } = req.body;
-  const ret = req.body.kind === "returnable";
+  const [prompt, schema, tidy] = KINDS[req.user.role === "om" ? "om" : req.body.kind] || [PROMPT, RESPONSE_SCHEMA, clean];
   const { result, notice, status, error } = await askScan({
     image,
     mimeType,
-    prompt: ret ? RET_PROMPT : PROMPT,
-    schema: ret ? RET_SCHEMA : RESPONSE_SCHEMA,
-    clean: ret ? cleanReturn : clean,
+    prompt,
+    schema,
+    clean: tidy,
   });
   if (error) return res.status(status).json({ error });
   res.json(notice ? { ...result, notice } : result);

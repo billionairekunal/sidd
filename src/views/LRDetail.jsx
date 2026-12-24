@@ -10,7 +10,7 @@ import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
 import { routeLabel } from "../lib/billing";
-import { lrCanChange } from "../lib/lrFields";
+import { lrCanChange, paperOf } from "../lib/lrFields";
 import { clock } from "../lib/attendance";
 import OfficeHeader from "../components/OfficeHeader";
 import { LrEmailStatus } from "../components/LrEmail";
@@ -35,7 +35,7 @@ export default function LRDetail() {
   const router = useRouter();
   const { user } = useAuth();
   // LR Creator can view LRs but not change their status (the API enforces this too).
-  const canChangeStatus = user?.role !== "creator" && user?.role !== "transporter";
+  const canChangeStatus = !["creator", "transporter", "om"].includes(user?.role);
   const [lr, setLr] = useState(null);
   const [error, setError] = useState("");
   const [updating, setUpdating] = useState(false);
@@ -156,7 +156,7 @@ export default function LRDetail() {
         </div>
         <div>
           <h3 className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold mb-xs">
-            {lr.doc_no ? "Returnable Doc" : "Invoice / E-way Bill"}
+            {lr.doc_no ? "Returnable Doc" : `${paperOf(lr)} / E-way Bill`}
           </h3>
           <p className="text-sm">{lr.doc_no ? `No. ${lr.doc_no}${lr.seal_no ? ` · Seal ${lr.seal_no}` : ""}` : `${lr.invoice_no || "—"} / ${lr.eway_bill_no || "—"}`}</p>
           {lr.invoice_total != null && (
@@ -186,7 +186,7 @@ export default function LRDetail() {
             <tr className="text-xs text-on-surface-variant uppercase tracking-wider border-b border-hairline">
               <th className="py-sm px-lg">Qty</th>
               <th className="py-sm px-lg">Contents</th>
-              <th className="py-sm px-lg">Invoice No.</th>
+              <th className="py-sm px-lg">{paperOf(lr)} No.</th>
               <th className="py-sm px-lg">Trans. Value</th>
               <th className="py-sm px-lg">Weight</th>
               <th className="py-sm px-lg">Rate/Kg</th>

@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName.js";
-import { COMPANY, isReturn, lrKind, lrLook, lrParty } from "../lib/lrFields.js";
+import { COMPANY, isReturn, lrKind, lrLook, lrParty, paperOf } from "../lib/lrFields.js";
 
 // The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy.
 // Each LR keeps the design it was first sent in (lrLook): "short" (new), "centred" (18-22 Dec 2026), "old" (LR 01-04), "big" (16-18 Dec 2026).
@@ -289,10 +289,10 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     [["Doc Date :", dmy(lr.invoice_date)]],
     [["Total Quantity :", pkgs ? `${pkgs.toLocaleString("en-IN")} Nos` : ""]],
   ] : [
-    [["Invoice Dt. :", dmy(lr.invoice_date)], ["Invoice No. :", lr.invoice_no], ["Eway Bill No. :", lr.eway_bill_no]],
+    [[`${paperOf(lr)} Dt. :`, dmy(lr.invoice_date)], [`${paperOf(lr)} No. :`, lr.invoice_no], ["Eway Bill No. :", lr.eway_bill_no]],
     [
       ["No. of Packages :", pkgs || ""],
-      ["Invoice Value :", value != null ? rs(value) : ""],
+      [`${paperOf(lr)} Value :`, value != null ? rs(value) : ""],
       ...(tax > 0 ? [["incl. GST :", rs(tax)]] : []),
     ],
   ]);
@@ -336,8 +336,8 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   // Goods, line by line
   if (items.length) {
     const cols = ret ? [["Sr", 30], ["Returnable Material", 0], ["Quantity (Nos)", RC]] : [
-      ["Sr", 18], ["Said to Contain", 0], ["Pkgs", 32], ["Weight (Kg)", 50], ["Invoice No.", 62],
-      ["Invoice Value", 66], ["Rate/Kg", 38], ["Freight", 58], ["Remarks", 66],
+      ["Sr", 18], ["Said to Contain", 0], ["Pkgs", 32], ["Weight (Kg)", 50], [`${paperOf(lr)} No.`, 62],
+      [`${paperOf(lr)} Value`, 66], ["Rate/Kg", 38], ["Freight", 58], ["Remarks", 66],
     ];
     cols[1][1] = CW - cols.reduce((s, c) => s + c[1], 0);
     const xs = cols.reduce((a, c) => (a.push(a[a.length - 1] + c[1]), a), [M]);

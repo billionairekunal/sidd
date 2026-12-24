@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { LR_REASONS, lrCanChange, tripNote, truckFree, is12, no12Props, goodsProblem } from "../lib/lrFields";
+import { LR_REASONS, challanOk, challanProps, isChallan, lrCanChange, omTripOf, paperOf, tripNote, truckFree, is12, no12Props, goodsProblem } from "../lib/lrFields";
 import { axleOf, backRoutes, matchBack, matchRoute, routeLabel, routesFor } from "../lib/billing";
 import { tripLabel } from "../lib/transporters";
 import { LR_CATEGORIES, OTHER_KINDS, lrType } from "../components/LRCategory";
@@ -108,6 +108,12 @@ export default function LRChange() {
   const hired = category === "transporter";
   const other = category === "other" || (ret && !!otherKind); // outside truck, typed
   const typeChanged = f.type !== was.type;
+  // An Om Logistic LR: its places say if it goes on a challan or an invoice.
+  const paper = lr.om_trip ? { om_trip: omTripOf(f.fromLocation, f.toLocation, f.consignorName) } : {};
+  const challan = isChallan(paper);
+  const doc = paperOf(paper);
+  const docProps = challan ? challanProps : no12Props;
+  const docOk = challan ? challanOk : is12;
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   // Another place or company: the route picked for the old one goes.
   const place = (patch) => (setPicked(null), setF((x) => ({ ...x, ...patch })));
@@ -123,7 +129,7 @@ export default function LRChange() {
   const trips = (hauler?.rates || []).filter((r) => !r.axle || axleOf(truck?.vehicle_type) === r.axle);
   const trucks = hired
     ? hiredTrucks
-    : crew.trucks.filter((t) => (ret ? ["local", "line"].includes(t.category) : t.category === category) && (t.id === lr.vehicle_id || (truckFree(t, ret) && (ret || !t.booked))));
+    : crew.trucks.filter((t) => (ret ? ["local", "line"].includes(t.category) : t.category === category) && (t.id === lr.vehicle_id || (truckFree(t, ret || !!lr.om_trip) && (ret || !!lr.om_trip || !t.booked))));
 
   const truckChanged = f.vehicleId !== was.vehicleId;
   const before = savedDriver(lr, crew);
@@ -211,8 +217,9 @@ export default function LRChange() {
     if (bad) return setError(bad);
     if (ret && (!f.docNo.trim() || !items.some((i) => i.saidToContain.trim()))) return setError("Returnable Doc No. and the material are needed.");
     if (!ret && goodsProblem(items.filter((i) => Object.entries(i).some(([k, v]) => k !== "id" && String(v).trim())))) return setError(goodsProblem([]));
-    const wrong = ret ? [] : [!many && !is12(f.invoiceNo) && "Invoice No.", !is12(f.ewayBillNo) && "E-way Bill No.", items.some((i) => i.invoiceNo.trim() && !is12(i.invoiceNo)) && "Invoice No. in the goods"].filter(Boolean);
-    if (wrong.length) return setError(`${wrong.join(", ")}: must be 12 digits (numbers only).`);
+    const wrong = ret ? [] : [!many && !challan && !is12(f.invoiceNo) && "Invoice No.", !(challan && !f.ewayBillNo.trim()) && !is12(f.ewayBillNo) && "E-way Bill No.", items.some((i) => i.invoiceNo.trim() && !docOk(i.invoiceNo)) && `${doc} No. in the goods`].filter(Boolean);
+    if (challan && !many && !challanOk(f.invoiceNo)) return setError("Type the Challan No. as it is on the paper.");
+    if (wrong.length) return setError(challan && !wrong.includes("E-way Bill No.") ? `Check the ${wrong[0]}.` : `${wrong.join(", ")}: must be 12 digits (numbers only).`);
     if (!reason.trim()) return setError("Pick or type the reason for the change.");
     setSaving(true);
     try {
@@ -256,10 +263,10 @@ export default function LRChange() {
             <Select
               value={f.type}
               onChange={pickType}
-              options={(was.type === "other" ? [LR_CATEGORIES.find((c) => c.value === "other"), ...TYPES] : TYPES).map((t) => ({ value: t.value, label: t.label }))}
+              options={(was.type === "other" ? [LR_CATEGORIES.find((c) => c.value === "other"), ...TYPES] : TYPES).filter((t) => !lr.om_trip || !/return|other-transporter/.test(t.value)).map((t) => ({ value: t.value, label: t.label }))}
             />
           </Field>
-          <Field label="LR No."><input className="input" inputMode="numeric" value={f.lrNo} onChange={set("lrNo")} maxLength={12} /></Field>
+          <Field label="LR No."><input className="input" inputMode={lr.om_trip ? "text" : "numeric"} value={f.lrNo} onChange={set("lrNo")} maxLength={12} /></Field>
           <Field label="LR Date"><input type="date" className="input" value={f.lrDate} onChange={set("lrDate")} /></Field>
         </div>
       </Card>
@@ -364,19 +371,19 @@ export default function LRChange() {
         </div>
       </Card>
       ) : (
-      <Card title="Invoice and e-way bill">
+      <Card title={`${doc} and e-way bill`}>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-md">
           {many ? (
-            <Field label="Invoice No."><p className="input bg-surface-container">{lineNos.join(", ")}</p><span className="text-[11.5px] font-normal">This LR has several invoices: change each one in the goods below.</span></Field>
+            <Field label={`${doc} No.`}><p className="input bg-surface-container">{lineNos.join(", ")}</p><span className="text-[11.5px] font-normal">This LR has several {doc.toLowerCase()}s: change each one in the goods below.</span></Field>
           ) : (
-            <Field label="Invoice No."><input className="input" {...no12Props(f.invoiceNo, setInvoice)} /></Field>
+            <Field label={`${doc} No.`}><input className="input" {...docProps(f.invoiceNo, setInvoice)} /></Field>
           )}
-          <Field label="Invoice date"><input type="date" className="input" value={f.invoiceDate} onChange={set("invoiceDate")} /></Field>
+          <Field label={`${doc} date`}><input type="date" className="input" value={f.invoiceDate} onChange={set("invoiceDate")} /></Field>
           <Field label="E-way Bill No."><input className="input" {...no12Props(f.ewayBillNo, (v) => setF((x) => ({ ...x, ewayBillNo: v })))} /></Field>
           {lineValues ? (
-            <Field label="Invoice value (sum of the goods below)"><p className="input bg-surface-container">₹{value.toLocaleString("en-IN")}</p></Field>
+            <Field label={`${doc} value (sum of the goods below)`}><p className="input bg-surface-container">₹{value.toLocaleString("en-IN")}</p></Field>
           ) : (
-            <Field label="Invoice value"><input className="input" inputMode="decimal" value={f.invoiceValue} onChange={set("invoiceValue")} /></Field>
+            <Field label={`${doc} value`}><input className="input" inputMode="decimal" value={f.invoiceValue} onChange={set("invoiceValue")} /></Field>
           )}
           <Field label="Taxes (GST)"><input className="input" inputMode="decimal" value={f.invoiceTax} onChange={set("invoiceTax")} /></Field>
           <Field label="Total Value"><input className="input" inputMode="decimal" value={total ?? autoTotal} onChange={(e) => setTotal(e.target.value)} /></Field>
@@ -405,7 +412,7 @@ export default function LRChange() {
             <Field label={ret ? "Quantity (Nos)" : "Packages"}><input className="input" value={r.noOfPkgs} onChange={setItem(n, "noOfPkgs")} /></Field>
             {!ret && (
             <>
-            <Field label="Invoice No."><input className="input" {...no12Props(r.invoiceNo, setItemV(n, "invoiceNo"), false)} /></Field>
+            <Field label={`${doc} No.`}><input className="input" {...docProps(r.invoiceNo, setItemV(n, "invoiceNo"), false)} /></Field>
             <Field label="Value"><input className="input" inputMode="decimal" value={r.invoiceValue} onChange={setItem(n, "invoiceValue")} /></Field>
             <Field label="Remarks"><input className="input" value={r.remarks} onChange={setItem(n, "remarks")} /></Field>
             <Field label="Weight (Kg)"><input className="input" inputMode="decimal" value={r.weightKg} onChange={setItem(n, "weightKg")} /></Field>

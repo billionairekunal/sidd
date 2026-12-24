@@ -23,6 +23,25 @@ export const lrParty = (lr) => (isReturn(lr) ? lr.consignee_name : lr.consignor_
 // "Invoice No." columns of the lists: a Returnable LR shows its Doc No. there.
 export const billNoOf = (lr) => lr.invoice_no || (lr.doc_no ? `Doc ${lr.doc_no}` : "");
 
+// Om Logistic desk (login role "om"): its LRs have their own numbers T01, T02 … and lrs.om_trip: "out" = our client's plant → Om,
+// "back" = Om → the plant, "line" = Om → a line place. Every other LR has none.
+export const isOm = (place) => /\bo[mn]\b.*logistic/i.test(place || ""); // "On Logistics" is typed too
+export const omTripOf = (from, to, consignor) =>
+  isOm(to) ? "out" : String(to || "").trim().toLowerCase().split(/\s+/)[0] === String(consignor || "").trim().toLowerCase().split(/\s+/)[0] ? "back" : "line";
+// Between the plant and Om the goods go on a delivery challan, not an invoice: its number is kept in invoice_no.
+export const isChallan = (lr) => lr?.om_trip === "out" || lr?.om_trip === "back";
+export const paperOf = (lr) => (isChallan(lr) ? "Challan" : "Invoice"); // "Invoice No." / "Challan No." on screens, prints and emails
+export const challansOf = (v) => [...new Set(String(v ?? "").toUpperCase().split(/[,&]/).map((x) => x.trim()).filter(Boolean))];
+export const challanOk = (v) => challansOf(v).length > 0 && challansOf(v).every((x) => /^(?=.*\d)[A-Z0-9][A-Z0-9/ -]{2,29}$/.test(x));
+export const challanProps = (value, set, required = true) => ({
+  value,
+  required,
+  maxLength: 200,
+  autoCapitalize: "characters",
+  "aria-invalid": Boolean(String(value).trim()) && !challanOk(value),
+  onChange: (e) => set(e.target.value.toUpperCase()),
+});
+
 // Every other box the LR form fills (vehicle, driver, invoice, seal…), shared by the Classic and Creative designs.
 export function lrDetails(lr) {
   const v = lr.vehicle || {};
@@ -38,7 +57,7 @@ export function lrDetails(lr) {
           ["Seal No.", lr.seal_no],
         ]
       : [
-          ["Invoice Date", lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
+          [`${paperOf(lr)} Date`, lr.invoice_date ? String(lr.invoice_date).slice(0, 10).split("-").reverse().join("/") : ""],
           ["Taxes (GST)", tax ? `₹${tax.toLocaleString("en-IN")}` : ""],
           ["E-way Bill No.", lr.eway_bill_no],
           ["PO No.", lr.ref_no],

@@ -5,7 +5,7 @@ import { clientKey, norm } from "../../lib/billing.js";
 import { lrPdf, clean } from "../lrPdf.js";
 import { footerHtml, footerText, truckPicture } from "../mailFooter.js";
 import { getFull } from "./lrs.js";
-import { lrParty } from "../../lib/lrFields.js";
+import { lrParty, paperOf } from "../../lib/lrFields.js";
 export { mailChanged } from "../../lib/lrFields.js";
 
 // LR email: each new LR is mailed as a PDF to the people who chose it, from the company Gmail: every person on the
@@ -32,13 +32,13 @@ export async function config() {
 }
 const ready = (cfg) => cfg.on && !!cfg.pass && !!cfg.from;
 
-// Who gets this LR: "all" people + those who ticked its client. An LR belongs to a client when the consignor starts
+// Who gets this LR: "all" people + those who ticked its client; "om" people get the Om Logistic desk's LRs and nothing else. An LR belongs to a client when the consignor starts
 // with the client's first word (same rule as Billing; Returnable LR: the consignee, see lrParty).
 async function peopleFor(lr, cfg) {
   const ids = [...new Set(cfg.people.flatMap((p) => p.clientIds))];
   const clients = ids.length ? await db.prepare("SELECT id, name FROM clients WHERE id = ANY(?::int[])").all(ids) : [];
   const mine = clients.filter((c) => clientKey(c.name) && norm(lrParty(lr)).startsWith(clientKey(c.name))).map((c) => c.id);
-  return cfg.people.filter((p) => p.all || p.clientIds.some((id) => mine.includes(id))).map((p) => p.email);
+  return cfg.people.filter((p) => p.all || p.clientIds.some((id) => mine.includes(id)) || (p.om && lr.om_trip)).map((p) => p.email);
 }
 
 // MAIL_SMTP_URL (e.g. smtp://127.0.0.1:2525) is only for local tests; live mail goes through Gmail.
@@ -81,7 +81,7 @@ export const reasonChip = (r) =>
 function message(lr, kind, change) {
   const route = [lr.from_location, lr.to_location].filter(Boolean).join(" to ");
   const subject = clean(
-    `${WORD[kind]}LR No. ${lr.lr_no} - ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `Invoice ${lr.invoice_no}`, lr.doc_no && `Returnable Doc ${lr.doc_no}`].filter(Boolean).join(" - ")}`
+    `${WORD[kind]}LR No. ${lr.lr_no} - ${[lr.vehicle?.vehicle_no, route, lr.invoice_no && `${paperOf(lr)} ${lr.invoice_no}`, lr.doc_no && `Returnable Doc ${lr.doc_no}`].filter(Boolean).join(" - ")}`
   );
   const rows = [
     ["LR No.", lr.lr_no],
@@ -92,7 +92,7 @@ function message(lr, kind, change) {
     ["To", lr.to_location],
     ["Consignor", lr.consignor_name],
     ["Consignee", lr.consignee_name],
-    ["Invoice No.", lr.invoice_no],
+    [`${paperOf(lr)} No.`, lr.invoice_no],
     ["Returnable Doc No.", lr.doc_no],
     ["E-way Bill No.", lr.eway_bill_no],
   ].filter(([, v]) => v);
@@ -183,7 +183,7 @@ const office = { roles: ["owner", "dispatcher"] };
 const LOG_SQL = "SELECT id, kind, recipients, ok, error, created_at FROM lr_emails WHERE lr_id = ? ORDER BY id DESC LIMIT 20";
 
 export const lrEmails = route(office, async (req, res) => {
-  const lr = await db.prepare("SELECT id, consignor_name, created_at FROM lrs WHERE id = ?").get(req.params.id);
+  const lr = await db.prepare("SELECT id, consignor_name, om_trip, created_at FROM lrs WHERE id = ?").get(req.params.id);
   if (!lr) return res.status(404).json({ error: "LR not found" });
   const cfg = await config();
   res.json({
@@ -230,7 +230,8 @@ export const saveMailSettings = route(owner, async (req, res) => {
   const ints = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(Number.isInteger))];
   let people = cur.people;
   if (Array.isArray(b.people)) {
-    people = b.people.map((p) => ({ email: String(p?.email ?? "").trim(), all: !!p?.all, clientIds: p?.all ? [] : ints(p?.clientIds), books: !!p?.books }));
+    people = b.people.map((p) => ({ email: String(p?.email ?? "").trim(), all: !!p?.all, clientIds: p?.all ? [] : ints(p?.clientIds), books: !!p?.books,
+      om: !p?.all && !!(p?.om ?? cur.people.find((x) => x.email === String(p?.email ?? "").trim())?.om) })); // a screen from before "om" doesn't send it: stays
   } else if (Array.isArray(b.to)) {
     // previous version of the screen: people already here keep their own choice
     people = b.to.map((e) => String(e).trim()).filter(Boolean).map((email) => cur.people.find((p) => p.email === email) || { email, all: false, clientIds: ints(b.clientIds), books: true });
@@ -239,7 +240,7 @@ export const saveMailSettings = route(owner, async (req, res) => {
   const bad = [from && !EMAIL.test(from) && from, ...people.map((p) => !EMAIL.test(p.email) && (p.email || "(empty)"))].filter(Boolean);
   if (bad.length) return res.status(400).json({ error: `Not an email address: ${bad.join(", ")}` });
   if (people.length > 20) return res.status(400).json({ error: "At most 20 addresses." });
-  const idle = people.find((p) => !p.all && !p.clientIds.length && !p.books);
+  const idle = people.find((p) => !p.all && !p.clientIds.length && !p.books && !p.om);
   if (idle && Array.isArray(b.people)) return res.status(400).json({ error: `Choose what ${idle.email} should get.` });
   const pass = b.pass == null ? null : String(b.pass).replace(/\s+/g, "");
   if (pass != null) {

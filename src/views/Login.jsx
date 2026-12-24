@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Truck,
+  Warehouse,
   FileText,
   PackageCheck,
   MapPin,
@@ -45,6 +46,14 @@ const MODES = {
     placeholder: "Your login ID",
     cta: "Sign in to create LRs",
   },
+  om: {
+    label: "Om Logistic",
+    hint: "Make Om Logistic LRs",
+    icon: Warehouse,
+    idLabel: "Login ID",
+    placeholder: "Your login ID",
+    cta: "Sign in to create LRs",
+  },
   driver: {
     label: "Driver Login",
     hint: "Trips, fuel & km",
@@ -57,6 +66,7 @@ const MODES = {
 
 const HOME_BY_ROLE = {
   creator: "/lrs/new",
+  om: "/lrs/new",
   transporter: "/lrs/new",
   receiver: "/delivery",
   driver: "/driver",

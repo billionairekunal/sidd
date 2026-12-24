@@ -360,6 +360,7 @@ export const api = {
     crew: () => request("/lrs/crew"), // trucks with their driver, all drivers, names typed before
     setStatus: (id, status, note) =>
       request(`/lrs/${id}/status`, { method: "PATCH", body: { status, note } }),
+    om: () => request("/om"), // Om Logistic login: everything its New LR needs
     photos: (id) => request(`/lrs/${id}/photos`), // the scanned photos, only when someone opens them
     summary: () => request("/lrs/stats/summary"),
     routes: (consignor) => request(`/lrs/routes?${new URLSearchParams({ consignor })}`),

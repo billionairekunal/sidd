@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "../lib/api";
+import { paperOf } from "../lib/lrFields";
 import Skeleton from "../components/Skeleton";
 
 export default function InspectionDetail() {
@@ -72,7 +73,7 @@ export default function InspectionDetail() {
                   <p className="font-bold text-ink-secondary">{lr.lr_no}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-on-surface-variant uppercase mb-xs">{lr.doc_no ? "Returnable Doc No." : "Invoice No."}</p>
+                  <p className="text-[10px] text-on-surface-variant uppercase mb-xs">{lr.doc_no ? "Returnable Doc No." : `${paperOf(lr)} No.`}</p>
                   <p className="font-bold text-ink-secondary">{lr.doc_no || lr.invoice_no || "—"}</p>
                 </div>
               </div>

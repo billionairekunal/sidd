@@ -6,7 +6,7 @@ export const viewport = { maximumScale: 5, userScalable: true };
 
 export default function Page() {
   return (
-    <Guard roles={["owner", "dispatcher", "creator", "transporter"]} bare>
+    <Guard roles={["owner", "dispatcher", "creator", "transporter", "om"]} bare>
       <LRInvoice />
     </Guard>
   );

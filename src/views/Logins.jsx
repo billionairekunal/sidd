@@ -10,9 +10,9 @@ import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
 import { Modal } from "./Fleet";
 
-const ROLE = { owner: "Office Admin (owner)", creator: "LR Creator", receiver: "Receiver", dispatcher: "Office staff · full office", staff: "Office staff · attendance only" };
+const ROLE = { owner: "Office Admin (owner)", creator: "LR Creator", om: "Om Logistic", receiver: "Receiver", dispatcher: "Office staff · full office", staff: "Office staff · attendance only" };
 // Which button to pick on the login page.
-const LOGIN_TAB = { transporter: "Transporter", creator: "LR Creator", driver: "Driver Login" };
+const LOGIN_TAB = { transporter: "Transporter", creator: "LR Creator", om: "Om Logistic", driver: "Driver Login" };
 const groupOf = (r) => (r.kind === "transporter" ? "transporter" : r.kind === "shared" || r.kind === "staff" ? "office" : "driver");
 const what = (r) => ROLE[r.role] || (r.kind === "transporter" ? "Transporter" : kindLabel(r.kind));
 const needsLogin = (r) => !r.user_id && r.active;

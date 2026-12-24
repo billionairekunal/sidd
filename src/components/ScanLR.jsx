@@ -182,7 +182,7 @@ export default function ScanLR({ photos, setPhotos, onResult, onRemove, plain = 
         <div className={`grid grid-cols-2 shrink-0 ${plain ? "gap-3 md:gap-4" : "gap-2 sm:flex sm:flex-wrap"}`}>
           {plain ? (
             <>
-              <BigCard blue disabled={!!busy} onClick={() => pick(cameraRef)} Icon={busy ? Loader2 : Camera} spin={!!busy} title={busy ? "Reading…" : preview ? "Add Photo" : "Scan"} sub={preview ? (kind ? "Next page" : "Next page or invoice") : "Capture documents"} />
+              <BigCard blue disabled={!!busy} onClick={() => pick(cameraRef)} Icon={busy ? Loader2 : Camera} spin={!!busy} title={busy ? "Reading…" : preview ? "Add Photo" : "Scan"} sub={preview ? (kind === "returnable" ? "Next page" : "Next page or invoice") : "Capture documents"} />
               <BigCard disabled={!!busy} onClick={() => pick(uploadRef)} Icon={CloudUpload} title={preview ? "Upload More" : "Upload Photo"} sub="From gallery" />
             </>
           ) : (

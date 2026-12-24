@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "../lib/api";
+import { paperOf } from "../lib/lrFields";
 
 // LR History: the photo icon of an LR made from a scanned invoice. Opens the saved photos full screen.
 export default function LrPhotos({ lr }) {
@@ -60,7 +61,7 @@ function Viewer({ lr, onClose }) {
     });
   }
 
-  const paper = lr.invoice_no ? `Invoice ${lr.invoice_no}` : lr.doc_no ? `Doc No. ${lr.doc_no}` : "";
+  const paper = lr.invoice_no ? `${paperOf(lr)} ${lr.invoice_no}` : lr.doc_no ? `Doc No. ${lr.doc_no}` : "";
   const round = "w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white grid place-items-center shrink-0";
   return (
     <div role="dialog" aria-modal="true" aria-label={`Scanned photos of LR ${lr.lr_no}`} className="fixed inset-0 z-[70] bg-[#0b1220] text-white flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
