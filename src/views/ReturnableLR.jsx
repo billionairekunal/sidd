@@ -33,6 +33,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
     if (outside) api.lrs.others().then(setOthers).catch(() => {});
   }, [outside]);
   const [items, setItems] = useState([emptyItem()]);
+  const [photos, setPhotos] = useState([]); // scanned photos, saved with the LR
   const [paperTotal, setPaperTotal] = useState(null); // TOTAL printed on the paper
   const [ai, setAi] = useState(() => new Set()); // boxes filled from the photo, highlighted until edited
   const [notes, setNotes] = useState([]);
@@ -163,6 +164,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
         invoiceDate: docDate, // saved as the document's date
         ...(outside ? { otherKind: outside, vehicleId: null, driverName: otherDriverName, driverPhone: otherDriverPhone } : { vehicleId: Number(form.vehicleId) }),
         routeId,
+        photos: photos.map((p) => p.src),
         items: rows.map(({ saidToContain, noOfPkgs }) => ({ saidToContain: saidToContain.trim(), noOfPkgs })),
         ...(send ? driverBody(send) : {}),
       });
@@ -177,7 +179,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
   return (
     <form onSubmit={submit} className="space-y-lg">
       <section aria-label="Step 1: Scan" className="space-y-md">
-        <ScanLR onResult={applyScan} onRemove={removePhoto} plain webcam={extras.webcam} kind="returnable" />
+        <ScanLR photos={photos} setPhotos={setPhotos} onResult={applyScan} onRemove={removePhoto} plain webcam={extras.webcam} kind="returnable" />
         {notes.length > 0 && <Warn>{notes.map((t) => <p key={t}>{t}</p>)}</Warn>}
       </section>
 

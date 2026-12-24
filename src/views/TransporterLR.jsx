@@ -42,6 +42,7 @@ export default function TransporterLR() {
   const [clients, setClients] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [photos, setPhotos] = useState([]); // scanned photos, saved with the LR
   const [scanNote, setScanNote] = useState(null);
   const [f, setF] = useState({
     vehicleId: "", rateId: "", lrDate: today(), consignor: "", consignee: "",
@@ -158,6 +159,7 @@ export default function TransporterLR() {
         toLocation: trip.to_location,
         ewayBillNo: f.ewayBillNo.trim(),
         amount: 0,
+        photos: photos.map((p) => p.src),
         items: [{ noOfPkgs: f.noOfPkgs, saidToContain: f.saidToContain, weightKg: f.weightKg, invoiceNo: f.invoiceNo.trim() }],
       });
       router.push(`/lrs/${lr.id}/invoice`);
@@ -181,7 +183,7 @@ export default function TransporterLR() {
               {t.owner_name && <p className="text-sm opacity-90">{t.owner_name}</p>}
             </header>
 
-            <ScanLR onResult={applyScan} />
+            <ScanLR photos={photos} setPhotos={setPhotos} onResult={applyScan} />
             {scanNote && (
               <div className={`rounded-lg border px-md py-sm text-[13px] ${scanNote.legible && scanNote.got.length ? "border-amber-200 bg-amber-50 text-amber-900" : "border-[#f8d4d4] bg-[#fdf2f2] text-[#991b1b]"}`}>
                 <p className="font-semibold">

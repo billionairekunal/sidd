@@ -204,6 +204,7 @@ export default function NewLR() {
   // Billing charges exactly that rate. how: "auto" = suggested from From/To + truck,
   // "picked" = chosen from the list, "off" = "Not on rate card".
   // Local LRs (also Local Other and Local Transporter) list only the client's Local routes, and the route fills From / To.
+  const [photos, setPhotos] = useState([]); // scanned photos, saved with the LR
   const [saved, setSaved] = useState({ routes: [], client: "" });
   const setRateRoutes = (routes, client = "") => setSaved({ routes, client });
   const isLocal = (form.category === "transporter" ? form.transporterKind : form.category === "other" ? form.otherKind : form.category) === "local";
@@ -578,6 +579,7 @@ export default function NewLR() {
         invoiceTotal,
         items: items.filter((i) => !isBlankItem(i)),
         bookingId: booking ? booking.id : null,
+        photos: photos.map((p) => p.src),
         ...(sendDriver ? driverBody(sendDriver) : {}),
         ...(form.category === "other" ? { driverName: otherDriverName, driverPhone: otherDriverPhone } : {}),
       });
@@ -613,6 +615,8 @@ export default function NewLR() {
 
         <section aria-label="Step 1: Scan" className="space-y-md">
           <ScanLR
+            photos={photos}
+            setPhotos={setPhotos}
             onResult={applyScan}
             onRemove={(id) => setItems((rows) => {
               const left = rows.filter((r) => r._photo !== id);

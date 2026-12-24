@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { Camera, ChevronRight, CloudUpload, ImageUp, Loader2, ScanText, Plus, TriangleAlert, Video, X } from "lucide-react";
 import { api } from "../lib/api";
+import { compressPhoto } from "../lib/image";
+import { MAX_LR_PHOTOS } from "../lib/lrFields";
 import DocCamera, { shootTabletUsb, tabletUsb } from "./DocCamera";
 
 const MAX_SIDE = 1600; // px — plenty for handwriting, keeps uploads small and fast
@@ -36,6 +38,17 @@ export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85, tur
   }
 }
 
+// The copy saved with the LR: small, numbers still readable.
+const smallCopy = async (dataUrl) => {
+  try {
+    return await compressPhoto(await (await fetch(dataUrl)).blob(), { maxSide: MAX_SIDE, maxBytes: 200_000 });
+  } catch {
+    return dataUrl; // never lose the reading because of the copy
+  }
+};
+
+let nextId = 1; // photo ids stay different when the box is closed and opened again
+
 /**
  * "Scan LR photo" card: take/upload one or more photos (the LR, then each material's tax invoice).
  * Photos are read one after another; onResult(result, photoIndex) — index 0 is the first photo.
@@ -43,11 +56,11 @@ export async function toJpegBase64(file, maxSide = MAX_SIDE, quality = 0.85, tur
 // plain = just the buttons (New LR: its step already says "Scan"); webcam = show the live camera button.
 // kind="returnable": reads a returnable-material document instead (New LR → Returnable).
 // onRemove(id): the ✕ on a photo; the page drops what that photo added (New LR: its goods lines).
-export default function ScanLR({ onResult, onRemove, plain = false, webcam = true, kind }) {
+// photos / setPhotos: [{ id, src, read }] kept by the page: the photos on screen are saved with the LR (src = small copy;
+// read = false: the AI couldn't read it, it is kept all the same).
+export default function ScanLR({ photos, setPhotos, onResult, onRemove, plain = false, webcam = true, kind }) {
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
-  const [previews, setPreviews] = useState([]); // [{ id, src }]
-  const nextId = useRef(1);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(""); // the main AI failed and the backup read the photo: the office must know
@@ -59,20 +72,32 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
     readPhotos(files);
   }
 
+  const ask = (image) => api.lrs.scan({ image, mimeType: "image/jpeg", kind });
   async function read(file, turn) {
     const { base64, preview } = await toJpegBase64(file, MAX_SIDE, 0.85, turn);
-    return { preview, result: await api.lrs.scan({ image: base64, mimeType: "image/jpeg", kind }) };
+    return { preview, result: await ask(base64) };
   }
 
   async function readPhotos(files) {
     if (!files.length) return;
     setError("");
     setNotice("");
-    let index = previews.length;
+    let index = photos.filter((p) => p.read).length;
     for (const [n, file] of files.entries()) {
+      if (photos.length + n >= MAX_LR_PHOTOS) {
+        setError(`Only ${MAX_LR_PHOTOS} photos fit in one LR.`);
+        break;
+      }
       setBusy(files.length > 1 ? `Reading photo ${n + 1} of ${files.length}…` : "Reading your photo… this takes a few seconds.");
       try {
-        let { result, preview } = await read(file, 0);
+        const shot = await toJpegBase64(file, MAX_SIDE);
+        const answer = ask(shot.base64);
+        answer.catch(() => {}); // handled below, after the photo is on the screen
+        const id = nextId++;
+        const src = await smallCopy(shot.preview);
+        // The same photo tried again after it couldn't be read: kept once.
+        setPhotos((p) => [...p.filter((x) => x.read || x.src !== src), { id, src, read: false }]);
+        let { result, preview } = { result: await answer, preview: shot.preview };
         // A sideways page is turned and read once more: lying on its side, the AI mixes up rows and the two companies.
         // Gemini mixes up left and right, so when the page now stands on its head it is turned the other way.
         if (result.topEdge && result.topEdge !== "top") {
@@ -82,8 +107,8 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
           if (turn !== 180 && again?.result.topEdge === "bottom") ({ result, preview } = await read(file, 360 - turn).catch(() => again));
         }
         if (result.notice) setNotice(result.notice);
-        const id = nextId.current++;
-        setPreviews((p) => [...p, { id, src: preview }]);
+        const upright = preview === shot.preview ? src : await smallCopy(preview);
+        setPhotos((p) => p.map((x) => (x.id === id ? { id, src: upright, read: true } : x)));
         onResult(result, index++, id);
       } catch (err) {
         setError(files.length > 1 ? `Photo ${n + 1}: ${err.message}` : err.message);
@@ -92,7 +117,8 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
     setBusy("");
   }
 
-  const preview = previews.length > 0;
+  const preview = photos.length > 0;
+  const readCount = photos.filter((p) => p.read).length;
 
   const pick = (ref) => !busy && ref.current?.click();
 
@@ -106,7 +132,7 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
       <div className={`flex flex-col gap-4 ${plain ? "" : "sm:flex-row sm:items-center"}`}>
         {preview ? (
           <div className={`flex gap-2 shrink-0 overflow-x-auto max-w-full ${plain ? "" : "sm:max-w-[260px]"}`}>
-            {previews.map(({ id, src }, i) => (
+            {photos.map(({ id, src }, i) => (
               <div key={id} className="relative shrink-0 pt-2 pr-2">
                 <img src={src} alt={`Scanned photo ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border border-hairline bg-white" />
                 {!busy && (
@@ -114,7 +140,7 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
                     type="button"
                     aria-label={`Remove photo ${i + 1}`}
                     onClick={() => {
-                      setPreviews((p) => p.filter((x) => x.id !== id));
+                      setPhotos((p) => p.filter((x) => x.id !== id));
                       onRemove?.(id);
                     }}
                     className="absolute top-0 right-0 w-7 h-7 rounded-[999px] bg-[#b91c1c] text-white flex items-center justify-center shadow ring-2 ring-white active:scale-90 transition"
@@ -141,11 +167,11 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
         ) : (
         <div className="flex-1 min-w-0">
           <h2 className="text-[16px] font-bold text-ink-secondary">
-            Scan LR photo{preview ? ` · ${previews.length} read` : ""}
+            Scan LR photo{readCount ? ` · ${readCount} read` : ""}
           </h2>
           <p className="text-[13px] text-ink-mute mt-0.5">
             {busy ||
-              (preview
+              (readCount
                 ? "Done — check the highlighted fields. More materials? Add each tax invoice photo: its lines are added below."
                 : "Photo of the LR, then one photo per tax invoice (you can pick several at once). The form fills itself — you can edit everything.")}
           </p>
@@ -193,7 +219,7 @@ export default function ScanLR({ onResult, onRemove, plain = false, webcam = tru
           {preview && !busy && (
             <button
               type="button"
-              onClick={() => setPreviews([])}
+              onClick={() => setPhotos([])}
               title="Next photo starts a fresh scan (the form is kept)"
               className="h-11 px-3 inline-flex items-center justify-center gap-1.5 rounded-md text-ink-mute hover:text-ink-secondary text-[13px] font-semibold col-span-2 sm:col-span-1"
             >

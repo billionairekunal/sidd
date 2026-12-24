@@ -5,7 +5,8 @@ import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
 import { after } from "next/server";
-import { mailChanged, is12, goodsProblem } from "../../lib/lrFields.js";
+import { mailChanged, is12, goodsProblem, MAX_LR_PHOTOS } from "../../lib/lrFields.js";
+import { cleanPhoto } from "../photo.js";
 import { freeNumbers, driverOf } from "./bookings.js";
 import { lrsPdf } from "../lrPdf.js";
 import { lrsExcel } from "../lrExcel.js";
@@ -58,7 +59,8 @@ const LR_FULL = `
          -- who drives: a replacement driver's own name / phone (Truck Booking), else the paid driver
          CASE WHEN l.driver_name IS NOT NULL THEN json_build_object('name', l.driver_name, 'phone', l.driver_phone)
               ELSE (SELECT json_build_object('name', p.name, 'phone', p.phone) FROM payees p WHERE p.id = l.driver_id) END AS driver,
-         (SELECT b.id FROM truck_bookings b WHERE b.lr_id = l.id) AS booking_id
+         (SELECT b.id FROM truck_bookings b WHERE b.lr_id = l.id) AS booking_id,
+         (SELECT COUNT(*)::int FROM lr_photos f WHERE f.lr_id = l.id) AS photo_count
     FROM lrs l`;
 
 // Transporter LRs carry their trip rates. Only Office sees what the client pays us; a transporter
@@ -388,6 +390,18 @@ export const get = route(async (req, res) => {
   res.json(forUser(row, req.user));
 });
 
+// GET /api/lrs/:id/photos → { photos: [data URL] }: what was scanned to make this LR. Same logins as the LR itself.
+export const photos = route(async (req, res) => {
+  const id = Number(req.params.id) || 0;
+  const mine = mineOnly(req.user);
+  const lr = await getLr(id);
+  if (!lr || (mine != null && lr.transporter_id !== mine)) return res.status(404).json({ error: "LR not found" });
+  const rows = await db
+    .prepare("SELECT 'data:' || mime || ';base64,' || replace(encode(photo, 'base64'), chr(10), '') AS src FROM lr_photos WHERE lr_id = ? ORDER BY id")
+    .all(id);
+  res.json({ photos: rows.map((r) => r.src) });
+});
+
 // Rupee field from the form: blank → null, otherwise a number (commas allowed).
 export const money = (v) => {
   if (v == null || String(v).trim() === "") return null;
@@ -476,6 +490,13 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   // A transporter login only makes transporter LRs, and doesn't use our client rate card.
   const category = isTransporter ? "transporter" : req.body?.category;
   let routeId = isTransporter ? null : req.body?.routeId;
+  // The scanned photos (data URLs, shrunk by the browser) are saved with the LR.
+  const shots = Array.isArray(req.body?.photos) ? req.body.photos : [];
+  if (shots.length > MAX_LR_PHOTOS) return res.status(400).json({ error: `Only ${MAX_LR_PHOTOS} photos can be saved with one LR` });
+  for (const p of shots) {
+    const err = p ? cleanPhoto(p)[1] : "Photo must be a JPG or PNG image";
+    if (err) return res.status(400).json({ error: err });
+  }
   const note = noteFields(req.body);
 
   if (!["line", "local", "transporter", "other", "returnable"].includes(category)) {
@@ -652,6 +673,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         String(item.invoiceNo || "").trim() || null,
         money(item.invoiceValue) == null ? null : String(money(item.invoiceValue))
       );
+    }
+
+    for (const p of shots) {
+      const [head, data] = p.split(";base64,");
+      await db.prepare("INSERT INTO lr_photos (lr_id, mime, photo) VALUES (?, ?, decode(?, 'base64'))").run(lrId, head.slice(5), data);
     }
 
     await db

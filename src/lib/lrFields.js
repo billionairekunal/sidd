@@ -97,3 +97,6 @@ export const no12Props = (value, set, required = true) => ({
   "aria-invalid": Boolean(String(value).trim()) && !is12(value),
   onChange: (e) => set(e.target.value.replace(/[^\d,\s]/g, "")),
 });
+
+// Scanned photos kept with one LR. 15 × 200 KB (ScanLR shrinks them) still fits the live server's 4.5 MB request.
+export const MAX_LR_PHOTOS = 15;

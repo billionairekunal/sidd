@@ -111,7 +111,10 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   No diesel / trip sheet (round trips). Prints: `isReturn` branches of the three designs + lrPdf.
 - **Scan LR photo** (New LR): browser shrinks the photo → `POST /api/lrs/scan` → Gemini with a JSON
   schema → form fills, filled fields highlighted "From photo · check". Tries several free models
-  (`gemini-flash-lite-latest` first, then `gemini-3.1-flash-lite`, also when the first is silent for 7 s, the busy ones once more; backups must be really different models, see `MODELS` in scan.js). Photos are not stored. Free tier: Google may use photos.
+  (`gemini-flash-lite-latest` first, then `gemini-3.1-flash-lite`, also when the first is silent for 7 s, the busy ones once more; backups must be really different models, see `MODELS` in scan.js). Free tier: Google may use photos.
+- **Scanned photos are kept with the LR** (`lr_photos`, bytea, one row a photo): the page holds `photos`, ScanLR shrinks each (1600 px, 200 KB, WebP) and also keeps one the AI
+  couldn't read; ✕ / Start over = not saved. They go in the body of `POST /lrs` (same transaction, max `MAX_LR_PHOTOS`). LRs carry only `photo_count`; `LrPhotos.jsx` (icon in LR History,
+  full screen, tap = zoom) loads `GET /lrs/:id/photos`, same logins as the LR. LRs made before 24 Dec 2026 have none.
 - **Webcam / live camera** (`src/components/DocCamera.jsx`, in ScanLR): the app's own camera for invoices: lists all cameras, opens a USB
   webcam first, remembers the pick (`localStorage.doc_camera`), falls back to the back camera if unplugged. `/camera-test` checks a device:
   cameras seen, picture size, AI read. Android tablets often don't show USB webcams to Chrome, so there is a tablet app:

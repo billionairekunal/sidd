@@ -11,6 +11,7 @@ import Select from "../components/Select";
 import RangeCalendar, { ymd } from "../components/RangeCalendar";
 import OfficeHeader from "../components/OfficeHeader";
 import { LR_CATEGORIES, CategoryBadge } from "../components/LRCategory";
+import LrPhotos from "../components/LrPhotos";
 import { billNoOf } from "../lib/lrFields";
 import { lrCanChange } from "../lib/lrFields";
 
@@ -236,8 +237,9 @@ export default function LRList() {
                     <span className="shrink-0">{lr.lr_date}</span>
                   </div>
                 </button>
-                {(lrCanChange(lr, user) || canDeliver(lr)) && (
+                {(lr.photo_count > 0 || lrCanChange(lr, user) || canDeliver(lr)) && (
                   <div className="px-4 pb-3 -mt-1 flex flex-wrap items-start gap-2">
+                    <LrPhotos lr={lr} />
                     {lrCanChange(lr, user) && <ChangeButton onClick={() => router.push(`/lrs/${lr.id}/change`)} />}
                     {canDeliver(lr) && <DeliveredButton lr={lr} by={user.name} onDone={delivered} />}
                   </div>
@@ -273,7 +275,9 @@ export default function LRList() {
                     onClick={() => router.push(`/lrs/${lr.id}`)}
                   >
                     <td className="py-sm px-3 font-medium text-primary">
-                      #{lr.lr_no}
+                      <span className="flex items-center gap-2.5">
+                        #{lr.lr_no} <LrPhotos lr={lr} />
+                      </span>
                       {lrCanChange(lr, user) && (
                         <div className="mt-1" onClick={(e) => e.stopPropagation()}>
                           <ChangeButton onClick={() => router.push(`/lrs/${lr.id}/change`)} />
