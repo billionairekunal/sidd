@@ -225,7 +225,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Logins & Passwords** (`/logins`, Office; `src/server/routes/logins.js`, every password is set in `src/server/passwords.js`): all people of
   `payees` + transporters + the shared logins, new ones appear by themselves ("No login yet"). Owner changes everybody; dispatcher only drivers
   and transporters (also enforced in `employees.setLogin`). Logging in uses bcrypt; `users.password_saved` = AES-GCM copy (key from
-  `JWT_SECRET`) only the owner can open, never the owner's own. New password → `pw_version` + 1 → old tokens get 401 (`sessionOk` in auth.js,
+  `JWT_SECRET`) only the owner can open, never the owner's own. The same form changes the login ID (log `what` = `id:OLD>NEW`; logs nobody out). New password → `pw_version` + 1 → old tokens get 401 (`sessionOk` in auth.js,
   looked up every 10 s). 8 wrong tries → 5 minutes wait. Log: `login_changes`. The repo is PUBLIC: never write a password in it.
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a
   driver paid himself. Driver: Maintenance tabs → `LiveCamera.jsx` (in-app photo only, GPS required) → pending. Office:

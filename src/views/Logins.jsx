@@ -156,7 +156,7 @@ function Row({ r, onOpen }) {
         </span>
         <span className={`shrink-0 h-10 w-10 sm:w-auto sm:px-3.5 rounded-lg inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold ${r.user_id ? "border border-hairline text-primary" : "bg-primary text-white"}`}>
           {r.user_id ? <KeyRound className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
-          <span className="sr-only sm:not-sr-only">{r.user_id ? "Password" : "Create login"}</span>
+          <span className="sr-only sm:not-sr-only">{r.user_id ? "Change" : "Create login"}</span>
         </span>
       </button>
     </li>
@@ -185,8 +185,9 @@ function Person({ r, owner, mine, taken, onChanged }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState(null); // { loginId, password, isNew }
+  const [done, setDone] = useState(null); // { loginId, password, isNew, newId }
   const [log, setLog] = useState([]);
+  const newId = !isNew && loginId.trim() !== r.login_id;
   const office = ["owner", "dispatcher"].includes(r.role) || (isNew && r.kind === "staff" && access === "dispatcher");
 
   useEffect(() => {
@@ -199,11 +200,11 @@ function Person({ r, owner, mine, taken, onChanged }) {
     setBusy(true);
     setError("");
     try {
-      const id = isNew ? loginId.trim().toLowerCase() : r.login_id;
-      if (!isNew) await api.logins.change(r.user_id, { password, current: mine ? current : undefined });
+      const id = isNew ? loginId.trim().toLowerCase() : loginId.trim();
+      if (!isNew) await api.logins.change(r.user_id, { loginId: newId ? id : undefined, password: password || undefined, current: mine ? current : undefined });
       else if (r.kind === "transporter") await api.transporters.setLogin(r.id, { loginId: id, password });
       else await api.employees.setLogin(r.id, driver ? { loginId: id, password, vehicleId } : { loginId: id, password, access });
-      setDone({ loginId: id, password, isNew }); // the reload below makes this person "not new"
+      setDone({ loginId: id, password, isNew, newId }); // the reload below makes this person "not new"
       onChanged();
     } catch (err) {
       setError(err.message);
@@ -239,20 +240,11 @@ function Person({ r, owner, mine, taken, onChanged }) {
         </fieldset>
       )}
 
-      {isNew ? (
-        <label className="block">
-          <span className={label}>Login ID</span>
-          <input className="input font-mono" value={loginId} onChange={(e) => setLoginId(e.target.value)} required autoCapitalize="none" autoComplete="off" spellCheck={false} />
-        </label>
-      ) : (
-        <div className="rounded-lg border border-hairline bg-canvas-soft divide-y divide-hairline">
-          <div className="flex items-center justify-between gap-3 p-3">
-            <span className="text-[13px] text-ink-mute">Login ID</span>
-            <b className="font-mono text-[14.5px] text-ink-secondary break-all">{r.login_id}</b>
-          </div>
-          {owner && <Saved r={r} />}
-        </div>
-      )}
+      <label className="block">
+        <span className={label}>Login ID</span>
+        <input className="input !text-[17px] font-mono" value={loginId} onChange={(e) => setLoginId(e.target.value)} required minLength={3} maxLength={30} autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} />
+      </label>
+      {!isNew && owner && <div className="rounded-lg border border-hairline bg-canvas-soft"><Saved r={r} /></div>}
 
       {mine && (
         <label className="block">
@@ -262,25 +254,25 @@ function Person({ r, owner, mine, taken, onChanged }) {
       )}
       <div>
         <label className="block">
-          <span className={label}>{isNew ? "Password" : "New password"} <span className="font-normal text-ink-mute">(at least {office ? 8 : 6} letters or numbers)</span></span>
-          <input className="input !text-[17px] font-mono" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={office ? 8 : 6} maxLength={40} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <span className={label}>{isNew ? "Password" : "New password"} <span className="font-normal text-ink-mute">({isNew ? "" : "empty = no change, "}at least {office ? 8 : 6} letters or numbers)</span></span>
+          <input className="input !text-[17px] font-mono" value={password} onChange={(e) => setPassword(e.target.value)} required={isNew} minLength={office ? 8 : 6} maxLength={40} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </label>
         <button type="button" onClick={() => setPassword(makePassword(office))} className="mt-2 h-11 px-4 inline-flex items-center gap-2 rounded-lg border border-primary/50 text-primary text-[14px] font-semibold">
           <Wand2 className="w-4 h-4" /> Make password
         </button>
       </div>
 
-      {!isNew && <p className="text-[12.5px] text-ink-mute">{mine ? "All your other phones and computers will be logged out. This one stays in." : "Every phone logged in with the old password will be logged out."}</p>}
+      {!isNew && password && <p className="text-[12.5px] text-ink-mute">{mine ? "All your other phones and computers will be logged out. This one stays in." : "Every phone logged in with the old password will be logged out."}</p>}
       {error && <p role="alert" className="text-error text-[13.5px] font-semibold">{error}</p>}
-      <button disabled={busy || !password || (isNew && driver && !vehicleId)} className="w-full h-12 rounded-xl bg-primary hover:bg-primary-press text-white text-[15px] font-bold disabled:opacity-50">
-        {busy ? "Saving…" : isNew ? "Create login" : "Change password"}
+      <button disabled={busy || !(password || newId) || (isNew && driver && !vehicleId)} className="w-full h-12 rounded-xl bg-primary hover:bg-primary-press text-white text-[15px] font-bold disabled:opacity-50">
+        {busy ? "Saving…" : isNew ? "Create login" : "Save"}
       </button>
 
       {log.length > 0 && (
         <details className="text-[12.5px] text-ink-mute">
           <summary className="cursor-pointer font-semibold py-1">Past changes ({log.length})</summary>
           <ul className="mt-1 space-y-1">
-            {log.map((c) => <li key={c.id}>{when(c.created_at)} · {c.what === "created" ? "Login made" : "Password changed"} by {c.by_name || "office"}</li>)}
+            {log.map((c) => <li key={c.id}>{when(c.created_at)} · {c.what === "created" ? "Login made" : c.what.startsWith("id:") ? `Login ID ${c.what.slice(3).replace(">", " → ")}` : "Password changed"} by {c.by_name || "office"}</li>)}
           </ul>
         </details>
       )}
@@ -312,21 +304,21 @@ function Saved({ r }) {
 }
 
 // After saving: the only moment everyone sees the password, ready to pass on.
-function Share({ r, loginId, password, isNew, mine }) {
+function Share({ r, loginId, password, isNew, newId, mine }) {
   const [copied, setCopied] = useState(false);
   const role = r.role || (groupOf(r) === "driver" ? "driver" : r.kind);
-  const text = `Siddheshwar Transport app\n${location.origin}/login\n\nChoose: ${LOGIN_TAB[role] || "Office"}\nLogin ID: ${loginId}\nPassword: ${password}\n\nPlease don't share this with anyone.`;
+  const text = `Siddheshwar Transport app\n${location.origin}/login\n\nChoose: ${LOGIN_TAB[role] || "Office"}\nLogin ID: ${loginId}\nPassword: ${password || "same as before"}\n\nPlease don't share this with anyone.`;
   const digits = String(r.phone || "").replace(/\D/g, "").slice(-10);
   const copy = () => navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => {});
   return (
     <div className="space-y-4">
-      <p className="flex items-center gap-2 text-[16px] font-bold text-[#15803d]"><Check className="w-5 h-5" /> {isNew ? "Login created" : "Password changed"}</p>
+      <p className="flex items-center gap-2 text-[16px] font-bold text-[#15803d]"><Check className="w-5 h-5" /> {isNew ? "Login created" : newId ? (password ? "Login ID and password changed" : "Login ID changed") : "Password changed"}</p>
       <dl className="rounded-xl border-2 border-[#bbf7d0] bg-[#f0fdf4] p-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 items-baseline">
         <dt className="text-[13px] text-ink-mute">Login ID</dt><dd className="font-mono text-[17px] font-bold text-ink-secondary break-all">{loginId}</dd>
-        <dt className="text-[13px] text-ink-mute">Password</dt><dd className="font-mono text-[20px] font-bold text-ink-secondary break-all">{password}</dd>
+        <dt className="text-[13px] text-ink-mute">Password</dt><dd className={`text-ink-secondary break-all ${password ? "font-mono text-[20px] font-bold" : "text-[15px]"}`}>{password || "Same as before"}</dd>
       </dl>
       {mine ? (
-        <p className="text-[13.5px] text-ink-secondary">Write it down in a safe place now. It can't be shown again.</p>
+        <p className="text-[13.5px] text-ink-secondary">{password ? "Write it down in a safe place now. It can't be shown again." : "Use this login ID next time you log in."}</p>
       ) : (
         <a href={`https://wa.me/${digits.length === 10 ? `91${digits}` : ""}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="w-full h-12 rounded-xl bg-[#16a34a] text-white text-[15px] font-bold flex items-center justify-center gap-2">
           <MessageCircle className="w-5 h-5" /> Send on WhatsApp{digits.length === 10 ? ` to ${digits}` : ""}

@@ -11,7 +11,9 @@ const STAFF_CAN = ["driver", "transporter"];
 const mayTouch = (me, role) => me.role === "owner" || STAFF_CAN.includes(role);
 
 const USER_COLS = `u.id AS user_id, u.employee_id AS login_id, u.role, u.last_login, u.fails, u.fail_at, u.password_saved IS NOT NULL AS saved,
-  (SELECT json_build_object('at', c.created_at, 'by', c.by_name) FROM login_changes c WHERE c.user_id = u.id ORDER BY c.id DESC LIMIT 1) AS changed`;
+  EXISTS (SELECT 1 FROM login_changes c WHERE c.user_id = u.id AND c.what NOT LIKE 'id:%') AS changed,
+  -- The login ID it was made with (login_changes.what = "id:OLD>NEW").
+  COALESCE((SELECT split_part(substr(c.what, 4), '>', 1) FROM login_changes c WHERE c.user_id = u.id AND c.what LIKE 'id:%' ORDER BY c.id LIMIT 1), u.employee_id) AS first_id`;
 
 export const list = route(office, async (req, res) => {
   const owner = req.user.role === "owner";
@@ -29,12 +31,12 @@ export const list = route(office, async (req, res) => {
       : [],
   ]);
   res.json(
-    [...others, ...people, ...transporters].map(({ fails, fail_at, saved, ...r }) => ({
+    [...others, ...people, ...transporters].map(({ fails, fail_at, saved, changed, first_id, ...r }) => ({
       ...r,
       locked: !!r.user_id && isLocked({ fails, fail_at }),
       saved: owner && saved === true,
-      // Still the password from the first setup (it was public): must be changed.
-      starting: !!r.user_id && !r.changed && FIRST_LOGINS.includes(r.login_id),
+      // Still the password from the first setup (it was public): must be changed, also after a new login ID.
+      starting: !!r.user_id && !changed && FIRST_LOGINS.includes(first_id),
     }))
   );
 });
@@ -52,17 +54,32 @@ export const history = route(office, async (req, res) => {
   res.json(await db.prepare("SELECT id, by_name, what, created_at FROM login_changes WHERE user_id = ? ORDER BY id DESC LIMIT 10").all(u.id));
 });
 
-// body: { password, current? } (current = my present password, when I change my own)
+// body: { loginId?, password?, current? }: a new login ID, a new password or both (current = my present password, when I change my own)
 export const change = route(office, async (req, res) => {
   const u = await target(req, res);
   if (!u) return;
   const mine = u.id === req.user.id;
   if (mine && !bcrypt.compareSync(String(req.body?.current ?? ""), u.password_hash)) return res.status(400).json({ error: "Your present password is wrong" });
-  const problem = passwordProblem(req.body?.password, u);
+  const { password } = req.body || {};
+  const id = String(req.body?.loginId ?? u.employee_id).trim();
+  const newId = id !== u.employee_id;
+  if (!newId && !password) return res.status(400).json({ error: "Nothing was changed" });
+  if (newId) {
+    if (!/^[a-z0-9._-]{3,30}$/i.test(id)) return res.status(400).json({ error: "Login ID: 3–30 letters or numbers, no spaces" });
+    if (await db.prepare("SELECT 1 FROM users WHERE lower(employee_id) = lower(?) AND id <> ?").get(id, u.id)) return res.status(409).json({ error: `Login ID "${id}" is already used` });
+    if (!password && [id, id.toLowerCase()].some((x) => bcrypt.compareSync(x, u.password_hash))) return res.status(400).json({ error: "This is the same as the password. Pick another login ID." });
+  }
+  const problem = password && passwordProblem(password, { ...u, employee_id: id });
   if (problem) return res.status(400).json({ error: problem });
-  await withTransaction(() => setPassword(u, req.body.password, req.user));
-  // Every phone with the old password is logged out; the one changing its own stays in with a new token.
-  res.json({ ok: true, token: mine ? signToken({ ...u, pw_version: u.pw_version + 1 }) : undefined });
+  await withTransaction(async () => {
+    if (newId) {
+      await db.prepare("UPDATE users SET employee_id = ? WHERE id = ?").run(id, u.id);
+      await db.prepare("INSERT INTO login_changes (user_id, by_id, by_name, what) VALUES (?, ?, ?, ?)").run(u.id, req.user.id, req.user.name, `id:${u.employee_id}>${id}`);
+    }
+    if (password) await setPassword(u, password, req.user);
+  });
+  // A new password logs out every phone with the old one (a new ID alone doesn't); the one changing its own stays in with a new token.
+  res.json({ ok: true, loginId: id, token: mine ? signToken({ ...u, employee_id: id, pw_version: u.pw_version + (password ? 1 : 0) }) : undefined });
 });
 
 export const see = route({ roles: ["owner"] }, async (req, res) => {

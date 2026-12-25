@@ -10,7 +10,12 @@ export function getStoredUser() {
   return raw ? JSON.parse(raw) : null;
 }
 
-const setToken = (token) => localStorage.setItem(TOKEN_KEY, token);
+// I changed my own login: new token, and the menu shows the new login ID at once (AuthContext listens).
+const keepMine = ({ token, loginId }) => {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(USER_KEY, JSON.stringify({ ...getStoredUser(), employeeId: loginId }));
+  window.dispatchEvent(new StorageEvent("storage", { key: USER_KEY }));
+};
 
 export function setSession(token, user) {
   cache.clear();
@@ -217,7 +222,7 @@ export const api = {
     list: () => request("/logins"),
     history: (id) => send(`/logins/${id}`),
     // Changing your own password gives a new token, so this phone stays logged in.
-    change: (id, body) => request(`/logins/${id}`, { method: "PUT", body }).then((r) => (r?.token && setToken(r.token), r)),
+    change: (id, body) => request(`/logins/${id}`, { method: "PUT", body }).then((r) => (r?.token && keepMine(r), r)),
     see: (id) => send(`/logins/${id}`, { method: "POST" }),
   },
   employees: {
