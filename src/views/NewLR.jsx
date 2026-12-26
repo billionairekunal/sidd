@@ -469,7 +469,7 @@ export default function NewLR() {
     } else if (fields.vehicleNo) {
       const v = vehicles.find((x) => plate(x.vehicle_no) === plate(fields.vehicleNo));
       const booked = v && bookings.find((b) => b.vehicle_id === v.id);
-      if (v && truckFree(v) && (v.category === form.category || booked)) {
+      if (v && (booked || (truckFree(v) && v.category === form.category))) {
         // A booked truck brings its LR type along (the e-way bill's truck finds the booking).
         if (booked) patch.category = v.category;
         patch.vehicleId = String(v.id);

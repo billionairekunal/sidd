@@ -215,7 +215,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   driver is paid unless he is away (then `driver_id` is empty and Payroll shows the trip as unassigned).
 - **Email footer** (`src/server/mailFooter.js`): thank you + a tiny black truck, kept minimal (`truckGif.js`, inline cid GIF) under every email; add `truckPicture()`
   to the attachments wherever `footerHtml` is used.
-- **Truck Booking** (`/bookings`, Office + LR Creator; `src/server/routes/bookings.js`, emails `bookingMail.js`): clients that need our
+- **Truck Booking** (`/bookings`, Office + LR Creator; lists every truck, also ones on a trip now, only already booked ones can't be picked; `src/server/routes/bookings.js`, emails `bookingMail.js`): clients that need our
   LR no., truck and driver BEFORE their invoice / e-way bill. The page shows "Next LR No." ＋/− trucks → each gets the next number of the normal LR
   series (a cancelled booking's number is reused); LRs made meanwhile take the numbers after it. "Scan invoice & make LR" on a booking opens `/lrs/new?booking=<id>` + a free truck + driver (truck's own driver, another driver, or "someone else": replacement name + mobile;
   `driver_id` stays who is paid). One email to the `books` people of LR email (same ON/OFF). New LR finds an open booking by the truck

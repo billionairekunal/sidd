@@ -5,7 +5,7 @@ import { Check, ChevronDown } from "lucide-react";
 
 /**
  * Styled dropdown that never grows wider than its field (native <select> popups
- * do on narrow screens). options: [{ value, label, hint?, icon? }] (icon: a small node shown before the label).
+ * do on narrow screens). options: [{ value, label, hint?, icon?, disabled? }] (icon: a small node shown before the label).
  * size: sm (tables) / md / lg (big filter boxes).
  */
 export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null }) {
@@ -61,6 +61,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
   }
 
   function choose(opt) {
+    if (opt.disabled) return;
     onChange(opt.value);
     setOpen(false);
   }
@@ -129,12 +130,13 @@ export default function Select({ value, onChange, options, placeholder = "Select
                 key={String(opt.value)}
                 role="option"
                 aria-selected={isSelected}
+                aria-disabled={opt.disabled || undefined}
                 onClick={(e) => {
                   e.preventDefault(); // inside a <label>, a click would otherwise re-toggle the button
                   choose(opt);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={`flex items-center gap-2 px-3 cursor-pointer ${sm ? "py-2" : lg ? "py-3" : "py-2.5"} ${
+                className={`flex items-center gap-2 px-3 ${opt.disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${sm ? "py-2" : lg ? "py-3" : "py-2.5"} ${
                   i === active ? "bg-primary-container" : ""
                 }`}
               >

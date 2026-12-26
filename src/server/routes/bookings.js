@@ -32,8 +32,9 @@ export async function freeNumbers(count, prefix = "") {
 const phoneOf = (s) => String(s || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
 
 // The truck must be ours, not sold, not on a trip (local trucks may be) and not booked already (except by this booking).
+// busyOk = Truck Booking: every truck can be booked for its next trip, also one on a trip now.
 // ret = for a Returnable LR: the truck may still be on its onward trip, or booked for the next one.
-export async function truckProblem(vehicleId, bookingId = null, ret = false) {
+export async function truckProblem(vehicleId, bookingId = null, ret = false, busyOk = false) {
   const v = await db
     .prepare(
       `SELECT v.vehicle_no, v.status, v.category, v.transporter_id,
@@ -42,7 +43,7 @@ export async function truckProblem(vehicleId, bookingId = null, ret = false) {
     )
     .get(bookingId, Number(vehicleId) || -1);
   if (!v || v.transporter_id) return "Pick one of our trucks.";
-  if (!truckFree(v, ret)) return `${v.vehicle_no} is ${String(v.status).toLowerCase()} right now.`;
+  if (busyOk ? v.status === "Sold" : !truckFree(v, ret)) return `${v.vehicle_no} is ${String(v.status).toLowerCase()} right now.`;
   if (v.booked && !ret) return `${v.vehicle_no} is already booked (LR ${v.booked}).`;
   return null;
 }
@@ -158,7 +159,7 @@ export const create = route(who, async (req, res) => {
     out = await withTransaction(async () => {
       await db.prepare("SELECT pg_advisory_xact_lock(34441)").get(); // same lock as LR numbers
       for (const [n, r] of rows.entries()) {
-        const bad = await truckProblem(r.vehicle_id);
+        const bad = await truckProblem(r.vehicle_id, null, false, true);
         if (bad) throw Object.assign(new Error(`Truck ${n + 1}: ${bad}`), { status: 409 });
       }
       const nos = await freeNumbers(rows.length);
@@ -205,7 +206,7 @@ export const change = route(who, async (req, res) => {
     changeId = await withTransaction(async () => {
       await db.prepare("SELECT pg_advisory_xact_lock(34441)").get();
       if (vehicleId !== b.vehicle_id) {
-        const bad = await truckProblem(vehicleId, b.id);
+        const bad = await truckProblem(vehicleId, b.id, false, true);
         if (bad) throw Object.assign(new Error(bad), { status: 409 });
       }
       await db

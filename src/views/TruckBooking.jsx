@@ -7,7 +7,7 @@ import { api, swr } from "../lib/api";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
-import { tripNote, truckFree } from "../lib/lrFields";
+import { tripNote } from "../lib/lrFields";
 import DriverPick, { driverBody, ownDriver, pickFor } from "../components/DriverPick";
 import { askConfirm } from "../components/confirm";
 
@@ -42,7 +42,6 @@ export default function TruckBooking() {
 
   if (!d) return <Shell>{error ? <p className="text-error">{error}</p> : <Skeleton />}</Shell>;
 
-  const freeTrucks = d.trucks.filter((t) => truckFree(t) && !t.booked);
   const setCount = (n) => setRows((r) => (n > r.length ? [...r, ...Array.from({ length: n - r.length }, emptyRow)] : r.slice(0, Math.max(1, n))));
   const setRow = (i, patch) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
@@ -130,7 +129,7 @@ export default function TruckBooking() {
               i={i}
               no={d.next[i]}
               row={r}
-              trucks={freeTrucks.filter((t) => String(t.id) === r.vehicleId || !rows.some((x) => x.vehicleId === String(t.id)))}
+              taken={(t) => (t.booked ? `already booked, LR ${t.booked}` : rows.some((x, j) => j !== i && x.vehicleId === String(t.id)) && "picked above or below")}
               allTrucks={d.trucks}
               drivers={d.drivers}
               typed={d.typed}
@@ -172,8 +171,10 @@ function Shell({ children }) {
 }
 
 // Truck + driver pickers (new booking and the change form).
-function DriverFields({ row, trucks, allTrucks, drivers, typed, onChange, truckLabel = "Truck" }) {
+// Every truck is listed, free ones first; taken(truck) = why it can't be picked (shown grey), else nothing.
+function DriverFields({ row, trucks, taken, allTrucks, drivers, typed, onChange, truckLabel = "Truck" }) {
   const truck = allTrucks.find((t) => String(t.id) === row.vehicleId);
+  const list = trucks.map((t) => ({ t, why: taken(t), free: t.status === "Available" })).sort((a, b) => !!a.why - !!b.why || b.free - a.free);
   function pickTruck(id) {
     const t = allTrucks.find((x) => String(x.id) === id);
     onChange({ vehicleId: id, ...ownDriver(t, drivers) });
@@ -185,8 +186,13 @@ function DriverFields({ row, trucks, allTrucks, drivers, typed, onChange, truckL
         <Select
           value={row.vehicleId}
           onChange={pickTruck}
-          placeholder="Pick a free truck"
-          options={trucks.map((t) => ({ value: String(t.id), label: t.vehicle_no, hint: [t.category === "local" ? "Local" : "Line", t.vehicle_type, tripNote(t)].filter(Boolean).join(" · ") }))}
+          placeholder="Pick the truck"
+          options={list.map(({ t, why, free }) => ({
+            value: String(t.id),
+            label: t.vehicle_no,
+            hint: [t.category === "local" ? "Local" : "Line", t.vehicle_type, why || tripNote(t) || (free ? "free" : t.status.toLowerCase())].filter(Boolean).join(" · "),
+            disabled: !!why,
+          }))}
         />
       </label>
       <DriverPick crew={{ trucks: allTrucks, drivers, typed }} truck={truck} value={row} onChange={onChange} className="md:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-sm" />
@@ -194,14 +200,14 @@ function DriverFields({ row, trucks, allTrucks, drivers, typed, onChange, truckL
   );
 }
 
-function BookRow({ i, no, row, trucks, allTrucks, drivers, typed, onChange }) {
+function BookRow({ i, no, row, taken, allTrucks, drivers, typed, onChange }) {
   return (
     <div className="rounded-lg border border-hairline bg-surface-container-low p-md space-y-sm">
       <p className="text-[13px] font-semibold text-ink-secondary flex items-center gap-2">
         <Truck className="w-4 h-4" /> Truck {i + 1}
         <span className="ml-auto rounded-full bg-[#dbeafe] text-[#1e3a8a] px-3 py-0.5 text-[13px] font-bold">LR {no || "…"}</span>
       </p>
-      <DriverFields row={row} trucks={trucks} allTrucks={allTrucks} drivers={drivers} typed={typed} onChange={onChange} />
+      <DriverFields row={row} trucks={allTrucks} taken={taken} allTrucks={allTrucks} drivers={drivers} typed={typed} onChange={onChange} />
     </div>
   );
 }
@@ -363,8 +369,8 @@ function ChangeForm({ b, d, onDone, onCancel }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  // The booked truck stays in the list; other trucks must be free (same LR type once the LR is made).
-  const trucks = d.trucks.filter((t) => t.id === b.vehicle_id || (truckFree(t) && !t.booked && (!b.lr_id || t.category === b.category)));
+  // Every truck not booked for another LR (same LR type once the LR is made).
+  const trucks = d.trucks.filter((t) => !b.lr_id || t.category === b.category);
 
   async function save() {
     setBusy(true);
@@ -381,7 +387,7 @@ function ChangeForm({ b, d, onDone, onCancel }) {
   return (
     <div className="rounded-lg border-2 border-[#fdba74] bg-[#fff7ed] p-md space-y-sm">
       <p className="text-[13px] font-bold text-[#9a3412]">Change for LR {b.lr_no} — the client gets a before / after email{b.lr_id ? " with the revised LR" : ""}.</p>
-      <DriverFields row={row} trucks={trucks} allTrucks={d.trucks} drivers={d.drivers} typed={d.typed} onChange={(p) => setRow((r) => ({ ...r, ...p }))} truckLabel="New truck" />
+      <DriverFields row={row} trucks={trucks} taken={(t) => t.id !== b.vehicle_id && t.booked && `already booked, LR ${t.booked}`} allTrucks={d.trucks} drivers={d.drivers} typed={d.typed} onChange={(p) => setRow((r) => ({ ...r, ...p }))} truckLabel="New truck" />
       <div className="flex flex-wrap gap-1.5">
         {REASONS.map((r) => (
           <button
