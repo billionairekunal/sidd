@@ -1,10 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { db, withTransaction } from "../db.js";
 import { route } from "../auth.js";
 import { after } from "next/server";
 import { cleanPhoto } from "../photo.js";
+import { r2Delete, r2Head, r2Ready, r2Url } from "../r2.js";
 import { notifyClaim } from "./push.js";
 import { isDate, todayIST } from "../../lib/papers.js";
-import { CLAIM_KINDS, MAX_ACCURACY, MAX_CLAIM, claimLabel, tripDone } from "../../lib/claims.js";
+import { CLAIM_KINDS, MAX_ACCURACY, MAX_CLAIM, VIDEO_BYTES, VIDEO_DAYS, claimLabel, tripDone } from "../../lib/claims.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 const driver = { roles: ["driver"] };
@@ -16,6 +18,7 @@ const me = (user) => db.prepare("SELECT id, vehicle_id FROM payees WHERE user_id
 const CLAIM_SQL = `
   SELECT c.id, c.payee_id, c.lr_id, c.kind, c.amount, c.approved_amount, c.note, c.status, c.office_note, c.spent_on, c.created_at,
          c.paid_on, c.paid_by, c.mode, c.lat, c.lng, c.accuracy, c.receipt IS NOT NULL AS has_receipt, c.qr IS NOT NULL AS has_qr,
+         c.video IS NOT NULL AS has_video, c.video IS NULL AND c.video_info = 'coming' AS video_coming,
          p.name AS driver, v.vehicle_no, l.lr_no, l.from_location, l.to_location, l.status AS trip_status,
          CASE WHEN s.given_on IS NOT NULL THEN s.maintenance ELSE 0 END AS maintenance_given,
          e.payment_photo IS NOT NULL AS has_pay_proof, e.txn_id
@@ -35,17 +38,17 @@ const recentTrips = (p) =>
 // GET /api/driver/claims → his spends and the trips he can choose.
 export const myClaims = route(driver, async (req, res) => {
   const p = await me(req.user);
-  if (!p) return res.json({ claims: [], trips: [], vehicle_no: null });
+  if (!p) return res.json({ claims: [], trips: [], vehicle_no: null, video: false });
   const [claims, trips, v] = await Promise.all([
     // Unpaid ones always show, however old.
     db.prepare(`${CLAIM_SQL} WHERE c.payee_id = ? ORDER BY (c.paid_on IS NULL AND c.status <> 'rejected') DESC, c.id DESC LIMIT 100`).all(p.id),
     recentTrips(p),
     db.prepare("SELECT vehicle_no FROM vehicles WHERE id = ?").get(p.vehicle_id),
   ]);
-  res.json({ claims, trips, vehicle_no: v?.vehicle_no || null });
+  res.json({ claims, trips, vehicle_no: v?.vehicle_no || null, video: r2Ready() });
 });
 
-// POST /api/driver/claims { client_id, kind, amount, photo, lat, lng, accuracy, receipt, lr_id, note }
+// POST /api/driver/claims { client_id, kind, amount, photo, lat, lng, accuracy, receipt, lr_id, note, has_video }
 // client_id: made by the app for each form, so a retry on a bad network never counts the money twice.
 export const submitClaim = route(driver, async (req, res) => {
   const b = req.body || {};
@@ -70,9 +73,9 @@ export const submitClaim = route(driver, async (req, res) => {
   const lrId = b.lr_id ? Number(b.lr_id) : null;
   if (lrId && !(await recentTrips(p)).some((t) => t.id === lrId)) return bad("That trip isn't yours. Choose the trip again");
   const added = await db.prepare(
-    `INSERT INTO driver_claims (client_id, payee_id, vehicle_id, lr_id, kind, amount, note, photo, receipt, qr, lat, lng, accuracy, spent_on)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING`
-  ).run(b.client_id, p.id, p.vehicle_id, lrId, b.kind, amount, note, photo, receipt ?? null, qr ?? null, lat, lng, accuracy, todayIST());
+    `INSERT INTO driver_claims (client_id, payee_id, vehicle_id, lr_id, kind, amount, note, photo, receipt, qr, lat, lng, accuracy, spent_on, video_info)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING`
+  ).run(b.client_id, p.id, p.vehicle_id, lrId, b.kind, amount, note, photo, receipt ?? null, qr ?? null, lat, lng, accuracy, todayIST(), b.has_video === true ? "coming" : null);
   const row = await db.prepare(`${CLAIM_SQL} WHERE c.client_id = ? AND c.payee_id = ?`).get(b.client_id, p.id);
   if (!row) return bad("Please close the app and try again");
   // Phone alert to the office people chosen for it, after the answer (a retry of the same form sends none).
@@ -83,10 +86,44 @@ export const submitClaim = route(driver, async (req, res) => {
 // A driver can take back a spend until the office has checked it.
 export const cancelClaim = route(driver, async (req, res) => {
   const p = await me(req.user);
-  const r = await db.prepare("DELETE FROM driver_claims WHERE id = ? AND payee_id = ? AND status = 'pending'").run(req.params.id, p?.id ?? 0);
-  if (!r.changes) return res.status(400).json({ error: "The office has already checked this one" });
+  const r = await db.prepare("DELETE FROM driver_claims WHERE id = ? AND payee_id = ? AND status = 'pending' RETURNING video").get(req.params.id, p?.id ?? 0);
+  if (!r) return res.status(400).json({ error: "The office has already checked this one" });
+  if (r.video) after(() => r2Delete(r.video));
   res.status(204).end();
 });
+
+// The spend's video, after the spend itself (one per spend, never changed).
+// POST /api/driver/claims/:id/video { type, size } → { key, url }: the phone PUTs the file there; then { key, at, lat, lng, accuracy, secs } → saved.
+// { done: true } = nothing left to send (already here, or he cancelled the spend).
+// ponytail: a file sent but never confirmed stays in R2; the phone keeps retrying, so that is rare.
+export const sendVideo = route(driver, async (req, res) => {
+  const b = req.body || {};
+  const bad = (error) => res.status(400).json({ error });
+  if (!r2Ready()) return res.status(503).json({ error: "Videos are not set up yet" });
+  const p = await me(req.user);
+  const c = await db.prepare("SELECT id, video FROM driver_claims WHERE id = ? AND payee_id = ?").get(Number(req.params.id) || 0, p?.id ?? 0);
+  if (!c || c.video) return res.json({ done: true });
+  if (!b.key) {
+    const ext = { "video/mp4": "mp4", "video/webm": "webm" }[b.type];
+    if (!ext || !Number.isInteger(b.size) || b.size < 1 || b.size > VIDEO_BYTES) return bad("The video is not right. Record it again");
+    const key = `claims/${c.id}-${randomUUID()}.${ext}`;
+    return res.json({ key, url: r2Url("PUT", key, { headers: { "content-type": b.type, "content-length": b.size } }) });
+  }
+  if (!new RegExp(`^claims/${c.id}-[0-9a-f-]{36}\\.(mp4|webm)$`).test(b.key) || !(await r2Head(b.key))) return bad("The video did not arrive. Send it again");
+  const num = (v) => (Number.isFinite(v) ? v : null);
+  const info = JSON.stringify({ at: num(b.at), lat: num(b.lat), lng: num(b.lng), accuracy: num(b.accuracy), secs: num(b.secs) });
+  await db.prepare("UPDATE driver_claims SET video = ?, video_info = ? WHERE id = ? AND video IS NULL").run(b.key, info, c.id);
+  after(dropOldVideos);
+  res.json({ done: true });
+});
+
+// Runs after each new video, so no timer is needed.
+async function dropOldVideos() {
+  const old = await db.prepare(
+    `SELECT id, video FROM driver_claims WHERE video IS NOT NULL AND created_at < ? AND (paid_on IS NOT NULL OR status = 'rejected') ORDER BY id LIMIT 20`
+  ).all(new Date(Date.now() - VIDEO_DAYS * 864e5).toISOString().slice(0, 10));
+  for (const c of old) if (await r2Delete(c.video)) await db.prepare("UPDATE driver_claims SET video = NULL WHERE id = ?").run(c.id);
+}
 
 // One of his own photos (kind: claim | claim_receipt | claim_qr), for /api/driver/photo.
 export async function claimPhoto(user, kind, id) {
@@ -107,6 +144,13 @@ export const photos = route(office, async (req, res) => {
   const r = await db.prepare("SELECT c.photo, c.receipt, c.qr, e.payment_photo AS pay_proof FROM driver_claims c LEFT JOIN expenses e ON e.id = c.expense_id WHERE c.id = ?").get(req.params.id);
   if (!r) return res.status(404).json({ error: "Not found" });
   res.json(r);
+});
+
+// GET /api/claims/:id/video → { url, at, lat, lng, accuracy, secs }; the link works for an hour.
+export const video = route(office, async (req, res) => {
+  const c = await db.prepare("SELECT video, video_info FROM driver_claims WHERE id = ?").get(req.params.id);
+  if (!c?.video) return res.status(404).json({ error: "No video here" });
+  res.json({ ...JSON.parse(c.video_info), url: r2Url("GET", c.video, { seconds: 3600 }) });
 });
 
 // PATCH /api/claims/:id { action: "approve", amount, office_note } | { action: "reject", office_note } | { action: "reopen" }

@@ -605,6 +605,9 @@ CREATE TABLE IF NOT EXISTS driver_claims (
 CREATE INDEX IF NOT EXISTS driver_claims_payee_id ON driver_claims (payee_id);
 -- Shop's UPI QR: the office often pays the shop directly instead of the driver.
 ALTER TABLE driver_claims ADD COLUMN IF NOT EXISTS qr text;
+-- Video of the spend: video = its name in Cloudflare R2; video_info = 'coming' (the phone is still sending it), then JSON { at, lat, lng, accuracy, secs }.
+ALTER TABLE driver_claims ADD COLUMN IF NOT EXISTS video text;
+ALTER TABLE driver_claims ADD COLUMN IF NOT EXISTS video_info text;
 ALTER TABLE driver_claims ENABLE ROW LEVEL SECURITY;
 -- Diesel of one round trip (src/lib/diesel.js): litres given, and once finished what was used and the saving paid to the driver.
 CREATE TABLE IF NOT EXISTS diesel_trips (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, ClipboardPaste, Copy, Download, Wallet, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
+import { BadgeCheck, ClipboardPaste, Copy, Download, CirclePlay, Wallet, Image as ImageIcon, QrCode, Share2, ImagePlus, Loader2, MapPin, Smartphone, TriangleAlert, X } from "lucide-react";
 import { api } from "../lib/api";
 import Skeleton from "../components/Skeleton";
 import { useAuth } from "../lib/AuthContext";
@@ -150,6 +150,8 @@ function Claim({ c, full, onPhotos }) {
           <span>{fmtDate(c.spent_on)}{full && (c.lr_no ? ` · ${c.lr_no} to ${c.to_location}` : " · No trip")}</span>
           <span className={`font-semibold ${tone}`}>{state}</span>
           <button onClick={() => onPhotos()} className={link}><ImageIcon className="w-3.5 h-3.5" /> {c.has_receipt ? "Photo + receipt" : "Photo"}</button>
+          {c.has_video && <button onClick={() => onPhotos("video")} className={`${link} !text-[#be123c]`}><CirclePlay className="w-3.5 h-3.5" /> Video</button>}
+          {c.video_coming && <span className="font-semibold text-[#a16207]">Video coming…</span>}
           {c.has_qr && <button onClick={() => onPhotos("qr")} className={`${link} !text-[#7c3aed]`}><QrCode className="w-3.5 h-3.5" /> Shop QR</button>}
           {c.has_pay_proof && <button onClick={() => onPhotos("pay")} className={`${link} !text-emerald-700`}><BadgeCheck className="w-3.5 h-3.5" /> Payment SS</button>}
           <a href={mapLink(c)} target="_blank" rel="noreferrer" className={link}><MapPin className="w-3.5 h-3.5" /> Map</a>
@@ -406,7 +408,7 @@ function Photos({ c, start = "photo", onClose }) {
   useEffect(() => {
     api.claims.photos(c.id).then(setD).catch((e) => setError(e.message));
   }, [c.id]);
-  const shots = d ? [["photo", "Live photo", d.photo], ["receipt", "Receipt", d.receipt], ...(c.has_qr ? [["qr", "Shop QR", d.qr]] : []), ...(c.paid_on ? [["pay", "Our payment", d.pay_proof]] : [])] : [];
+  const shots = d ? [["photo", "Live photo", d.photo], ...(c.has_video ? [["video", "Video", true]] : []), ["receipt", "Receipt", d.receipt], ...(c.has_qr ? [["qr", "Shop QR", d.qr]] : []), ...(c.paid_on ? [["pay", "Our payment", d.pay_proof]] : [])] : [];
   const [, name, src] = shots.find(([k]) => k === pick) || [];
   return (
     <Modal title={`${claimLabel(c.kind)} · ${c.driver}`} onClose={onClose} wide>
@@ -422,18 +424,45 @@ function Photos({ c, start = "photo", onClose }) {
               </button>
             ))}
           </div>
+          {pick === "video" ? <ClaimVideo id={c.id} /> : <>
           <div className={`rounded-md bg-surface-container ${zoom ? "max-h-[70dvh] overflow-auto" : ""}`}>
             <img src={src} alt={name} onClick={() => setZoom(!zoom)}
               className={zoom ? "max-w-none w-[200%] cursor-zoom-out" : "w-full max-h-[70dvh] object-contain cursor-zoom-in"} />
           </div>
           {pick === "qr" && <ShareQr qr={src} c={c} />}
           <p className="text-[12px] text-ink-mute">{zoom ? "Tap the picture again to fit it" : "Tap the picture to zoom in"}</p>
+          </>}
           <a href={mapLink(c)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-10 text-[14px] font-semibold text-primary">
             <MapPin className="w-4 h-4" /> See the place on the map (within {Math.round(c.accuracy)} m)
           </a>
         </div>
       )}
     </Modal>
+  );
+}
+
+function ClaimVideo({ id }) {
+  const [v, setV] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.claims.video(id).then(setV).catch((e) => setError(e.message));
+  }, [id]);
+  if (!v) return <p className="py-10 text-center text-sm text-ink-mute">{error || "Loading…"}</p>;
+  // A phone's recording has no length written in it; jumping to the end makes the player find it, so its bar works.
+  const findLength = ({ target: el }) => {
+    if (el.duration !== Infinity) return;
+    el.ondurationchange = () => ((el.ondurationchange = null), (el.currentTime = 0));
+    el.currentTime = 1e7;
+  };
+  return (
+    <>
+      <video src={v.url} controls autoPlay playsInline onLoadedMetadata={findLength} onError={() => setError("This video can't be played here. Close it and open it again.")} className="w-full max-h-[70dvh] rounded-md bg-black" />
+      {error && <p className="text-error text-[13px]">{error}</p>}
+      <p className="text-[13px] text-ink-secondary">
+        Recorded {new Date(v.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}
+        {v.lat != null && <> · <a href={mapLink(v)} target="_blank" rel="noreferrer" className="font-semibold text-primary">Place of the video</a></>}
+      </p>
+    </>
   );
 }
 

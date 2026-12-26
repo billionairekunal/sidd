@@ -230,6 +230,9 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Driver spends / "advance"** (`driver_claims`, `src/server/routes/claims.js`): grease, puncture, emergency money a
   driver paid himself. Driver: Maintenance tabs → `LiveCamera.jsx` (in-app photo only, GPS required) → pending. Office:
   Maintenance → Driver payments: approve / cut / reject, pay when the trip is Delivered → one `expenses` row each. Not part of salary.
+  Optional video (30 s, in-app camera only): file in Cloudflare R2 (`src/server/r2.js`, env `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+  `R2_BUCKET`; without them the button is hidden), its name in `driver_claims.video`. The spend is saved first; the phone keeps the video (`src/lib/videoQueue.js`)
+  and `VideoSender.jsx` uploads it by a signed link. Office plays it by a 1-hour link. Deleted after 183 days once paid / refused.
 - **Attendance** (`src/lib/attendance.js` = rules, check `node src/lib/attendance.check.mjs`; `src/server/routes/attendance.js`): office
   staff check in / out with a live selfie (`LiveCamera selfie`) inside an office circle; the server judges place and time. Staff screen
   `/my-attendance`; office `/attendance` (Day, Month, Settings). Role `staff` = attendance-only login (Employees → Login); `dispatcher`

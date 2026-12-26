@@ -2,16 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, CheckCircle2, MapPin, QrCode, ReceiptText, X } from "lucide-react";
+import { Camera, CheckCircle2, MapPin, QrCode, ReceiptText, Video, X } from "lucide-react";
 import { api } from "../lib/api";
 import { compressPhoto } from "../lib/image";
 import { parseUpi, readQr } from "../lib/upi";
-import { CLAIM_KINDS, claimLabel, mapLink } from "../lib/claims";
+import { CLAIM_KINDS, VIDEO_BYTES, VIDEO_SECONDS, claimLabel, mapLink } from "../lib/claims";
+import { keepVideo } from "../lib/videoQueue";
 import { rupees } from "../lib/expenses";
 import { fmtDate } from "../lib/papers";
 import LiveCamera from "../components/LiveCamera";
 
-const blank = () => ({ client_id: crypto.randomUUID(), amount: "", note: "", lr_id: "", shot: null, receipt: null, qr: null });
+const blank = () => ({ client_id: crypto.randomUUID(), amount: "", note: "", lr_id: "", shot: null, receipt: null, qr: null, video: null });
 
 // Grease / Puncture / Emergency: money the driver paid himself, to get back after the trip.
 // One form for all three, so changing the tab keeps what was filled.
@@ -20,7 +21,8 @@ export default function DriverClaim({ kind }) {
   const [f, setF] = useState(blank);
   const [trips, setTrips] = useState([]);
   const [truck, setTruck] = useState("");
-  const [cam, setCam] = useState(false);
+  const [cam, setCam] = useState(false); // true = photo, "video"
+  const [canVideo, setCanVideo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
@@ -34,6 +36,7 @@ export default function DriverClaim({ kind }) {
       .then((d) => {
         setTrips(d.trips);
         setTruck(d.vehicle_no || "");
+        setCanVideo(!!d.video && "MediaRecorder" in window && "caches" in window);
       })
       .catch((e) => setError(e.message));
     // Wake the GPS now, so the location is ready by the time he opens the camera.
@@ -66,8 +69,11 @@ export default function DriverClaim({ kind }) {
     setBusy(true);
     setError("");
     try {
-      const { shot, ...rest } = f;
-      setDone(await api.driver.submitClaim({ ...rest, ...shot, kind, amount: Number(f.amount), lr_id: f.lr_id || null }));
+      const { shot, video, ...rest } = f;
+      const saved = await api.driver.submitClaim({ ...rest, ...shot, kind, amount: Number(f.amount), lr_id: f.lr_id || null, has_video: !!video });
+      // The money request is safe now; the video follows by itself (VideoSender).
+      if (video) await keepVideo(saved.id, (({ url, ...v }) => v)(video)).catch(() => setError("The phone has no space for the video. Only the photo was sent."));
+      setDone(saved);
     } catch (e) {
       // fetch throws TypeError when there's no network
       setError(e instanceof TypeError ? "No internet. Nothing is lost. Keep this page open and tap Send again when you get network." : e.message);
@@ -87,12 +93,14 @@ export default function DriverClaim({ kind }) {
           {claimLabel(done.kind)}
           {done.lr_no ? ` · Trip ${done.lr_no}` : ""}
         </p>
+        {error && <p className="mt-3 text-[13.5px] font-semibold text-[#991b1c]">{error}</p>}
         <p className="mt-3 text-[13.5px] text-ink-mute">You will get this money after the trip, when the office approves it.</p>
         <div className="grid grid-cols-2 gap-3 mt-7 w-full">
           <button
             onClick={() => {
               setF({ ...blank(), lr_id: f.lr_id });
               setShop(null);
+              setError("");
               setDone(null);
             }}
             className="h-12 rounded-2xl bg-white border border-hairline text-ink-secondary font-bold"
@@ -143,6 +151,25 @@ export default function DriverClaim({ kind }) {
           </button>
         )}
       </div>
+
+      {canVideo && (
+        <div>
+          <span className={label}>Video (if needed)</span>
+          {f.video ? (
+            <div className="rounded-2xl overflow-hidden border-2 border-emerald-400/70 bg-white">
+              <video src={f.video.url} controls playsInline className="w-full max-h-[34vh] bg-[#0f2a35]" />
+              <div className="flex items-center justify-between gap-2 pl-3 pr-2 py-2">
+                <button onClick={() => set({ video: null })} className="h-10 px-2 text-[13.5px] font-semibold text-error">Remove</button>
+                <button onClick={() => setCam("video")} className="h-10 px-4 rounded-xl border border-hairline text-[13.5px] font-semibold text-ink-secondary">Record again</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={() => setCam("video")} className="w-full h-14 rounded-2xl bg-white border-2 border-dashed border-[#c9d7de] text-primary text-[14.5px] font-bold flex items-center justify-center gap-2">
+              <Video className="w-5 h-5" /> Record video ({VIDEO_SECONDS} seconds)
+            </button>
+          )}
+        </div>
+      )}
 
       <AddPhoto label="Receipt or payment proof (if you have it)" button="Add receipt" icon={ReceiptText} value={f.receipt}
         onPick={(file) => addPhoto("receipt", file)} onRemove={() => set({ receipt: null })} />
@@ -197,9 +224,12 @@ export default function DriverClaim({ kind }) {
       {cam && (
         <LiveCamera
           label={truck}
+          video={cam === "video"}
           onClose={() => setCam(false)}
           onShot={(shot) => {
-            set({ shot });
+            if (cam !== "video") set({ shot });
+            else if (shot.blob.size > VIDEO_BYTES) setError("The video is too big. Record a shorter one.");
+            else set({ video: { ...shot, url: URL.createObjectURL(shot.blob) } });
             setCam(false);
           }}
         />

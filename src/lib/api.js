@@ -309,6 +309,7 @@ export const api = {
     diesel: () => request("/driver/diesel"),
     claims: () => request("/driver/claims"),
     submitClaim: (payload) => request("/driver/claims", { method: "POST", body: payload }),
+    claimVideo: (id, payload) => request(`/driver/claims/${id}/video`, { method: "POST", body: payload }),
     cancelClaim: (id) => request(`/driver/claims/${id}`, { method: "DELETE" }),
   },
   attendance: {
@@ -345,6 +346,7 @@ export const api = {
   claims: {
     list: () => request("/claims"),
     photos: (id) => request(`/claims/${id}/photo`),
+    video: (id) => request(`/claims/${id}/video`),
     decide: (id, payload) => request(`/claims/${id}`, { method: "PATCH", body: payload }),
     pay: (payload) => request("/claims/pay", { method: "POST", body: payload }),
   },

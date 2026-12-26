@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, LocateFixed, SwitchCamera, TriangleAlert, X } from "lucide-react";
 import { compressPhoto } from "../lib/image";
-import { MAX_ACCURACY } from "../lib/claims";
+import { MAX_ACCURACY, VIDEO_SECONDS } from "../lib/claims";
 import useFaceCheck from "./useFaceCheck";
 
 const CAM_ERROR = {
@@ -18,7 +18,8 @@ const CAM_ERROR = {
 // selfie: front camera and a small photo, for attendance. judge(spot) → { ok, wait, text }: whether this place is fine.
 // face: no button; it takes the photo itself after a face check, and adds `face` to onShot. place=false: no location
 // (the office saving someone's face), with a button to switch cameras.
-export default function LiveCamera({ label, onShot, onClose, selfie = false, front: startFront = selfie, face = false, place = true, judge, title = "Click live photo", hint = "Show the work and the truck clearly" }) {
+// video: records up to VIDEO_SECONDS with sound instead of a photo; onShot({ blob, at, secs, lat, lng, accuracy }).
+export default function LiveCamera({ label, onShot, onClose, selfie = false, front: startFront = selfie, face = false, place = true, judge, video = false, title = video ? "Record video" : "Click live photo", hint = "Show the work and the truck clearly" }) {
   const videoRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [camError, setCamError] = useState("");
@@ -27,6 +28,8 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
   const [busy, setBusy] = useState(false);
   const [tries, setTries] = useState(0);
   const [front, setFront] = useState(startFront);
+  const recorder = useRef(null);
+  const [secs, setSecs] = useState(null); // recording: seconds so far
 
   useEffect(() => {
     let off = false;
@@ -36,9 +39,10 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
     setReady(false);
     const media = navigator.mediaDevices;
     if (!media?.getUserMedia) setCamError("This phone can't open the camera here. Please open the app in Chrome (or Safari on iPhone).");
-    else
-      media
-        .getUserMedia({ audio: false, video: { facingMode: { ideal: front ? "user" : "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+    else {
+      const open = (audio) => media.getUserMedia({ audio, video: { facingMode: { ideal: front ? "user" : "environment" }, ...(video ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } }) } });
+      open(video)
+        .catch((e) => (video ? open(false) : Promise.reject(e))) // microphone blocked: a video without sound
         .then((s) => {
           if (off) return s.getTracks().forEach((t) => t.stop());
           stream = s;
@@ -46,6 +50,7 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
           videoRef.current.play().catch(() => {});
         })
         .catch((e) => !off && setCamError(CAM_ERROR[e.name] || "Couldn't open the camera. Tap Try again."));
+    }
 
     let watch;
     if (!place) setSpot(null);
@@ -76,10 +81,43 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
     }
     return () => {
       off = true;
+      if (recorder.current) recorder.current.onstop = null; // closed while recording
       stream?.getTracks().forEach((t) => t.stop());
       if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     };
   }, [tries, front, place]);
+
+  useEffect(() => {
+    if (secs === null) return;
+    if (secs >= VIDEO_SECONDS) return stop();
+    const t = setTimeout(() => setSecs(secs + 1), 1000);
+    return () => clearTimeout(t);
+  }, [secs]);
+  function stop() {
+    if (recorder.current?.state === "recording") recorder.current.stop();
+  }
+  function record() {
+    try {
+      const at = spot;
+      const start = Date.now();
+      // MP4 plays on every phone and computer; older phones can only make WebM.
+      const mimeType = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp8,opus", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
+      const r = new MediaRecorder(videoRef.current.srcObject, { mimeType, videoBitsPerSecond: 1_200_000, audioBitsPerSecond: 48_000 });
+      const parts = [];
+      r.ondataavailable = (e) => e.data.size && parts.push(e.data);
+      r.onstop = () => {
+        const blob = new Blob(parts, { type: (r.mimeType || mimeType).split(";")[0] });
+        if (blob.size) return onShot({ blob, at: start, secs: Math.round((Date.now() - start) / 1000), ...at });
+        setSecs(null);
+        setCamError("Couldn't record the video. Tap Try again.");
+      };
+      recorder.current = r;
+      r.start(1000);
+      setSecs(0);
+    } catch {
+      setCamError("This phone can't record video here. Send the photo only.");
+    }
+  }
 
   const verdict = spot && judge?.(spot);
   const vague = spot && (verdict ? !!verdict.wait : spot.accuracy > MAX_ACCURACY);
@@ -135,6 +173,11 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
       </div>
       <div className="relative flex-1 min-h-0">
         <video ref={videoRef} autoPlay playsInline muted onLoadedMetadata={() => setReady(true)} className={`w-full h-full object-contain ${selfie && front ? "-scale-x-100" : ""}`} />
+        {secs !== null && (
+          <p role="timer" className="absolute bottom-3 left-1/2 -translate-x-1/2 h-11 px-5 rounded-[999px] bg-red-600 text-[18px] font-extrabold tabular-nums flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-[999px] bg-white animate-pulse" /> 0:{String(secs).padStart(2, "0")} / 0:{VIDEO_SECONDS}
+          </p>
+        )}
         {!error && place && (
           <p className={`absolute top-2 left-1/2 -translate-x-1/2 h-9 px-4 rounded-[999px] text-[13px] font-semibold whitespace-nowrap flex items-center gap-2 ${ok ? "bg-emerald-600" : wrongPlace ? "bg-red-600" : "bg-black/70"}`}>
             {ok ? <CheckCircle2 className="w-4 h-4" /> : wrongPlace ? <TriangleAlert className="w-4 h-4" /> : <LocateFixed className="w-4 h-4 animate-pulse" />}
@@ -160,7 +203,12 @@ export default function LiveCamera({ label, onShot, onClose, selfie = false, fro
             </div>
           </>
         )}
-        {!face && <button type="button" onClick={() => shoot(videoRef.current)} disabled={!ok || busy || !!error} aria-label="Click photo" className="w-[76px] h-[76px] rounded-[999px] border-4 border-white p-1.5 disabled:opacity-35">
+        {video && (
+          <button type="button" onClick={secs === null ? record : stop} disabled={secs === null ? !ok || !!error : secs < 2} aria-label={secs === null ? "Start recording" : "Stop recording"} className="w-[76px] h-[76px] rounded-[999px] border-4 border-white flex items-center justify-center disabled:opacity-35">
+            <span className={`block bg-red-600 transition-all ${secs === null ? "w-[56px] h-[56px] rounded-[999px]" : "w-8 h-8 rounded-lg"}`} />
+          </button>
+        )}
+        {!face && !video && <button type="button" onClick={() => shoot(videoRef.current)} disabled={!ok || busy || !!error} aria-label="Click photo" className="w-[76px] h-[76px] rounded-[999px] border-4 border-white p-1.5 disabled:opacity-35">
           <span className={`block w-full h-full rounded-[999px] bg-white ${busy ? "animate-pulse" : ""}`} />
         </button>}
         <p className="text-[12.5px] text-white/75 px-6 text-center">

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleDot, Droplets, Siren } from "lucide-react";
+import { CircleDot, Droplets, Siren, Video } from "lucide-react";
 import { claimLabel, claimValue } from "../lib/claims";
 import { fmtDate } from "../lib/papers";
 import { rupees } from "../lib/expenses";
@@ -40,6 +40,7 @@ export default function ClaimLine({ c, onCancel }) {
           <LogPhoto kind="claim" id={c.id} />
           {c.has_receipt && <LogPhoto kind="claim_receipt" id={c.id} label="Receipt" />}
           {c.has_qr && <LogPhoto kind="claim_qr" id={c.id} label="Shop QR" />}
+          {c.has_video && <span className="h-10 px-1 text-emerald-700 text-[12.5px] font-semibold flex items-center gap-1.5"><Video className="w-4 h-4" /> Video sent</span>}
           {onCancel && c.status === "pending" && (
             <button onClick={() => onCancel(c)} className="h-10 px-3 rounded-lg text-error text-[12.5px] font-semibold">
               Cancel
