@@ -84,6 +84,8 @@ export const DECLARATION =
 // Can this truck go on a new trip? Local trucks make many trips a day, so one that is on a trip can be picked again.
 // ret = a Returnable LR: the truck loads it where it has just unloaded, so its first LR is often still In Transit.
 export const truckFree = (v, ret = false) => v.status === "Available" || ((ret || v.category === "local") && v.status === "In Transit");
+// Another truck (its category) for a booking whose LR is made: like the truck now, or of the LR's own type; any for a Returnable LR.
+export const fitsLr = (b, category) => [b.category, b.lr_category].includes(category) || b.lr_category === "returnable";
 // Its running LRs, for the lists: "on trip now, LR 05" (trips = LR numbers, newest first).
 export const tripNote = (t) => (t?.trips?.length ? `on trip now, LR ${t.trips[0]}${t.trips.length > 1 ? ` +${t.trips.length - 1}` : ""}` : "");
 

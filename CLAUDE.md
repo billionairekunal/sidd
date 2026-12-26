@@ -218,7 +218,7 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Truck Booking** (`/bookings`, Office + LR Creator; lists every truck, also ones on a trip now, only already booked ones can't be picked; `src/server/routes/bookings.js`, emails `bookingMail.js`): clients that need our
   LR no., truck and driver BEFORE their invoice / e-way bill. The page shows "Next LR No." ＋/− trucks → each gets the next number of the normal LR
   series (a cancelled booking's number is reused); LRs made meanwhile take the numbers after it. "Scan invoice & make LR" on a booking opens `/lrs/new?booking=<id>` + a free truck + driver (truck's own driver, another driver, or "someone else": replacement name + mobile;
-  `driver_id` stays who is paid). One email to the `books` people of LR email (same ON/OFF). New LR finds an open booking by the truck
+  `driver_id` stays who is paid). There the top asks Local / Line / Returnable (`BookTypes`): a booked truck may make any of them (number, truck, driver stay; routes follow the type). One email to the `books` people of LR email (same ON/OFF). New LR finds an open booking by the truck
   (scanned e-way bill Part B or picked) and takes its number / driver (`lrs.driver_name/phone` override the payee on every print).
   "Change truck / driver" until "Truck left" (or the LR leaves In Transit): moves the LR + truck statuses, logs
   `truck_booking_changes`, emails BEFORE → AFTER (+ revised LR PDF once the LR exists).

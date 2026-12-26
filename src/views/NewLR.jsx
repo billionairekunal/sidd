@@ -51,6 +51,7 @@ const ITEM_COLS = [
 ];
 // Line trips are for SXL or MXL trucks only (axle); other trips for any truck.
 const fits = (r, truck) => !r.axle || (truck && axleOf(truck.vehicle_type) === r.axle);
+const BOOK_TYPES = ["local", "line", "returnable"]; // LRs our own booked truck can make
 const typeOf = (f) => lrType(f.category, f.category === "transporter" ? f.transporterKind : f.otherKind);
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -297,7 +298,7 @@ export default function NewLR() {
   const availableVehicles = useMemo(
     () =>
       vehicles.filter(
-        (v) => v.category === form.category && (v.category === "line" || truckFree(v) || String(v.id) === form.vehicleId) // Line: every truck, busy ones say so
+        (v) => String(v.id) === form.vehicleId || (v.category === form.category && (v.category === "line" || truckFree(v))) // Line: every truck, busy ones say so
       ),
     [vehicles, form.vehicleId, form.category]
   );
@@ -332,11 +333,24 @@ export default function NewLR() {
     setForm((f) => {
       if (typeOf(f) === type) return f;
       const v = vehicles.find((x) => String(x.id) === f.vehicleId);
-      const keep = category !== "transporter" && f.category !== "transporter" && !(v && v.category !== category);
+      // A booked truck stays for every type our own trucks can do ("" = back at the type list).
+      const keep = booking ? ["", ...BOOK_TYPES].includes(category) && !kind : category !== "transporter" && f.category !== "transporter" && !(v && v.category !== category);
       return { ...f, category, transporterKind, otherKind, vehicleId: keep ? f.vehicleId : "", transporterId: "", transporterRateId: "" };
     });
   }
   const type = typeOf(form);
+  // Another LR type for the booked truck: its routes are other ones, so the route is found again.
+  function pickBookType(t) {
+    byHand("vehicleId"); // a next photo must not switch the type back
+    if (t === type) return;
+    setRoute({ id: "", how: "auto" });
+    setCategory(t);
+  }
+  // Without the booking the truck makes only LRs of its own type again.
+  function dropBooking() {
+    setSkipBooking(booking.id);
+    if (form.category !== "returnable") pickBookType(booking.category);
+  }
   // Transporters of the chosen kind (Local or Line).
   const ofKind = (transporters || []).filter((t) => t.kind === (form.transporterKind || "local"));
 
@@ -595,7 +609,12 @@ export default function NewLR() {
     <div className="flex-1 flex flex-col">
       <OfficeHeader />
       <div className="p-lg md:p-xxl space-y-xl max-w-5xl">
-      {form.category && <TypeStrip type={type} onBack={isTransporterUser ? null : () => setCategory("")} />}
+      {form.category && booking ? (
+        <BookTypes type={type} onPick={pickBookType} onBack={() => setCategory("")} />
+      ) : (
+        form.category && <TypeStrip type={type} onBack={isTransporterUser ? null : () => setCategory("")} />
+      )}
+      {form.category && booking && <BookingNote b={booking} onSkip={dropBooking} />}
 
       {!form.category ? (
         <>
@@ -604,12 +623,10 @@ export default function NewLR() {
           {bookings.length > 0 && <BookingPicker list={bookings} onPick={(b) => (setError(""), pickBooking(b))} />}
         </>
       ) : form.category === "returnable" ? (
-        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} outside={form.otherKind || false} />
+        <ReturnableLR vehicles={vehicles} clients={clients} crew={crew} extras={extras} outside={form.otherKind || false} booking={form.otherKind ? null : booking} />
       ) : (
       <>
       {error && !vehicles.length && <p className="text-error bg-error-container/40 px-md py-sm rounded-lg">{error}</p>}
-
-      {booking && <BookingNote b={booking} onSkip={() => setSkipBooking(booking.id)} />}
 
       <form onSubmit={handleSubmit} className="space-y-lg">
 
@@ -1190,6 +1207,41 @@ function TypeStrip({ type, onBack }) {
       </span>
       <p className="min-w-0 text-[22px] md:text-[26px] font-extrabold leading-tight tracking-wide uppercase">{c.label}</p>
     </div>
+  );
+}
+
+// A booked truck: pick the LR type at the top; number, truck and driver stay, the routes follow the type.
+function BookTypes({ type, onPick, onBack }) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={onBack} aria-label="Back" title="Back" className="w-11 h-11 rounded-[999px] bg-white border border-hairline text-primary flex items-center justify-center shrink-0 active:scale-95 transition">
+          <ArrowLeft className="w-6 h-6" strokeWidth={2.5} />
+        </button>
+        <h2 id="book-type" className="text-lg font-semibold text-ink-secondary">Which LR for this truck?</h2>
+      </div>
+      <div role="radiogroup" aria-labelledby="book-type" className="grid grid-cols-3 gap-2 sm:gap-4">
+        {BOOK_TYPES.map(typeInfo).map((c) => {
+          const on = c.value === type;
+          return (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onPick(c.value)}
+              className={`relative min-h-[104px] rounded-[20px] border-[2.5px] px-1 py-3 flex flex-col items-center justify-center gap-2 active:scale-[0.98] transition ${c.tile} ${on ? "!border-primary shadow-[0_6px_14px_-8px_rgb(30_60_140/0.5)]" : "opacity-70"}`}
+            >
+              {on && <CircleCheck className="absolute top-1.5 right-1.5 w-6 h-6 text-white fill-primary" strokeWidth={2.2} />}
+              <span className={`w-12 h-11 rounded-[14px] flex items-center justify-center ${c.tileIcon}`}>
+                <c.Icon className="w-7 h-7" strokeWidth={2.2} />
+              </span>
+              <span className="text-[15px] sm:text-[19px] leading-tight font-extrabold text-ink-secondary">{c.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

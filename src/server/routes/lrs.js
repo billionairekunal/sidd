@@ -545,7 +545,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   }
   // Truck Booking: the LR takes the booked LR no., truck and driver.
   let booking = null;
-  if (bookingId && !isTransporter && !ret) {
+  if (bookingId && !isTransporter) {
     booking = await db.prepare("SELECT * FROM truck_bookings WHERE id = ?").get(Number(bookingId));
     if (!booking || booking.status !== "booked") return res.status(409).json({ error: "This truck booking already has an LR (or was cancelled). Reload the page." });
     if (Number(vehicleId) !== booking.vehicle_id) return res.status(400).json({ error: "The truck is not the booked truck. Pick the booked truck or remove the booking." });
@@ -556,7 +556,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (v.status === "Sold") return res.status(400).json({ error: `${v.vehicle_no} is sold — pick another vehicle` });
     if (ret) {
       if (!["local", "line"].includes(v.category)) return res.status(400).json({ error: "Pick one of our own trucks" });
-    } else if (v.category !== category) {
+    } else if (v.category !== category && !(booking && [v.category, category].every((x) => ["local", "line"].includes(x)))) { // a booked truck: Local or Line, as picked
       return res.status(400).json({ error: `${v.vehicle_no} is a ${v.category} vehicle — pick a ${category} vehicle for a ${category} LR` });
     }
   }

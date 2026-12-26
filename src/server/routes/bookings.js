@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
-import { truckFree } from "../../lib/lrFields.js";
+import { fitsLr, truckFree } from "../../lib/lrFields.js";
 
 // Truck Booking (see truck_bookings in db.js): the client gets our LR no., truck and driver first, then
 // sends the invoice + e-way bill; New LR finds the booking by the truck and uses its number and driver.
@@ -111,7 +111,7 @@ export async function crew() {
 }
 
 const LIST_SQL = `
-  SELECT b.*, v.vehicle_no, v.category, l.status AS lr_status,
+  SELECT b.*, v.vehicle_no, v.category, l.status AS lr_status, l.category AS lr_category,
          COALESCE((SELECT json_agg(c ORDER BY c.id DESC) FROM truck_booking_changes c WHERE c.booking_id = b.id), '[]') AS changes
     FROM truck_bookings b JOIN vehicles v ON v.id = b.vehicle_id LEFT JOIN lrs l ON l.id = b.lr_id`;
 const canChange = (b) => b.status === "booked" || (b.status === "lr" && b.lr_status === "In Transit");
@@ -198,8 +198,8 @@ export const change = route(who, async (req, res) => {
   if (vehicleId === b.vehicle_id && d.driver_name === b.driver_name && d.driver_phone === b.driver_phone && d.driver_id === b.driver_id) {
     return res.status(400).json({ error: "Nothing changed." });
   }
-  if (b.lr_id && nv?.category !== b.category) {
-    return res.status(400).json({ error: `The LR is a ${b.category} LR — pick a ${b.category} truck.` });
+  if (b.lr_id && !fitsLr(b, nv?.category)) {
+    return res.status(400).json({ error: `The LR is a ${b.lr_category} LR — pick a ${b.lr_category} truck.` });
   }
   let changeId;
   try {

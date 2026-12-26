@@ -24,10 +24,11 @@ const PAIRS = [["consignorName", "consigneeName"], ["consignorAddress", "consign
 // props come from NewLR.jsx: trucks, clients, crew (drivers) and Office's New LR settings (extras).
 // outside = a truck we don't have, so its owner, number and driver are typed: "returnable" = Returnable Other (market truck),
 // "transporter" = Returnable Other Line Transporter (a line transporter's truck).
+// booking = a booked truck (Truck Booking): its LR no., truck and driver are used.
 const OUT = ["otherCompany", "otherVehicleNo", "otherDriverName", "otherDriverPhone"];
-export default function ReturnableLR({ vehicles, clients, crew, extras, outside = false }) {
+export default function ReturnableLR({ vehicles, clients, crew, extras, outside = false, booking = null }) {
   const router = useRouter();
-  const [form, setForm] = useState({ ...Object.fromEntries([...FIELDS, ...OUT].map((k) => [k, ""])), vehicleId: "", lrDate: today(), remarks: "Returnable Material" });
+  const [form, setForm] = useState({ ...Object.fromEntries([...FIELDS, ...OUT].map((k) => [k, ""])), vehicleId: booking ? String(booking.vehicle_id) : "", lrDate: today(), remarks: "Returnable Material" });
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // outside trucks used before
   useEffect(() => {
     if (outside) api.lrs.others().then(setOthers).catch(() => {});
@@ -43,7 +44,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
   const [route, setRoute] = useState(""); // "" = found by itself, "none", or a route id
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const hand = useRef(new Set()); // boxes filled by hand: a photo never changes them
+  const hand = useRef(new Set(booking ? ["vehicleId"] : [])); // boxes filled by hand: a photo never changes them
   const formRef = useRef(form);
   formRef.current = form;
 
@@ -54,9 +55,9 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
     setForm((f) => ({ ...f, consigneeName: home.name, consigneeAddress: home.address || "", consigneeGstin: home.gstin || "", toLocation: f.toLocation || extras.from || "" }));
   }, [home, extras.from]);
 
-  const trucks = vehicles.filter((v) => (v.category === "local" || v.category === "line") && (truckFree(v, true) || String(v.id) === form.vehicleId));
+  const trucks = vehicles.filter((v) => booking ? v.id === booking.vehicle_id : (v.category === "local" || v.category === "line") && (truckFree(v, true) || String(v.id) === form.vehicleId));
   const truck = vehicles.find((v) => String(v.id) === form.vehicleId);
-  const crewTruck = crew?.trucks.find((t) => String(t.id) === form.vehicleId);
+  const crewTruck = !booking && crew?.trucks.find((t) => String(t.id) === form.vehicleId);
   const driverNow = driver || (crewTruck && ownDriver(crewTruck, crew.drivers));
 
   // Billing: only the receiving company's return loads ("Chennai → …"). Local trucks' returns are paid by the 1-in-4 rule.
@@ -164,6 +165,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
         invoiceDate: docDate, // saved as the document's date
         ...(outside ? { otherKind: outside, vehicleId: null, driverName: otherDriverName, driverPhone: otherDriverPhone } : { vehicleId: Number(form.vehicleId) }),
         routeId,
+        bookingId: booking?.id ?? null,
         photos: photos.map((p) => p.src),
         items: rows.map(({ saidToContain, noOfPkgs }) => ({ saidToContain: saidToContain.trim(), noOfPkgs })),
         ...(send ? driverBody(send) : {}),
@@ -211,8 +213,8 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
             placeholder="Select truck"
             options={trucks.map((v) => {
               const t = crew?.trucks.find((x) => x.id === v.id);
-              const name = crew?.drivers.find((p) => p.id === t?.driver_id)?.name || v.driver_name || "no driver";
-              return { value: String(v.id), label: v.vehicle_no, hint: [v.category === "local" ? "Local" : "Line", v.vehicle_type, t?.away ? "no driver now" : name, tripNote(t)].filter(Boolean).join(" · ") };
+              const name = booking?.driver_name || crew?.drivers.find((p) => p.id === t?.driver_id)?.name || v.driver_name || "no driver";
+              return { value: String(v.id), label: v.vehicle_no, hint: [v.category === "local" ? "Local" : "Line", v.vehicle_type, t?.away && !booking ? "no driver now" : name, tripNote(t)].filter(Boolean).join(" · ") };
             })}
           />
         </Field>

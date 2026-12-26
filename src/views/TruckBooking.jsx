@@ -7,7 +7,7 @@ import { api, swr } from "../lib/api";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
-import { tripNote } from "../lib/lrFields";
+import { fitsLr, tripNote } from "../lib/lrFields";
 import DriverPick, { driverBody, ownDriver, pickFor } from "../components/DriverPick";
 import { askConfirm } from "../components/confirm";
 
@@ -369,8 +369,8 @@ function ChangeForm({ b, d, onDone, onCancel }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  // Every truck not booked for another LR (same LR type once the LR is made).
-  const trucks = d.trucks.filter((t) => !b.lr_id || t.category === b.category);
+  // Every truck not booked for another LR (one that fits the LR once it is made).
+  const trucks = d.trucks.filter((t) => !b.lr_id || fitsLr(b, t.category));
 
   async function save() {
     setBusy(true);
