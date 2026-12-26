@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { dieselTrips, withReceipts, savingAmount, tripForReceipt, oddPrice } from "./diesel.js";
+import { fuelQty, dieselTrips, withReceipts, savingAmount, tripForReceipt, oddPrice } from "./diesel.js";
 
 const norms = [
   { id: 1, trip: "Pune to Chennai", destination: "Chennai", axle: "single", diesel_litres: 500 },
@@ -27,4 +27,6 @@ assert.equal(tripForReceipt(trips, "2026-11-30").id, 1);
 assert.equal(tripForReceipt([{ ...trips[0], row: { closed_on: "x" } }, trips[1]], "2026-12-05").id, 4, "never into a finished trip");
 assert.equal(tripForReceipt([], "2026-12-05"), null);
 assert.deepEqual([oddPrice({ litres: 10, amount: 900 }), oddPrice({ litres: 10, amount: 9000 })], [false, true]);
+assert.deepEqual([oddPrice({ litres: 10, amount: 650, fuel_type: "CNG" }), oddPrice({ litres: 10, amount: 650 })], [false, true]);
+assert.deepEqual([fuelQty({ litres: 8.456, fuel_type: "CNG" }), fuelQty({ litres: 60 })], ["8.46 kg", "60 L"]);
 console.log("diesel: ok");

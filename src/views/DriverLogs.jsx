@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Fuel, Wrench, Milestone, Image as ImageIcon } from "lucide-react";
 import { api } from "../lib/api";
+import { fuelQty, isCng } from "../lib/diesel";
 import OfficeHeader from "../components/OfficeHeader";
 import LogPhoto from "../components/LogPhoto";
 import ClaimLine from "../components/ClaimLine";
@@ -45,8 +46,8 @@ export default function DriverLogs() {
                 <li key={`${r.kind}_${r.id}`} className="bg-white rounded-lg border border-hairline p-3.5 flex gap-3">
                   <span className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center shrink-0 text-ink-mute"><Icon className="w-5 h-5" /></span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-semibold text-ink-secondary">{r.kind === "maintenance" ? r.part_name : LABELS[r.kind]}</p>
-                    <p className="text-[12.5px] text-ink-mute">{r.when} {r.kind === "fuel" && r.litres && `· ${r.litres}L`} {r.kind === "fuel" && r.amount && `· ₹${Number(r.amount).toLocaleString("en-IN")}`} {r.kind === "maintenance" && r.km_at_change && `· ${Number(r.km_at_change).toLocaleString("en-IN")} km`} {r.kind === "km" && `· ${Number(r.km_reading).toLocaleString("en-IN")} km`} {r.tyre_no && `· ${r.tyre_no}`}</p>
+                    <p className="text-[14px] font-semibold text-ink-secondary">{r.kind === "maintenance" ? r.part_name : isCng(r) ? "CNG Receipt" : LABELS[r.kind]}</p>
+                    <p className="text-[12.5px] text-ink-mute">{r.when} {r.kind === "fuel" && r.litres && `· ${fuelQty(r)}`} {r.kind === "fuel" && r.amount && `· ₹${Number(r.amount).toLocaleString("en-IN")}`} {r.kind === "maintenance" && r.km_at_change && `· ${Number(r.km_at_change).toLocaleString("en-IN")} km`} {r.kind === "km" && `· ${Number(r.km_reading).toLocaleString("en-IN")} km`} {r.tyre_no && `· ${r.tyre_no}`}</p>
                     {r.driver_note && <p className="text-[12px] text-ink-mute mt-0.5">{r.driver_note}</p>}
                   </div>
                   {r.has_photo && <LogPhoto kind={r.kind} id={r.id} />}

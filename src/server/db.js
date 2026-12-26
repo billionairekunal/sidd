@@ -630,6 +630,7 @@ ALTER TABLE driver_fuel_log
   ADD COLUMN IF NOT EXISTS lr_id integer REFERENCES lrs(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS client_id text UNIQUE,
   ALTER COLUMN receipt_photo DROP NOT NULL;
+-- fuel_type 'CNG': litres holds the kg on the receipt.
 -- Office staff attendance: one row per person per day (src/lib/attendance.js). mark = set by the office by hand, wins over the times.
 -- ponytail: selfies (~45 KB) live here; move to object storage if they pass a few GB.
 CREATE TABLE IF NOT EXISTS attendance (

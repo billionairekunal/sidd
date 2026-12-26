@@ -1,7 +1,7 @@
 
-const FUEL_PROMPT = `This is a photo of a fuel receipt / pump slip / invoice from a diesel pump or petrol station in India.
+const FUEL_PROMPT = `This is a photo of a fuel receipt / pump slip / invoice from a diesel pump, petrol station or CNG station in India.
 Extract:
-- litres: the quantity of fuel in litres (digits only, no L suffix).
+- litres: the quantity of fuel in litres (digits only, no L suffix). CNG is sold by weight: then the quantity in kg (Kg / KGS / Qty), not the rate or the pressure.
 - amount: the total amount paid in rupees (digits only, no ₹, no commas).
 - stationName: the pump / station name as written on the receipt.
 - fuelType: "Diesel" or "Petrol" or "CNG" — the fuel type shown, or "" if not visible.

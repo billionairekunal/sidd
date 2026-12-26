@@ -47,5 +47,10 @@ export const tripForReceipt = (trips, date) => {
   return open.filter((t) => t.lr_date <= date).at(-1) || open[0] || null;
 };
 
-// Price per litre far from any real diesel price: litres or amount was typed wrong.
-export const oddPrice = (r) => r.litres > 0 && r.amount > 0 && (r.amount / r.litres < 70 || r.amount / r.litres > 130);
+// Price per litre (CNG: per kg) far from any real price: litres or amount was typed wrong.
+export const oddPrice = (r) => r.litres > 0 && r.amount > 0 && (r.amount / r.litres < (r.fuel_type === "CNG" ? 60 : 70) || r.amount / r.litres > 130);
+
+// CNG is sold by weight: a CNG receipt's `litres` are kg.
+export const FUELS = ["Diesel", "Petrol", "CNG"];
+export const isCng = (r) => r?.fuel_type === "CNG";
+export const fuelQty = (r) => `${Number(r.litres || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })} ${isCng(r) ? "kg" : "L"}`;

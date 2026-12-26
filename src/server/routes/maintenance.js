@@ -6,7 +6,7 @@ import { claimPhoto } from "./claims.js";
 import { loadMonth } from "./payroll.js";
 import { linkTrip } from "./diesel.js";
 import { cleanPhoto } from "../photo.js";
-import { MAX_LITRES } from "../../lib/diesel.js";
+import { FUELS, MAX_LITRES, isCng } from "../../lib/diesel.js";
 
 const office = requireRole(["owner", "dispatcher"]);
 
@@ -151,15 +151,19 @@ export const submitFuel = route(requireRole(["driver", "owner", "dispatcher"]), 
   const [photo, photoError] = cleanPhoto(receipt_photo);
   if (photoError || !photo) return res.status(400).json({ error: photoError || "Receipt photo is required" });
   if (!isDate(logged_date) || logged_date > todayIST()) return res.status(400).json({ error: "Date must be today or earlier" });
-  const diesel = (fuel_type || "Diesel") === "Diesel";
-  if (diesel && !(Number(litres) > 0 && Number(litres) <= MAX_LITRES)) return res.status(400).json({ error: "Enter the litres" });
+  const truck = await db.prepare("SELECT fuel_type FROM vehicles WHERE id = ?").get(vehicle_id);
+  const fuel = fuel_type || (isCng(truck) ? "CNG" : "Diesel");
+  if (!FUELS.includes(fuel)) return res.status(400).json({ error: "Choose the fuel" });
+  const diesel = fuel === "Diesel";
+  if (diesel && isCng(truck)) return res.status(400).json({ error: "This is a CNG truck. Choose CNG" });
+  if (fuel !== "Petrol" && !(Number(litres) > 0 && Number(litres) <= MAX_LITRES)) return res.status(400).json({ error: diesel ? "Enter the litres" : "Enter the kg" });
   const clientId = /^[\w-]{8,64}$/.test(client_id || "") ? client_id : null;
   const COLS = "id, vehicle_id, lr_id, litres, amount, logged_date, fuel_type";
   const sent = clientId && (await db.prepare(`SELECT ${COLS} FROM driver_fuel_log WHERE client_id = ? AND vehicle_id = ?`).get(clientId, vehicle_id));
   if (sent) return res.status(201).json(sent); // a retry: already saved
   const lrId = diesel ? await linkTrip(vehicle_id, logged_date) : null;
   const r = await db.prepare("INSERT INTO driver_fuel_log (vehicle_id, receipt_photo, litres, amount, station_name, fuel_type, scanned_data, km_reading, logged_date, submitted_by, lr_id, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(vehicle_id, photo, litres ? Number(litres) : null, amount ? Number(amount) : null, station_name?.trim() || null, fuel_type || "Diesel", scanned_data || null, km_reading ? Number(km_reading) : null, logged_date, req.user.id, lrId, clientId);
+    .run(vehicle_id, photo, litres ? Number(litres) : null, amount ? Number(amount) : null, station_name?.trim() || null, fuel, scanned_data || null, km_reading ? Number(km_reading) : null, logged_date, req.user.id, lrId, clientId);
   res.status(201).json(await db.prepare(`SELECT ${COLS} FROM driver_fuel_log WHERE id=?`).get(r.lastInsertRowid));
 });
 
@@ -168,7 +172,7 @@ export const myLogs = route(requireRole(["driver"]), async (req, res) => {
   const vid = await truckOf(req.user);
   if (!vid) return res.json({ fuel: [], maintenance: [], km: [] });
   const [fuel, maintenance, km] = await Promise.all([
-    db.prepare("SELECT id, litres, amount, logged_date, receipt_photo IS NOT NULL AS has_photo FROM driver_fuel_log WHERE vehicle_id=? ORDER BY logged_date DESC, id DESC LIMIT 30").all(vid),
+    db.prepare("SELECT id, litres, amount, fuel_type, logged_date, receipt_photo IS NOT NULL AS has_photo FROM driver_fuel_log WHERE vehicle_id=? ORDER BY logged_date DESC, id DESC LIMIT 30").all(vid),
     db.prepare(`
       SELECT m.id, m.tyre_no, m.km_at_change, m.changed_date, m.driver_note, true AS has_photo, p.name AS part_name
       FROM driver_maintenance_log m

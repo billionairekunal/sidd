@@ -243,6 +243,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   each line LR from 1 Dec 2026 gets litres (own `diesel_trips.litres` → trip sheet → `trip_norms`); all are round trips, return loads add
   nothing. Every Diesel receipt (`driver_fuel_log.lr_id`, set by the server) is taken off; driver sees it on Home (`DieselCard.jsx`).
   Office finishes the trip with a ₹/L rate → saved litres × rate → pay = one `expenses` row. Over-use costs the driver nothing.
+  CNG: a truck with `vehicles.fuel_type` CNG gets "CNG Receipt" on the driver's Home (same `/driver/fuel` screen, kg instead of litres, kept in
+  `driver_fuel_log.litres`). Office: `/diesel` → CNG tab (month, per truck, receipts). Never on a diesel trip, not in Expenses.
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
   `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.

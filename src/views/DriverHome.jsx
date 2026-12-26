@@ -11,6 +11,7 @@ import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import { rupees } from "./DriverSalary";
 import { todayIST } from "../lib/papers";
+import { isCng } from "../lib/diesel";
 import DieselCard from "../components/DieselCard";
 
 export default function DriverHome() {
@@ -50,8 +51,8 @@ export default function DriverHome() {
         {/* Action buttons */}
         <div className="grid grid-cols-3 gap-3">
           <button onClick={() => router.push("/driver/fuel")} className="rounded-2xl border border-hairline bg-white p-4 flex flex-col items-center gap-2 active:scale-[0.97] transition">
-            <span className="w-12 h-12 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center"><Fuel className="w-6 h-6" /></span>
-            <span className="text-[13px] font-semibold text-ink-secondary text-center">Fuel<br/>Receipt</span>
+            <span className={`w-12 h-12 rounded-xl ${isCng(vehicle) ? "bg-emerald-50 text-emerald-600" : "bg-orange-50 text-orange-600"} flex items-center justify-center`}><Fuel className="w-6 h-6" /></span>
+            <span className="text-[13px] font-semibold text-ink-secondary text-center">{isCng(vehicle) ? "CNG" : "Fuel"}<br/>Receipt</span>
           </button>
           <button onClick={() => router.push("/driver/maintenance")} className="rounded-2xl border border-hairline bg-white p-4 flex flex-col items-center gap-2 active:scale-[0.97] transition">
             <span className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center"><Wrench className="w-6 h-6" /></span>

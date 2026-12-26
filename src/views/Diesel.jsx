@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { api } from "../lib/api";
 import Skeleton from "../components/Skeleton";
-import { oddPrice, savingAmount } from "../lib/diesel";
+import { fuelQty, isCng, oddPrice, savingAmount } from "../lib/diesel";
 import { rupees } from "../lib/expenses";
 import { compressPhoto } from "../lib/image";
 import { fmtDate, todayIST } from "../lib/papers";
@@ -13,6 +13,8 @@ import { DieselBar, litres } from "../components/DieselCard";
 import LogPhoto from "../components/LogPhoto";
 import OfficeHeader from "../components/OfficeHeader";
 import { Modal, Plate } from "./Fleet";
+import { monthLabel } from "../lib/payroll";
+import { shiftMonth } from "./MyAttendance";
 import { Norms, PayDialog } from "./Payroll";
 
 const officePhoto = (_kind, id) => api.diesel.photo(id);
@@ -61,7 +63,7 @@ export default function Diesel() {
           <p className="text-[14px] text-ink-mute">Diesel given per round trip. Receipts are taken off, and the driver is paid for what is saved.</p>
         </header>
         <nav className="flex gap-6 border-b border-hairline">
-          {[["trips", "Trips"], ["list", "Trip list"]].map(([k, label]) => (
+          {[["trips", "Trips"], ["list", "Trip list"], ["cng", "CNG"]].map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`h-11 -mb-px border-b-2 text-[14.5px] font-semibold ${tab === k ? "border-primary text-ink-secondary" : "border-transparent text-ink-mute"}`}>{label}</button>
           ))}
         </nav>
@@ -69,6 +71,8 @@ export default function Diesel() {
 
         {tab === "list" ? (
           <Norms />
+        ) : tab === "cng" ? (
+          <Cng />
         ) : !data ? (
           !error && <Skeleton />
         ) : (
@@ -157,9 +161,9 @@ const LogPhotoIf = ({ r }) => (r.has_photo ? <LogPhoto kind="fuel" id={r.id} loa
 function ReceiptText({ r }) {
   return (
     <div className="flex-1 min-w-[150px]">
-      <p className="text-[14.5px] font-semibold text-ink-secondary">{r.litres ? litres(r.litres) : "Litres not written"}{r.amount > 0 && ` · ${rupees(r.amount)}`}</p>
-      <p className="text-[12.5px] text-ink-mute">{fmtDate(r.logged_date)}{r.station_name && ` · ${r.station_name}`}</p>
-      {oddPrice(r) && <p className="text-[12.5px] font-semibold text-[#b45309]">₹{Math.round(r.amount / r.litres)} per litre. Check the receipt</p>}
+      <p className="text-[14.5px] font-semibold text-ink-secondary">{r.litres ? fuelQty(r) : "Litres not written"}{r.amount > 0 && ` · ${rupees(r.amount)}`}</p>
+      <p className="text-[12.5px] text-ink-mute">{fmtDate(r.logged_date)}{r.driver && ` · ${r.driver}`}{r.station_name && ` · ${r.station_name}`}</p>
+      {oddPrice(r) && <p className="text-[12.5px] font-semibold text-[#b45309]">₹{Math.round(r.amount / r.litres)} per {isCng(r) ? "kg" : "litre"}. Check the receipt</p>}
     </div>
   );
 }
@@ -313,14 +317,81 @@ function AddDiesel({ t, onClose, onDone }) {
   );
 }
 
+// CNG receipts of a month: each truck's kg and money, then every receipt.
+function Cng() {
+  const [month, setMonth] = useState(todayIST().slice(0, 7));
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  const [edit, setEdit] = useState(null);
+  const load = () => api.diesel.cng(month).then((d) => (setRows(d), setError(""))).catch((e) => setError(e.message));
+  useEffect(() => {
+    setRows(null);
+    load();
+  }, [month]);
+  const trucks = Object.values(
+    (rows || []).reduce((m, r) => {
+      const t = (m[r.vehicle_id] ??= { no: r.vehicle_no, fuel_type: "CNG", litres: 0, amount: 0, n: 0 });
+      t.litres += r.litres || 0;
+      t.amount += r.amount || 0;
+      t.n++;
+      return m;
+    }, {})
+  ).sort((a, b) => b.amount - a.amount);
+  const arrow = "w-11 h-11 rounded-lg border border-hairline bg-white flex items-center justify-center text-ink-secondary disabled:opacity-40";
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <div className="flex items-center gap-3">
+        <button onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Month before" className={arrow}><ChevronLeft className="w-5 h-5" /></button>
+        <p className="min-w-[150px] text-center text-[16px] font-bold text-ink-secondary">{monthLabel(month)}</p>
+        <button onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= todayIST().slice(0, 7)} aria-label="Month after" className={arrow}><ChevronRight className="w-5 h-5" /></button>
+      </div>
+      {error && <p className="text-error text-sm">{error}</p>}
+      {!rows ? (
+        !error && <Skeleton />
+      ) : !rows.length ? (
+        <Empty>No CNG receipts in this month. The driver of a CNG truck sends them from his Home: CNG Receipt.</Empty>
+      ) : (
+        <>
+          <Section title={`Total: ${rupees(trucks.reduce((s, t) => s + t.amount, 0))}`}>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {trucks.map((t) => (
+                <div key={t.no} className="bg-white rounded-xl border border-hairline p-4">
+                  <Plate no={t.no} small />
+                  <p className="mt-2 text-[22px] font-extrabold text-ink-secondary">{rupees(t.amount)}</p>
+                  <p className="text-[13.5px] text-ink-mute">{fuelQty(t)} · {t.n} receipt{t.n === 1 ? "" : "s"}</p>
+                </div>
+              ))}
+            </div>
+          </Section>
+          <Section title="Receipts">
+            <ul className="bg-white rounded-xl border border-hairline px-4 divide-y divide-hairline">
+              {rows.map((r) => (
+                <li key={r.id} className="py-3 flex flex-wrap items-center gap-3">
+                  <Plate no={r.vehicle_no} small />
+                  <ReceiptText r={r} />
+                  <LogPhotoIf r={r} />
+                  <button onClick={() => setEdit(r)} className={small}>Correct</button>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        </>
+      )}
+      {edit && <EditReceipt r={edit} onClose={() => setEdit(null)} onSave={(body) => api.diesel.receipt({ id: edit.id, ...body }).then(() => (setEdit(null), load()))} />}
+    </div>
+  );
+}
+
 function EditReceipt({ r, onClose, onSave }) {
   const [n, setN] = useState(r.litres ? String(r.litres) : "");
+  const [rs, setRs] = useState(r.amount ? String(r.amount) : "");
   const [error, setError] = useState("");
   return (
-    <Form title="Correct receipt" onClose={onClose} onSubmit={() => onSave({ litres: Number(n) })} disabled={!(Number(n) > 0)} label="Save">
+    <Form title="Correct receipt" onClose={onClose} onSubmit={() => onSave({ litres: Number(n), ...(isCng(r) && { amount: Number(rs) }) })} disabled={!(Number(n) > 0) || (isCng(r) && !(Number(rs) > 0))} label="Save">
       <ReceiptText r={r} />
       <LogPhotoIf r={r} />
-      <Field label="Litres on the receipt"><Num value={n} onChange={setN} autoFocus /></Field>
+      <Field label={`${isCng(r) ? "Kg" : "Litres"} on the receipt`}><Num value={n} onChange={setN} autoFocus /></Field>
+      {isCng(r) && <Field label="Amount (₹)"><Num value={rs} onChange={setRs} /></Field>}
       {error && <p className="text-error text-sm">{error}</p>}
       {r.lr_id && <button type="button" onClick={() => onSave({ lr_id: null }).catch((e) => setError(e.message))} className="h-10 text-[13.5px] font-semibold text-error">Take off this trip</button>}
     </Form>

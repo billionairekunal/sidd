@@ -324,6 +324,7 @@ export const api = {
   },
   diesel: {
     list: () => request("/diesel"),
+    cng: (month) => request(`/diesel/cng?month=${month}`),
     act: (payload) => request("/diesel", { method: "POST", body: payload }),
     receipt: (payload) => request("/diesel/receipt", { method: "POST", body: payload }),
     photo: (id) => request(`/diesel/receipt?id=${id}`),

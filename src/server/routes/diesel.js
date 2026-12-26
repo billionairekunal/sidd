@@ -3,6 +3,7 @@ import { route } from "../auth.js";
 import { cleanPhoto } from "../photo.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { DIESEL_START, MAX_LITRES, dieselTrips, savingAmount, tripForReceipt, withReceipts } from "../../lib/diesel.js";
+import { isMonth } from "../../lib/payroll.js";
 import { LR_SQL } from "./payroll.js";
 
 const office = { roles: ["owner", "dispatcher"] };
@@ -83,6 +84,16 @@ export const list = route(office, async (_req, res) => {
   });
 });
 
+// GET /api/diesel/cng?month=2026-12 → the month's CNG receipts, newest first (litres = kg).
+export const cng = route(office, async (req, res) => {
+  if (!isMonth(req.query.month)) return res.status(400).json({ error: "month (YYYY-MM) is required" });
+  res.json(await db.prepare(
+    `SELECT ${FUEL_COLS}, f.km_reading, v.vehicle_no, (SELECT p.name FROM payees p WHERE p.user_id = f.submitted_by ORDER BY p.id LIMIT 1) AS driver
+       FROM driver_fuel_log f JOIN vehicles v ON v.id = f.vehicle_id
+      WHERE f.fuel_type = 'CNG' AND f.logged_date LIKE ? ORDER BY f.logged_date DESC, f.id DESC`
+  ).all(`${req.query.month}-%`));
+});
+
 // POST /api/diesel { lr_id, action, … }
 //   set { litres }        litres for this trip (0 = not a diesel trip)
 //   finish { rate, used } round trip is over; used = what the office saw, so a receipt added meanwhile isn't missed
@@ -146,7 +157,7 @@ export const act = route(office, async (req, res) => {
 
 // POST /api/diesel/receipt
 //   { lr_id, litres, amount, logged_date, station_name, photo, client_id } → office adds diesel (pump bill on credit, …)
-//   { id, litres } → correct the litres;  { id, lr_id } → move to a trip (null = take off the trip)
+//   { id, litres, amount? } → correct them;  { id, lr_id } → move to a trip (null = take off the trip)
 export const receipt = route(office, async (req, res) => {
   const b = req.body || {};
   const bad = (error) => res.status(400).json({ error });
@@ -162,6 +173,7 @@ export const receipt = route(office, async (req, res) => {
     if (trips.some((t) => t.lr_ids.includes(f.lr_id) && t.closed)) return bad("That trip is finished. Open it again to change it");
     if (b.lr_id && open(b.lr_id).vehicle_id !== f.vehicle_id) return bad("That trip is of another truck");
     if (b.litres !== undefined) await db.prepare("UPDATE driver_fuel_log SET litres = ? WHERE id = ?").run(litres, f.id);
+    if (Number(b.amount) > 0) await db.prepare("UPDATE driver_fuel_log SET amount = ? WHERE id = ?").run(Number(b.amount), f.id);
     if (b.lr_id !== undefined) {
       if (b.lr_id) await fixLitres(open(b.lr_id));
       await db.prepare("UPDATE driver_fuel_log SET lr_id = ? WHERE id = ?").run(b.lr_id ? open(b.lr_id).id : null, f.id);
