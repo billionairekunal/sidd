@@ -153,8 +153,17 @@ function lrWhere(query, user) {
   }
   if (search) {
     // ILIKE: case-insensitive, like SQLite's LIKE was.
-    clauses.push("(lr_no ILIKE ? OR consignor_name ILIKE ? OR invoice_no ILIKE ? OR doc_no ILIKE ?)");
+    const any = ["lr_no ILIKE ?", "consignor_name ILIKE ?", "invoice_no ILIKE ?", "doc_no ILIKE ?"];
     params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    // Truck number, however it is typed (MH-14-KQ-0851, mh14kq0851, 0851). Up to 3 plain digits is an LR number:
+    // "85" must not bring every trip of truck 0851.
+    const truck = String(search).replace(/[^A-Za-z0-9]/g, "");
+    if (truck.length > 1 && !/^\d{1,3}$/.test(truck)) {
+      const plate = (col) => `regexp_replace(${col}, '[^A-Za-z0-9]', '', 'g') ILIKE ?`;
+      any.push(plate("other_vehicle_no"), `vehicle_id IN (SELECT id FROM vehicles WHERE ${plate("vehicle_no")})`);
+      params.push(`%${truck}%`, `%${truck}%`);
+    }
+    clauses.push(`(${any.join(" OR ")})`);
   }
   return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
 }

@@ -269,7 +269,7 @@ export default function Layout({ children }) {
               ref={searchRef}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search LRs…"
+              placeholder="LR or truck no."
               enterKeyHint="search"
               className="flex-1 min-w-0 bg-transparent text-[14px] md:text-[13px] placeholder:text-ink-mute focus:outline-none"
             />

@@ -687,6 +687,7 @@ export default function NewLR() {
                   <Select
                     value={form.vehicleId}
                     onChange={pickTruck}
+                    find="Type truck number"
                     placeholder={transporter ? "Select truck" : "Pick the transporter first"}
                     options={(transporter?.vehicles || []).map((v) => ({
                       value: String(v.id),
@@ -714,6 +715,7 @@ export default function NewLR() {
                 icon={<CarFront className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
                 value={form.vehicleId}
                 onChange={(v) => updateField("vehicleId", v)}
+                find="Type truck number"
                 placeholder="Select vehicle"
                 options={[
                   { value: "", label: "No vehicle yet", hint: "Assign one later" },

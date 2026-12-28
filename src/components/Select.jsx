@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
+
+const plain = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 /**
  * Styled dropdown that never grows wider than its field (native <select> popups
  * do on narrow screens). options: [{ value, label, hint?, icon?, disabled? }] (icon: a small node shown before the label).
  * size: sm (tables) / md / lg (big filter boxes).
+ * find: placeholder of a search box on top of the list (truck lists): matches the label, spaces and dashes don't matter.
  */
-export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null }) {
+export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null, find = "" }) {
   const listId = useId();
   const rootRef = useRef(null);
   const listRef = useRef(null);
@@ -16,6 +19,8 @@ export default function Select({ value, onChange, options, placeholder = "Select
   const selectedIndex = options.findIndex((o) => String(o.value) === String(value));
   const [active, setActive] = useState(Math.max(0, selectedIndex));
   const selected = options[selectedIndex];
+  const [q, setQ] = useState("");
+  const shown = find && plain(q) ? options.filter((o) => plain(o.label).includes(plain(q))) : options;
 
   // Close when tapping/clicking anywhere else.
   useEffect(() => {
@@ -34,7 +39,8 @@ export default function Select({ value, onChange, options, placeholder = "Select
   // Page scroll or resize would detach it from the box, so close it then.
   const [pos, setPos] = useState(null);
   useEffect(() => {
-    if (!open) return;
+    // A list with a search box hangs under its field instead: the phone's keyboard scrolls and resizes the page.
+    if (!open || find) return;
     const close = (e) => !listRef.current?.contains(e.target) && setOpen(false);
     window.addEventListener("scroll", close, true);
     window.addEventListener("resize", close);
@@ -42,9 +48,10 @@ export default function Select({ value, onChange, options, placeholder = "Select
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("resize", close);
     };
-  }, [open]);
+  }, [open, find]);
 
   function openList() {
+    setQ("");
     const r = rootRef.current.getBoundingClientRect();
     const LIST_MAX = 288; // matches max-h-72
     const below = window.innerHeight - r.bottom;
@@ -61,7 +68,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
   }
 
   function choose(opt) {
-    if (opt.disabled) return;
+    if (!opt || opt.disabled) return;
     onChange(opt.value);
     setOpen(false);
   }
@@ -72,18 +79,19 @@ export default function Select({ value, onChange, options, placeholder = "Select
       openList();
     } else if (open && e.key === "ArrowDown") {
       e.preventDefault();
-      setActive((i) => Math.min(i + 1, options.length - 1));
+      setActive((i) => Math.min(i + 1, shown.length - 1));
     } else if (open && e.key === "ArrowUp") {
       e.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
-    } else if (open && (e.key === "Enter" || e.key === " ")) {
+    } else if (open && (e.key === "Enter" || (e.key === " " && e.target.tagName !== "INPUT"))) {
       e.preventDefault();
-      choose(options[active]);
+      choose(shown[active]);
     } else if (e.key === "Escape" || e.key === "Tab") {
       setOpen(false);
     }
   }
 
+  const inPlace = "absolute left-0 top-full mt-1 z-40 w-full min-w-[230px]";
   const sm = size === "sm";
   const lg = size === "lg";
 
@@ -116,15 +124,30 @@ export default function Select({ value, onChange, options, placeholder = "Select
       </button>
 
       {open && pos && (
-        <ul
-          id={listId}
-          ref={listRef}
-          role="listbox"
-          style={{ position: "fixed", ...pos }}
-          className="z-[60] overflow-y-auto rounded-lg border border-hairline bg-white shadow-lg py-1 text-left whitespace-normal"
+        <div
+          style={find ? undefined : { position: "fixed", ...pos }}
+          className={`${find ? inPlace : "z-[60]"} flex flex-col rounded-lg border border-hairline bg-white shadow-lg overflow-hidden text-left whitespace-normal`}
         >
-          {options.map((opt, i) => {
-            const isSelected = i === selectedIndex;
+        {find && (
+          <div className="flex items-center gap-2 h-12 px-3 border-b border-hairline shrink-0" onClick={(e) => e.preventDefault()}>
+            <Search className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
+            <input
+              autoFocus={matchMedia("(pointer: fine)").matches}
+              value={q}
+              onChange={(e) => (setQ(e.target.value), setActive(0))}
+              onKeyDown={onKeyDown}
+              placeholder={find}
+              aria-label={find}
+              autoComplete="off"
+              enterKeyHint="done"
+              className="flex-1 min-w-0 bg-transparent text-[16px] text-ink-secondary focus:outline-none"
+            />
+          </div>
+        )}
+        <ul id={listId} ref={listRef} role="listbox" className={`overflow-y-auto py-1 ${find ? "max-h-72" : ""}`}>
+          {!shown.length && <li className="px-3 py-3 text-[14px] text-ink-mute">No truck with this number in this list</li>}
+          {shown.map((opt, i) => {
+            const isSelected = opt === selected;
             return (
               <li
                 key={String(opt.value)}
@@ -152,6 +175,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
             );
           })}
         </ul>
+        </div>
       )}
     </div>
   );

@@ -165,7 +165,7 @@ export default function LRList() {
           <input
             type="search"
             aria-label="Search LRs"
-            placeholder="Search LR no., company or invoice"
+            placeholder="Search LR, truck, company or invoice"
             value={search}
             onChange={(e) => pick(setSearch)(e.target.value)}
             className="w-full h-12 rounded-[14px] border border-hairline bg-surface-container-low pl-12 pr-12 text-[15px] focus:bg-surface-bright focus:outline-none focus:ring-2 focus:ring-primary [&::-webkit-search-cancel-button]:hidden"

@@ -210,6 +210,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
             icon={<CarFront className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
             value={form.vehicleId}
             onChange={pickTruck}
+            find="Type truck number"
             placeholder="Select truck"
             options={trucks.map((v) => {
               const t = crew?.trucks.find((x) => x.id === v.id);
