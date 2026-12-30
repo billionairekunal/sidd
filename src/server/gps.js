@@ -11,7 +11,7 @@ const key = () => {
 export const gpsReady = () => !!key();
 export const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-// WheelsEye writes some plates with the two letters swapped (MH14UH5234 for MH-14-HU-5234), and keeps a truck's old dead device next to
+// WheelsEye writes some plates with the two letters swapped (MH14BA0001 for MH-14-AB-0001), and keeps a truck's old dead device next to
 // the new one. → vehicle id → its newest position. The exact number is matched first; swapped only if no truck of ours has that number.
 export function matchGps(list, vehicles) {
   const idOf = new Map(vehicles.map((v) => [plate(v.vehicle_no), v.id]));

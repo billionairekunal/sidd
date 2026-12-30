@@ -27,7 +27,7 @@ assert.equal(hit([stop(2000, 60), stop(90000, 60)], { no: [2000] }).at, 90000);
 assert.equal(findArrival([stop(2000, 60)], { from, town: townOf("Sriperumbudur") }).sure, false);
 assert.equal(findArrival([stop(2000, 30)], { from, town: townOf("Sriperumbudur") }), null);
 assert.equal(findArrival([stop(2000, 60)], { from }), null);
-const cars = [{ id: 1, vehicle_no: "MH-14-HU-5234" }, { id: 2, vehicle_no: "MH-14-AB-1" }, { id: 3, vehicle_no: "MH-14-BA-1" }];
-const m = matchGps([{ plate: "MH14UH5234", at: 9 }, { plate: "MH14HU5234", at: 2 }, { plate: "MH14AB1", at: 5 }, { plate: "MH14BA1", at: 7 }, { plate: "MH14ZZ9", at: 7 }], cars);
+const cars = [{ id: 1, vehicle_no: "MH-14-AB-0001" }, { id: 2, vehicle_no: "MH-14-CD-1" }, { id: 3, vehicle_no: "MH-14-DC-1" }];
+const m = matchGps([{ plate: "MH14BA0001", at: 9 }, { plate: "MH14AB0001", at: 2 }, { plate: "MH14CD1", at: 5 }, { plate: "MH14DC1", at: 7 }, { plate: "MH14ZZ9", at: 7 }], cars);
 assert.deepEqual([...m].map(([id, g]) => [id, g.at]), [[1, 9], [2, 5], [3, 7]]); // newest device wins; AB and BA stay two trucks
 console.log("gps ok");
