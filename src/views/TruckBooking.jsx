@@ -186,6 +186,7 @@ function DriverFields({ row, trucks, taken, allTrucks, drivers, typed, onChange,
         <Select
           value={row.vehicleId}
           onChange={pickTruck}
+          find="Type truck number"
           placeholder="Pick the truck"
           options={list.map(({ t, why, free }) => ({
             value: String(t.id),

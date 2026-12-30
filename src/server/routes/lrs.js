@@ -4,6 +4,7 @@ import { clientForConsignor } from "./billing.js";
 import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf } from "../../lib/billing.js";
+import { isDate, todayIST } from "../../lib/papers.js";
 import { after } from "next/server";
 import { mailChanged, is12, goodsProblem, MAX_LR_PHOTOS, isChallan, challanOk, challansOf } from "../../lib/lrFields.js";
 import { omLr } from "./om.js";
@@ -176,7 +177,7 @@ export const list = route(readers, async (req, res) => {
 
   const [total, rows] = await Promise.all([
     count(`SELECT COUNT(*) AS c FROM lrs ${where}`, ...params),
-    db.prepare(`${LR_FULL} ${where} ORDER BY lr_date DESC, id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset),
+    db.prepare(`${LR_FULL} ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset),
   ]);
 
   res.json({
@@ -255,7 +256,7 @@ export const summary = route(requireRole(["owner", "dispatcher"]), async (req, r
          (SELECT COUNT(*) FROM lrs WHERE status = 'In Transit' AND lr_date < ?) AS delayed,
          (SELECT COUNT(*) FROM lr_status_log WHERE status = 'Delivered' AND ${istDate("changed_at")} = ${TODAY_IST}) AS delivered_today`
     ).get(today, thirtyDaysAgo, today),
-    db.prepare(`${LR_FULL} ORDER BY lr_date DESC, id DESC LIMIT 5`).all(),
+    db.prepare(`${LR_FULL} ORDER BY id DESC LIMIT 5`).all(),
   ]);
 
   res.json({
@@ -490,7 +491,6 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const challan = isChallan({ om_trip: om?.trip });
   const {
     transporterRateId,
-    lrDate,
     consignorName,
     consignorAddress,
     consigneeName,
@@ -509,6 +509,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     items,
     bookingId,
   } = req.body || {};
+  // No date sent = the LR's date is the day it is saved (India), whatever the phone or the photo says.
+  const lrDate = req.body?.lrDate || todayIST();
+  if (!isDate(lrDate)) return res.status(400).json({ error: "The LR date is not right." });
   // A transporter login only makes transporter LRs, and doesn't use our client rate card.
   const category = isTransporter ? "transporter" : req.body?.category;
   let routeId = isTransporter ? null : req.body?.routeId;
@@ -593,9 +596,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     driver = d;
   }
 
-  if (!consignorName || !consigneeName || !fromLocation || !toLocation || !lrDate) {
+  if (!consignorName || !consigneeName || !fromLocation || !toLocation) {
     return res.status(400).json({
-      error: "consignorName, consigneeName, fromLocation, toLocation, and lrDate are required",
+      error: "consignorName, consigneeName, fromLocation and toLocation are required",
     });
   }
 
@@ -627,6 +630,22 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       if (b?.status !== "booked") throw Object.assign(new Error("This truck booking already has an LR. Reload the page."), { status: 409 });
     }
     const lrNo = booking ? booking.lr_no : await nextLrNumber(om ? "T" : ""); // every LR type: one series, the Om Logistic desk its own
+    // The same invoice must not make two LRs by mistake; "Make one more" (one invoice on two trucks) sends sameInvoice.
+    // 000000000000 and the like stand for "no number".
+    const invs = lrInvoiceNo.split(",").map((x) => x.trim()).filter((x) => x && !/^(.)\1*$/.test(x));
+    if (invs.length && !om && !isTransporter && !req.body?.sameInvoice) {
+      const twin = await db
+        .prepare(
+          `SELECT l.id, l.lr_no, l.lr_date, l.invoice_no, COALESCE(v.vehicle_no, l.other_vehicle_no) AS vehicle_no FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
+            WHERE l.status <> 'Cancelled' AND string_to_array(replace(l.invoice_no, ' ', ''), ',') && string_to_array(?::text, ',') ORDER BY l.id DESC LIMIT 1`
+        )
+        .get(invs.map((x) => x.replace(/ /g, "")).join(","));
+      if (twin) {
+        const no = invs.find((x) => twin.invoice_no.includes(x));
+        const e = new Error(`Invoice ${no} is already on LR ${twin.lr_no} (${[twin.vehicle_no, twin.lr_date.split("-").reverse().join("-")].filter(Boolean).join(", ")}).`);
+        throw Object.assign(e, { status: 409, sameAs: { id: twin.id, lr_no: twin.lr_no } });
+      }
+    }
     const result = await db
       .prepare(
         `INSERT INTO lrs
@@ -717,7 +736,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     return lrId;
   });
   } catch (e) {
-    if (e.status === 409) return res.status(409).json({ error: e.message });
+    if (e.status === 409) return res.status(409).json({ error: e.message, sameAs: e.sameAs });
     throw e;
   }
 

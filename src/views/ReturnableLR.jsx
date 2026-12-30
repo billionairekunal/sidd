@@ -8,13 +8,13 @@ import { backRoutes, clientKey, localReturns, matchBack, norm, routeLabel } from
 import { tripNote, truckFree } from "../lib/lrFields";
 import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
 import { CheckTag, Field, Step } from "../components/LRForm";
+import { LrDate, createLr } from "../components/LrDate";
 import ClientCombobox from "../components/ClientCombobox";
 import ScanLR from "../components/ScanLR";
 import Select from "../components/Select";
 
 // New LR → Returnable: the empty pallets, rings, separators and bags our truck brings back. Made from the party's returnable
 // document, so only what that paper has: no invoice, e-way bill, value or weight. Same LR number series as every other LR.
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const qty = (v) => Number(String(v || "").replace(/,/g, "")) || 0;
 const emptyItem = () => ({ saidToContain: "", noOfPkgs: "" });
@@ -28,7 +28,7 @@ const PAIRS = [["consignorName", "consigneeName"], ["consignorAddress", "consign
 const OUT = ["otherCompany", "otherVehicleNo", "otherDriverName", "otherDriverPhone"];
 export default function ReturnableLR({ vehicles, clients, crew, extras, outside = false, booking = null }) {
   const router = useRouter();
-  const [form, setForm] = useState({ ...Object.fromEntries([...FIELDS, ...OUT].map((k) => [k, ""])), vehicleId: booking ? String(booking.vehicle_id) : "", lrDate: today(), remarks: "Returnable Material" });
+  const [form, setForm] = useState({ ...Object.fromEntries([...FIELDS, ...OUT].map((k) => [k, ""])), vehicleId: booking ? String(booking.vehicle_id) : "", lrDate: "", remarks: "Returnable Material" });
   const [others, setOthers] = useState({ companies: [], trucks: [] }); // outside trucks used before
   useEffect(() => {
     if (outside) api.lrs.others().then(setOthers).catch(() => {});
@@ -159,7 +159,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
     setSaving(true);
     try {
       const { docDate, otherDriverName, otherDriverPhone, ...rest } = form;
-      const lr = await api.lrs.create({
+      const lr = await createLr({
         ...rest,
         category: "returnable",
         invoiceDate: docDate, // saved as the document's date
@@ -339,11 +339,9 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
         )}
       </Step>
 
-      <Step n={5} title="Other Details" done={Boolean(form.lrDate)}>
+      <Step n={5} title="Other Details" done>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
-          <Field label="LR Date">
-            <input {...box("lrDate", { type: "date", required: true })} />
-          </Field>
+          <LrDate value={form.lrDate} onChange={(v) => set("lrDate", v)} />
           <Field label="Remarks">
             <input {...box("remarks", { maxLength: 200 })} />
           </Field>

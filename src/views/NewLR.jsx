@@ -12,6 +12,7 @@ import SolidIcon from "../components/SolidIcon";
 import ScanLR from "../components/ScanLR";
 import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
 import { CheckTag, Field, Step } from "../components/LRForm";
+import { LrDate, createLr, daysAway, niceDate } from "../components/LrDate";
 import ReturnableLR from "./ReturnableLR";
 import { tripNote, truckFree, no12Props, is12, goodsProblem } from "../lib/lrFields";
 import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
@@ -20,7 +21,6 @@ import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
 const SCANNABLE = {
-  lrDate: "Date",
   consignorName: "Consignor",
   consignorAddress: "Consignor address",
   consigneeName: "Consignee",
@@ -70,11 +70,6 @@ const noName = (i) => !isBlankItem(i) && !i.saidToContain.trim(); // its red box
 const firstWord = (n) => String(n || "").trim().toLowerCase().split(/\s+/)[0];
 const toNum = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
 
-function todayLocalDate() {
-  const now = new Date();
-  const offsetMs = now.getTimezoneOffset() * 60000;
-  return new Date(now.getTime() - offsetMs).toISOString().slice(0, 10);
-}
 
 export default function NewLR() {
   const router = useRouter();
@@ -94,7 +89,7 @@ export default function NewLR() {
     transporterKind: "", // transporter LRs: "local" or "line" (Local / Line Transporter)
     transporterId: "", // transporter LRs: the company, then its truck (vehicleId) and trip
     transporterRateId: "",
-    lrDate: todayLocalDate(),
+    lrDate: "", // "" = today, put by the server; only a tap on Change fills it, never a photo
     consignorName: "",
     consignorAddress: "",
     consigneeName: "",
@@ -130,6 +125,7 @@ export default function NewLR() {
   // Fields filled from a scanned photo: highlighted until the person edits them.
   const [aiFilled, setAiFilled] = useState(() => new Set());
   const [scanNote, setScanNote] = useState(null);
+  const [badDate, setBadDate] = useState(""); // an invoice date the photo reader got far from today: not used, must be typed
 
   // Truck Booking: open bookings. The LR of a booked truck takes the booked LR no. and driver.
   const [bookings, setBookings] = useState([]);
@@ -508,6 +504,11 @@ export default function NewLR() {
       else hand.current.delete(k);
     }
 
+    // A blurry photo can give the wrong year: such an invoice date is left for the person to type.
+    if (patch.invoiceDate && daysAway(patch.invoiceDate) > 30) {
+      setBadDate(patch.invoiceDate);
+      delete patch.invoiceDate, filled.delete("invoiceDate");
+    }
     if (patch.fromLocation) autoFrom.current = false;
     if (fields.taxAmount) filled.add("invoiceTax");
     // Updater form: photos are read one after another, each must see the form the last one left.
@@ -517,7 +518,7 @@ export default function NewLR() {
         if ((k === "invoiceNo" || k === "ewayBillNo") && !first && String(f[k] || "").trim()) {
           const have = f[k].split(",").map((x) => x.trim());
           if (!have.includes(String(v).trim())) next[k] = [...have, String(v).trim()].join(", ");
-        } else if (first || (k !== "lrDate" && !String(f[k] || "").trim())) next[k] = v;
+        } else if (first || !String(f[k] || "").trim()) next[k] = v;
       }
       if (fields.taxAmount) {
         next.invoiceTax = first ? fields.taxAmount : String(Math.round((toNum(f.invoiceTax) + toNum(fields.taxAmount)) * 100) / 100);
@@ -584,7 +585,7 @@ export default function NewLR() {
     setSaving(true);
     try {
       const { freightTerms, otherDriverName, otherDriverPhone, ...rest } = form;
-      const lr = await api.lrs.create({
+      const lr = await createLr({
         ...rest,
         ...(showFreightTerms ? { freightTerms } : {}),
         vehicleId: form.vehicleId ? Number(form.vehicleId) : null,
@@ -998,15 +999,7 @@ export default function NewLR() {
 
         <Step n={5} title="Other Details" done={Boolean(form.invoiceDate)}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-lg">
-            <Field label="LR Date" ai={aiFilled.has("lrDate")}>
-              <input
-                type="date"
-                value={form.lrDate}
-                onChange={(e) => updateField("lrDate", e.target.value)}
-                className="input"
-                required
-              />
-            </Field>
+            <LrDate value={form.lrDate} onChange={(v) => updateField("lrDate", v)} />
             <Field label="Transactional Value (₹) — sum of goods lines">
               <input className="input bg-surface-container" readOnly value={invoiceValue ? invoiceValue.toLocaleString("en-IN") : ""} placeholder="Fill value in each goods line" />
             </Field>
@@ -1027,7 +1020,8 @@ export default function NewLR() {
               />
             </Field>
             <Field label="Invoice Date" ai={aiFilled.has("invoiceDate")}>
-              <input type="date" className="input" value={form.invoiceDate} onChange={(e) => updateField("invoiceDate", e.target.value)} />
+              <input type="date" className="input" required={!!badDate} value={form.invoiceDate} onChange={(e) => updateField("invoiceDate", e.target.value)} />
+              {badDate && !form.invoiceDate && <p role="alert" className="mt-1.5 text-[15px] font-semibold text-error">The photo was read as {niceDate(badDate)}. Please type the right date.</p>}
             </Field>
             <Field label="PO No." ai={aiFilled.has("refNo")}>
               <input className="input" value={form.refNo} onChange={(e) => updateField("refNo", e.target.value)} placeholder="Purchase order no." />

@@ -197,8 +197,12 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
 - **LR History → Transporter** (Office only): LR type Local / Line Transporter opens a second box with that kind's transporters (`transporterId` in `lrWhere`; the downloads follow it).
+- **LR date is locked** (`src/components/LrDate.jsx`, New LR + Returnable): no `lrDate` in `POST /lrs` = the server puts today (India). A photo never sets it
+  (LR 145 was saved as 2025 from a blurry photo, sank to the last page of History and was made again as 146). Only a tap on Change opens it; a date more than
+  3 days away is asked. A scanned invoice date more than 30 days away is not used and must be typed. Same invoice on a running LR → 409 with `sameAs`
+  (`createLr` asks; "Make one more" sends `sameInvoice`; not for Om / transporter logins). LR History = last made first (`ORDER BY id DESC`).
 - **Search by truck number**: `lrWhere` (LR History, menu search; dashes / spaces ignored; up to 3 plain digits = LR number only, so "85" doesn't bring
-  truck 0851) and `<Select find="…">` = a search box on top of a truck list (New LR, Returnable).
+  truck 0851) and `<Select find="…">` = a search box on top of a truck list (New LR, Returnable, Truck Booking).
 - **LR History → Download** (Office only): `GET /api/lrs/pdf` with the History filters → every matching LR in one PDF, Consignor Copy only (the office file; the LR page prints all 3)
   (`lrsPdf` in `src/server/lrPdf.js`), oldest first, cancelled ones stamped; max 750 pages (Vercel 4.5 MB answer limit).
   Excel: `GET /api/lrs/excel`, same filters (`lrsExcel` in `src/server/lrExcel.js`, exceljs loaded only then): sheet LRs (a row per LR; add a column in `GROUPS`) + sheet Goods (a row per goods line), totals follow Excel filters; max 5000 LRs.

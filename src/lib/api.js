@@ -158,7 +158,7 @@ async function send(path, { method = "GET", body, auth = true } = {}) {
   const data = text ? JSON.parse(text) : null;
 
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed with status ${res.status}`);
+    throw Object.assign(new Error(data?.error || `Request failed with status ${res.status}`), { data });
   }
   return data;
 }

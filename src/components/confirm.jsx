@@ -7,7 +7,8 @@ import { AlertTriangle } from "lucide-react";
 // In-app replacement for window.confirm(). Some browsers and in-app webviews block native
 // dialogs (confirm() then returns false at once), which made Delete buttons do nothing.
 // Usage: if (!(await askConfirm("Delete this?"))) return;
-export function askConfirm(message, { okLabel = "Delete", danger = true } = {}) {
+// careful: Enter means Cancel. link: { href, label } opens in a new tab, the question stays.
+export function askConfirm(message, { okLabel = "Delete", danger = true, careful = false, link = null } = {}) {
   return new Promise((resolve) => {
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -17,11 +18,11 @@ export function askConfirm(message, { okLabel = "Delete", danger = true } = {}) 
       host.remove();
       resolve(answer);
     };
-    root.render(<ConfirmDialog message={message} okLabel={okLabel} danger={danger} onAnswer={done} />);
+    root.render(<ConfirmDialog message={message} okLabel={okLabel} danger={danger} careful={careful} link={link} onAnswer={done} />);
   });
 }
 
-function ConfirmDialog({ message, okLabel, danger, onAnswer }) {
+function ConfirmDialog({ message, okLabel, danger, careful, link, onAnswer }) {
   const okRef = useRef(null);
   useEffect(() => {
     okRef.current?.focus();
@@ -39,14 +40,21 @@ function ConfirmDialog({ message, okLabel, danger, onAnswer }) {
               <AlertTriangle className="w-5 h-5" />
             </span>
           )}
-          <p className="text-[14.5px] text-ink-secondary leading-snug pt-2">{message}</p>
+          <div className="pt-2">
+            <p className={`${careful ? "text-[16px]" : "text-[14.5px]"} text-ink-secondary leading-snug`}>{message}</p>
+            {link && (
+              <a href={link.href} target="_blank" rel="noreferrer" className="inline-block mt-2 text-[15px] font-semibold text-primary underline">
+                {link.label}
+              </a>
+            )}
+          </div>
         </div>
         <div className="flex justify-end gap-2 mt-5">
-          <button onClick={() => onAnswer(false)} className="h-10 px-4 rounded-md border border-hairline text-[13.5px] font-semibold text-ink-secondary hover:bg-surface-container-low">
+          <button ref={careful ? okRef : null} onClick={() => onAnswer(false)} className="h-10 px-4 rounded-md border border-hairline text-[13.5px] font-semibold text-ink-secondary hover:bg-surface-container-low">
             Cancel
           </button>
           <button
-            ref={okRef}
+            ref={careful ? null : okRef}
             onClick={() => onAnswer(true)}
             className={`h-10 px-4 rounded-md text-white text-[13.5px] font-semibold ${danger ? "bg-error hover:opacity-90" : "bg-primary hover:bg-primary-press"}`}
           >
