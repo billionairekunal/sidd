@@ -25,6 +25,7 @@ import {
   Plus,
   Wrench,
   Fuel,
+  MapPin,
   Milestone,
   UserCheck,
   BadgeCheck,
@@ -49,6 +50,7 @@ const NAV_BY_ROLE = {
       items: [
         { to: "/", label: "Dashboard", icon: LayoutDashboard },
         { to: "/in-transit", label: "In-Transit & Approvals", icon: BadgeCheck },
+        { to: "/live-map", label: "Live Map", icon: MapPin },
       ],
     },
     {

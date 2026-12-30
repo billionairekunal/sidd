@@ -251,6 +251,10 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   Office finishes the trip with a ₹/L rate → saved litres × rate → pay = one `expenses` row. Over-use costs the driver nothing.
   CNG: a truck with `vehicles.fuel_type` CNG gets "CNG Receipt" on the driver's Home (same `/driver/fuel` screen, kg instead of litres, kept in
   `driver_fuel_log.litres`). Office: `/diesel` → CNG tab (month, per truck, receipts). Never on a diesel trip, not in Expenses.
+- **Live Map** (`/live-map`, office only; `src/server/gps.js` = WheelsEye reader and rules, check `node src/server/gps.check.mjs`; `routes/gps.js`; `views/LiveMap.jsx`):
+  `WHEELSEYE_API_KEY` in env, server only, never in a log (it is in the link). WheelsEye only knows "now", so `gps_points` keeps the trail
+  (~5 min, 6 months). `GET /api/gps/save` (open, does nothing twice in 5 min) is called by the database's pg_cron. Over 1 hour old = "GPS not working";
+  over 1 day old = never on the map. Trucks match by plate. Place names: `src/server/towns.js` (GeoNames).
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
   `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.

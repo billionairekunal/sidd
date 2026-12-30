@@ -330,6 +330,7 @@ export const api = {
     photo: (id) => request(`/diesel/receipt?id=${id}`),
   },
   inTransit: () => request("/in-transit"),
+  gps: () => request("/gps"),
   push: {
     info: () => send("/push"),
     subscribe: (payload) => request("/push", { method: "POST", body: payload }),
