@@ -258,6 +258,9 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Arrivals** (`components/Arrivals.jsx` on `/live-map` and `/in-transit`; `findArrival` / `placeKey` in `gps.js`): a line truck standing 20 min within 1 km
   of the LR's plant (`gps_places`, set by the office) after the LR was made = reached. Unknown plant: a 45 min stop within 25 km of the town is only a question.
   Never marks by itself. `PATCH /lrs/:id/status { on }` keeps the real delivery day (bills: unloading date).
+- **Truck alerts** (`components/TruckAlerts.jsx` on `/live-map`; rules `alertsOf` in `gps.js`, made after every save in `routes/gps.js`, kept in `gps_alerts`): own line trucks:
+  reached its plant (20 min), standing 4 h (8 h if it went into the night) on an open LR away from the plant and from Chakan, GPS silent 2 h on the road, over 80 km/h in two saves.
+  One problem = one alert. The owner picks people, kinds and limits (`app_meta` `gps_alerts`); phones as in `PhoneAlerts.jsx`.
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
   `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.

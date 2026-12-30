@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { fmtDate } from "../lib/papers";
 import Arrivals from "../components/Arrivals";
 import OfficeHeader from "../components/OfficeHeader";
+import TruckAlerts from "../components/TruckAlerts";
 import Skeleton from "../components/Skeleton";
 import { Plate } from "./Fleet";
 
@@ -41,6 +42,9 @@ export default function LiveMap() {
   const [find, setFind] = useState("");
   const [only, setOnly] = useState(null); // one of STATES, or "hired"
   const [picked, setPicked] = useState(null); // truck id
+  const showTruck = (id) => (setFind(""), setOnly(null), setPicked(id));
+  // Opened from a phone alert: /live-map?truck=12
+  useEffect(() => setPicked(Number(new URLSearchParams(location.search).get("truck")) || null), []);
 
   useEffect(() => {
     let live = true, timer;
@@ -80,6 +84,7 @@ export default function LiveMap() {
       <div className="p-4 md:px-xxl md:py-xl space-y-4">
         <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Live Map</h1>
         <Arrivals />
+        <TruckAlerts onTruck={showTruck} />
         {error && (
           <p role="alert" className="text-error text-sm">
             {error} {trucks && `The map shows ${span(Math.max(0, Date.now() / 1000 - data.now))} old positions.`}

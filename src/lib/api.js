@@ -332,6 +332,8 @@ export const api = {
   inTransit: () => request("/in-transit"),
   gps: () => request("/gps"),
   arrivals: () => request("/gps/arrivals"),
+  truckAlerts: () => request("/gps/alerts"),
+  saveTruckAlerts: (s) => request("/gps/alerts", { method: "PUT", body: s }),
   notReached: (lrId, at) => request("/gps/arrivals", { method: "POST", body: { lrId, at } }),
   savePlace: (p) => request("/gps/places", { method: "PUT", body: p }),
   push: {

@@ -19,7 +19,7 @@ async function keys() {
 }
 
 // Sends to every phone of this login; drops phones that unsubscribed. Returns how many got it.
-async function notifyPhones(userId, payload) {
+export async function notifyPhones(userId, payload) {
   const k = await keys();
   const subs = await db.prepare("SELECT * FROM push_subs WHERE user_id = ? AND phone").all(userId);
   const sent = await Promise.all(
@@ -28,6 +28,7 @@ async function notifyPhones(userId, payload) {
         .sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), {
           vapidDetails: { subject: "mailto:office@siddheshwer.invalid", publicKey: k.publicKey, privateKey: k.privateKey },
           TTL: 3600,
+          timeout: 8000,
           urgency: "high",
         })
         .then(() => true)
@@ -70,15 +71,16 @@ export async function notifyClaim(c) {
   }
 }
 
+// Office logins and how many of their phones have alerts on.
+export const officePeople = () =>
+  db.prepare(
+    `SELECT u.id, u.name, u.employee_id, u.role, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = u.id AND s.phone) AS phones
+       FROM users u WHERE u.role IN ('owner', 'dispatcher') ORDER BY u.name`
+  ).all();
+
 // GET /api/push/alerts → office logins, which get driver request alerts, and their phones with alerts on.
 export const alertsList = route(office, async (_req, res) => {
-  const [ids, people] = await Promise.all([
-    alertIds(),
-    db.prepare(
-      `SELECT u.id, u.name, u.employee_id, u.role, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = u.id AND s.phone) AS phones
-         FROM users u WHERE u.role IN ('owner', 'dispatcher') ORDER BY u.name`
-    ).all(),
-  ]);
+  const [ids, people] = await Promise.all([alertIds(), officePeople()]);
   res.json(people.map((p) => ({ ...p, on: ids.includes(p.id) })));
 });
 

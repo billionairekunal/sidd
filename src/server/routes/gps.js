@@ -1,6 +1,7 @@
 import { db } from "../db.js";
 import { route } from "../auth.js";
-import { OFF_AFTER, PLACE_KM, findArrival, gpsReady, km, matchGps, placeKey, readGps, savePlan, stateOf, townOf, whereIs } from "../gps.js";
+import { notifyPhones, officePeople } from "./push.js";
+import { OFF_AFTER, PLACE_KM, alertSettings, alertsOf, findArrival, gpsReady, km, matchGps, placeKey, readGps, savePlan, stateOf, townOf, whereIs } from "../gps.js";
 
 const OWN = "v.transporter_id IS NULL AND v.status <> 'Sold'";
 const LAST = "SELECT DISTINCT ON (vehicle_id) vehicle_id, at, till, lat, lng FROM gps_points ORDER BY vehicle_id, at DESC";
@@ -32,6 +33,77 @@ async function savePoints() {
     ).all(JSON.stringify(stay));
   // ponytail: 6 months kept, so the database stays small (~0.3 MB a day)
   await db.prepare("DELETE FROM gps_points WHERE till < extract(epoch FROM now())::int - 180 * 86400 RETURNING vehicle_id").all();
+  await makeAlerts().catch((e) => console.error("[gps] alerts:", e.message)); // the trail is saved whatever happens here
+}
+const SET_ROW = "gps_alerts"; // app_meta
+const alertSet = async () => {
+  const row = await db.prepare("SELECT value FROM app_meta WHERE key = ?").get(SET_ROW);
+  try {
+    return alertSettings(JSON.parse(row.value));
+  } catch {
+    return alertSettings(); // never set: nobody's phone, the usual limits
+  }
+};
+const clock = (sec) => new Date(sec * 1000).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+
+// After a save: tell the office about own line trucks that reached, stand too long, went silent or drive too fast.
+async function makeAlerts() {
+  const now = Math.floor(Date.now() / 1000);
+  const [set, trucks, lrs, places, past] = await Promise.all([
+    alertSet(),
+    // since: from when the truck is within ~500 m of where it is now (a truck moves a little in a yard).
+    db.prepare(
+      `SELECT v.id, v.vehicle_no, COALESCE(d.name, v.driver_name) AS driver, p.at, p.till, p.lat, p.lng, p.speed, q.till AS prev_till, q.speed AS prev_speed,
+              (SELECT min(x.at) FROM gps_points x WHERE x.vehicle_id = v.id AND x.at > COALESCE((SELECT max(y.at) FROM gps_points y
+                WHERE y.vehicle_id = v.id AND (abs(y.lat - p.lat) > 0.005 OR abs(y.lng - p.lng) > 0.005)), 0)) AS since
+         FROM vehicles v
+         JOIN LATERAL (SELECT * FROM gps_points g WHERE g.vehicle_id = v.id ORDER BY g.at DESC LIMIT 1) p ON TRUE
+         LEFT JOIN LATERAL (SELECT * FROM gps_points g WHERE g.vehicle_id = v.id ORDER BY g.at DESC LIMIT 1 OFFSET 1) q ON TRUE
+         LEFT JOIN LATERAL (SELECT e.name FROM payees e WHERE e.vehicle_id = v.id AND e.active AND e.kind <> 'staff' ORDER BY e.id LIMIT 1) d ON TRUE
+        WHERE v.category = 'line' AND ${OWN}`
+    ).all(),
+    db.prepare(
+      `SELECT l.id, l.lr_no, l.to_location, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, COALESCE(l.driver_name, p.name) AS driver,
+              extract(epoch FROM l.created_at::timestamp AT TIME ZONE 'utc')::int AS made
+         FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id LEFT JOIN payees p ON p.id = l.driver_id
+        WHERE l.status = 'In Transit' AND v.category = 'line' AND ${OWN} ORDER BY l.id DESC`
+    ).all(),
+    db.prepare("SELECT key, lat, lng FROM gps_places").all(),
+    db.prepare("SELECT vehicle_id, kind, made, lrs FROM gps_alerts ORDER BY made").all(),
+  ]);
+  // Every truck silent = WheelsEye has a problem, not the trucks.
+  if (!trucks.some((t) => now - t.till < 1800)) return;
+  const placeOf = new Map(places.map((p) => [p.key, p]));
+  const made = [];
+  for (const t of trucks) {
+    const mine = past.filter((a) => a.vehicle_id === t.id);
+    const open = lrs.filter((l) => l.vehicle_id === t.id).map((l) => ({ ...l, place: placeOf.get(placeKey(l)), town: () => townOf(l.to_location) }));
+    const found = alertsOf(
+      { ...t, prev: t.prev_till && { till: t.prev_till, speed: t.prev_speed }, lrs: open, made: Object.fromEntries(mine.map((a) => [a.kind, a.made])), told: new Set(mine.filter((a) => a.kind === "reached").flatMap((a) => a.lrs.split(",").map(Number))) },
+      set, now
+    );
+    for (const a of found) {
+      const [l] = a.lrs, near = whereIs(t.lat, t.lng).near, hours = Math.floor((t.till - t.since) / 3600);
+      const lr = l && `LR ${a.lrs.map((x) => x.lr_no).join(", ")} to ${l.to_location}`;
+      const [title, first] = {
+        reached: [`${t.vehicle_no} reached ${l?.to_location}`, `At ${clock(a.at)}`],
+        stop: [`${t.vehicle_no} standing for ${hours} hour${hours > 1 ? "s" : ""}`, near],
+        gps: [`${t.vehicle_no} GPS stopped`, `Last seen ${clock(t.till)}, ${near}`],
+        speed: [`${t.vehicle_no} at ${t.speed} km/h`, near],
+      }[a.kind];
+      made.push({ v: t.id, kind: a.kind, at: Math.floor(a.at), lrs: a.lrs.map((x) => x.id).join(), title, body: [first, lr, l?.driver || t.driver].filter(Boolean).join(" · ") });
+    }
+  }
+  await db.prepare("DELETE FROM gps_alerts WHERE made < ? RETURNING id").all(now - 30 * 86400);
+  if (!made.length) return;
+  await db.prepare(
+    `INSERT INTO gps_alerts (vehicle_id, kind, at, made, lrs, title, body)
+     SELECT v, kind, at, ?::int, lrs, title, body FROM json_to_recordset(?::text::json) AS x(v int, kind text, at int, lrs text, title text, body text) RETURNING id`
+  ).all(now, JSON.stringify(made));
+  const dot = { reached: "🟢", stop: "🟠", gps: "⚪", speed: "🔴" };
+  await Promise.all(
+    made.flatMap((a) => set.ids.map((id) => notifyPhones(id, { title: `${dot[a.kind]} ${a.title}`, body: a.body, url: `/live-map?truck=${a.v}`, tag: `gps-${a.kind}-${a.v}`, action: "See the truck" })))
+  );
 }
 const trySave = () => savePoints().catch((e) => console.error("[gps] save:", e.message));
 
@@ -145,5 +217,26 @@ export const savePlace = route(OFFICE, async (req, res) => {
     `INSERT INTO gps_places (key, name, lat, lng, set_by) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET name = EXCLUDED.name, lat = EXCLUDED.lat, lng = EXCLUDED.lng, set_by = EXCLUDED.set_by RETURNING key`
   ).all(key, String(name || "").slice(0, 80), lat, lng, req.user.id);
+  res.json({ ok: true });
+});
+
+// GET /api/gps/alerts → the last 7 days, and who gets them on the phone.
+export const alerts = route(OFFICE, async (_req, res) => {
+  const [list, set, people] = await Promise.all([
+    db.prepare("SELECT id, vehicle_id, kind, made, title, body FROM gps_alerts WHERE made > extract(epoch FROM now())::int - 7 * 86400 ORDER BY id DESC LIMIT 200").all(),
+    alertSet(),
+    officePeople(),
+  ]);
+  res.json({ list, off: set.off, hours: set.hours, speed: set.speed, people: people.map((p) => ({ ...p, on: set.ids.includes(p.id) })) });
+});
+
+// PUT /api/gps/alerts { ids, off, hours, speed } → only the owner chooses.
+export const saveAlerts = route({ roles: ["owner"] }, async (req, res) => {
+  const set = alertSettings(req.body);
+  if (set.hours !== req.body?.hours) return res.status(400).json({ error: "Hours must be 1 to 24." });
+  if (set.speed !== req.body?.speed) return res.status(400).json({ error: "Speed must be 40 to 120 km/h." });
+  const ok = (await officePeople()).map((p) => p.id);
+  set.ids = [...new Set(set.ids)].filter((id) => ok.includes(id));
+  await db.prepare("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value RETURNING key").run(SET_ROW, JSON.stringify(set));
   res.json({ ok: true });
 });

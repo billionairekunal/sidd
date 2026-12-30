@@ -36,7 +36,7 @@ async function alertsOn() {
 }
 
 // Phone only: a card to turn alerts on, until they are on.
-export default function PhoneAlertsCard() {
+export default function PhoneAlertsCard({ title = "Get payment requests on this phone", text = "Driver payment requests (if the owner picked you) and UPI screenshot requests from the computer come here as alerts." }) {
   const [state, setState] = useState(null); // null = checking / desktop, "off", "on"
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -60,8 +60,8 @@ export default function PhoneAlertsCard() {
     <div className="rounded-xl border border-[#bfe3ec] bg-[#eef8fb] p-3.5 flex flex-wrap items-center gap-3">
       <span className="w-10 h-10 rounded-full bg-white text-primary flex items-center justify-center shrink-0"><BellRing className="w-5 h-5" /></span>
       <div className="flex-1 min-w-[180px]">
-        <p className="text-[14px] font-bold text-ink-secondary">Get payment requests on this phone</p>
-        <p className="text-[12.5px] text-ink-mute">Driver payment requests (if the owner picked you) and UPI screenshot requests from the computer come here as alerts.</p>
+        <p className="text-[14px] font-bold text-ink-secondary">{title}</p>
+        {text && <p className="text-[12.5px] text-ink-mute">{text}</p>}
         {error && <p className="text-[12.5px] text-error mt-1">{error}</p>}
       </div>
       <button onClick={go} disabled={busy} className="h-10 px-4 rounded-lg bg-primary text-white text-[14px] font-semibold disabled:opacity-60 inline-flex items-center gap-1.5">
@@ -69,6 +69,20 @@ export default function PhoneAlertsCard() {
       </button>
     </div>
   );
+}
+
+const phones = (n) => (n ? `${n} phone${n === 1 ? "" : "s"}` : "no phone yet");
+
+// Tick the office logins that get an alert. picked = Set of ids.
+export function PickPeople({ people, picked, onChange }) {
+  return people.map((p) => (
+    <label key={p.id} className="flex items-center gap-3 rounded-lg border border-hairline px-3 h-12">
+      <input type="checkbox" className="w-5 h-5 accent-[#7c3aed]" checked={picked.has(p.id)}
+        onChange={(e) => { const n = new Set(picked); e.target.checked ? n.add(p.id) : n.delete(p.id); onChange(n); }} />
+      <span className="flex-1 min-w-0 truncate text-[14px] font-semibold text-ink-secondary">{p.name} <span className="font-normal text-ink-mute">· {p.employee_id}</span></span>
+      <span className={`text-[12px] inline-flex items-center gap-1 ${p.phones ? "text-emerald-700" : "text-ink-mute"}`}><Smartphone className="w-3.5 h-3.5" /> {phones(p.phones)}</span>
+    </label>
+  ));
 }
 
 // Who gets a phone alert when a driver asks to be paid (name, truck, amount, reason). Owner picks; others see it.
@@ -97,7 +111,6 @@ export function ClaimAlertsCard() {
   if (!people) return error ? <p className="text-error text-sm">{error}</p> : null;
   const on = people.filter((p) => p.on);
   const owner = user?.role === "owner";
-  const phones = (n) => (n ? `${n} phone${n === 1 ? "" : "s"}` : "no phone yet");
   return (
     <div className="rounded-xl border border-hairline bg-white p-3.5 space-y-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -121,14 +134,7 @@ export function ClaimAlertsCard() {
       )}
       {edit && (
         <div className="space-y-1.5 pt-1">
-          {people.map((p) => (
-            <label key={p.id} className="flex items-center gap-3 rounded-lg border border-hairline px-3 h-12">
-              <input type="checkbox" className="w-5 h-5 accent-[#7c3aed]" checked={edit.has(p.id)}
-                onChange={(e) => { const n = new Set(edit); e.target.checked ? n.add(p.id) : n.delete(p.id); setEdit(n); }} />
-              <span className="flex-1 min-w-0 truncate text-[14px] font-semibold text-ink-secondary">{p.name} <span className="font-normal text-ink-mute">· {p.employee_id}</span></span>
-              <span className={`text-[12px] inline-flex items-center gap-1 ${p.phones ? "text-emerald-700" : "text-ink-mute"}`}><Smartphone className="w-3.5 h-3.5" /> {phones(p.phones)}</span>
-            </label>
-          ))}
+          <PickPeople people={people} picked={edit} onChange={setEdit} />
           <div className="flex gap-2 pt-1">
             <button onClick={save} disabled={busy} className="h-10 px-4 rounded-lg bg-[#7c3aed] text-white text-[14px] font-semibold disabled:opacity-60">{busy ? "Saving…" : "Save"}</button>
             <button onClick={() => setEdit(null)} className="h-10 px-4 rounded-lg border border-hairline text-[14px] font-semibold text-ink-mute">Cancel</button>
