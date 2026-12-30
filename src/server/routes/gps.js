@@ -1,6 +1,6 @@
 import { db } from "../db.js";
 import { route } from "../auth.js";
-import { OFF_AFTER, gpsReady, plate, readGps, savePlan, stateOf, whereIs } from "../gps.js";
+import { OFF_AFTER, PLACE_KM, findArrival, gpsReady, km, placeKey, plate, readGps, savePlan, stateOf, townOf, whereIs } from "../gps.js";
 
 const OWN = "v.transporter_id IS NULL AND v.status <> 'Sold'";
 const LAST = "SELECT DISTINCT ON (vehicle_id) vehicle_id, at, till, lat, lng FROM gps_points ORDER BY vehicle_id, at DESC";
@@ -91,5 +91,62 @@ export const live = route({ roles: ["owner", "dispatcher"] }, async (_req, res) 
 // the map open. No login: it tells nothing, and savePoints() does nothing if the last save is under 5 minutes old.
 export const save = route({ auth: false }, async (_req, res) => {
   if (gpsReady()) await trySave();
+  res.json({ ok: true });
+});
+
+const OFFICE = { roles: ["owner", "dispatcher"] };
+
+// GET /api/gps/arrivals → open LRs of own line trucks whose truck reached the plant (by the saved GPS), old LRs that are surely
+// finished (the same truck has a newer LR), and plants we don't know on the map yet. Nothing is marked here: the office does it.
+export const arrivals = route(OFFICE, async (_req, res) => {
+  const [lrs, places, nos, stops, lasts] = await Promise.all([
+    db.prepare(
+      `SELECT l.id, l.lr_no, l.lr_date, l.to_location, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, v.vehicle_no,
+              extract(epoch FROM l.created_at::timestamp AT TIME ZONE 'utc')::int AS made,
+              EXISTS (SELECT 1 FROM lrs n WHERE n.vehicle_id = l.vehicle_id AND n.id > l.id AND n.lr_date > l.lr_date AND n.status NOT IN ('Draft', 'Cancelled')) AS old
+         FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id
+        WHERE l.status = 'In Transit' AND v.category = 'line' AND ${OWN} ORDER BY l.id`
+    ).all(),
+    db.prepare("SELECT key, name, lat, lng FROM gps_places ORDER BY name").all(),
+    db.prepare("SELECT lr_id, at FROM gps_nos").all(),
+    db.prepare(
+      `SELECT p.vehicle_id, p.at, p.till, p.lat, p.lng FROM gps_points p
+        WHERE (p.speed < 5 OR p.till - p.at >= 900) AND EXISTS (SELECT 1 FROM lrs l WHERE l.vehicle_id = p.vehicle_id AND l.status = 'In Transit') ORDER BY p.vehicle_id, p.at`
+    ).all(),
+    db.prepare(LAST).all(),
+  ]);
+  const placeOf = new Map(places.map((p) => [p.key, p]));
+  const lastOf = new Map(lasts.map((p) => [p.vehicle_id, p]));
+  const reached = [], old = [], unknown = new Map();
+  for (const l of lrs) {
+    const key = placeKey(l), place = placeOf.get(key), last = lastOf.get(l.vehicle_id);
+    const town = place ? null : townOf(l.to_location);
+    const row = { id: l.id, lr_no: l.lr_no, lr_date: l.lr_date, to: l.to_location, vehicle_no: l.vehicle_no, key };
+    const a = findArrival(stops.filter((s) => s.vehicle_id === l.vehicle_id), { from: l.made, place, town, no: nos.filter((n) => n.lr_id === l.id).map((n) => n.at) });
+    if (a) reached.push({ ...row, ...a, left: !!last && last.at > a.till && km(a.lat, a.lng, last.lat, last.lng) > PLACE_KM, near: whereIs(a.lat, a.lng).near });
+    else if (l.old) old.push(row);
+    if (!place && last && !unknown.has(key)) unknown.set(key, { key, name: l.to_location, consignee: l.consignee_name, address: l.consignee_address, start: town || { lat: last.lat, lng: last.lng } });
+  }
+  res.json({ reached: reached.sort((a, b) => b.at - a.at), old, unknown: [...unknown.values()], places });
+});
+
+// POST /api/gps/arrivals { lrId, at } → "No, not reached": this stop is never asked again for this LR.
+export const notReached = route(OFFICE, async (req, res) => {
+  const { lrId, at } = req.body || {};
+  if (!Number.isInteger(lrId) || !Number.isInteger(at)) return res.status(400).json({ error: "Which stop?" });
+  await db.prepare("INSERT INTO gps_nos (lr_id, at) SELECT id, ?::int FROM lrs WHERE id = ? ON CONFLICT DO NOTHING RETURNING lr_id").all(at, lrId);
+  res.json({ ok: true });
+});
+
+// PUT /api/gps/places { key, name, lat, lng } → where this plant is.
+export const savePlace = route(OFFICE, async (req, res) => {
+  const { key, name } = req.body || {};
+  const [lat, lng] = [Number(req.body?.lat), Number(req.body?.lng)];
+  if (typeof key !== "string" || !/^[A-Z0-9]*\|[A-Z0-9]+$/.test(key) || key.length > 80) return res.status(400).json({ error: "Which plant?" });
+  if (!(lat > 5 && lat < 38 && lng > 67 && lng < 98)) return res.status(400).json({ error: "This place is not in India." });
+  await db.prepare(
+    `INSERT INTO gps_places (key, name, lat, lng, set_by) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET name = EXCLUDED.name, lat = EXCLUDED.lat, lng = EXCLUDED.lng, set_by = EXCLUDED.set_by RETURNING key`
+  ).all(key, String(name || "").slice(0, 80), lat, lng, req.user.id);
   res.json({ ok: true });
 });

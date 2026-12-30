@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ExternalLink, Phone, Search, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtDate } from "../lib/papers";
+import Arrivals from "../components/Arrivals";
 import OfficeHeader from "../components/OfficeHeader";
 import Skeleton from "../components/Skeleton";
 import { Plate } from "./Fleet";
@@ -78,6 +79,7 @@ export default function LiveMap() {
       <OfficeHeader />
       <div className="p-4 md:px-xxl md:py-xl space-y-4">
         <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Live Map</h1>
+        <Arrivals />
         {error && (
           <p role="alert" className="text-error text-sm">
             {error} {trucks && `The map shows ${span(Math.max(0, Date.now() / 1000 - data.now))} old positions.`}

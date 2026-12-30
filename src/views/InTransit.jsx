@@ -9,6 +9,7 @@ import { claimValue } from "../lib/claims";
 import { rupees } from "../lib/expenses";
 import { fmtDate } from "../lib/papers";
 import { DieselBar, litres } from "../components/DieselCard";
+import Arrivals from "../components/Arrivals";
 import OfficeHeader from "../components/OfficeHeader";
 import PhoneAlertsCard, { ClaimAlertsCard } from "../components/PhoneAlerts";
 import DriverPayments from "./DriverPayments";
@@ -72,6 +73,7 @@ export default function InTransit() {
           </button>
         </header>
 
+        <Arrivals />
         <PhoneAlertsCard />
         <ClaimAlertsCard />
         {error && <p className="text-error text-sm">{error}</p>}

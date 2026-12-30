@@ -331,6 +331,9 @@ export const api = {
   },
   inTransit: () => request("/in-transit"),
   gps: () => request("/gps"),
+  arrivals: () => request("/gps/arrivals"),
+  notReached: (lrId, at) => request("/gps/arrivals", { method: "POST", body: { lrId, at } }),
+  savePlace: (p) => request("/gps/places", { method: "PUT", body: p }),
   push: {
     info: () => send("/push"),
     subscribe: (payload) => request("/push", { method: "POST", body: payload }),
@@ -367,8 +370,9 @@ export const api = {
     extras: () => request("/lrs/extras"), // New LR: packing / seal boxes on or off (Settings)
     saveExtras: (v) => request("/lrs/extras", { method: "PUT", body: v }),
     crew: () => request("/lrs/crew"), // trucks with their driver, all drivers, names typed before
-    setStatus: (id, status, note) =>
-      request(`/lrs/${id}/status`, { method: "PATCH", body: { status, note } }),
+    // on = the real delivery day (YYYY-MM-DD) when it isn't today; bills use it as the unloading date
+    setStatus: (id, status, note, on) =>
+      request(`/lrs/${id}/status`, { method: "PATCH", body: { status, note, on } }),
     om: () => request("/om"), // Om Logistic login: everything its New LR needs
     photos: (id) => request(`/lrs/${id}/photos`), // the scanned photos, only when someone opens them
     summary: () => request("/lrs/stats/summary"),

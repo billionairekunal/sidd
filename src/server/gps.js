@@ -80,3 +80,42 @@ export function savePlan(prev, g, now = Date.now() / 1000) {
   if (g.at <= prev.till) return "skip";
   return km(prev.lat, prev.lng, g.lat, g.lng) < SAME_KM ? "stay" : "add";
 }
+
+// ---- Arrivals: did this truck reach the LR's plant? ----
+export const PLACE_KM = 1; // how near the plant's pin counts as "there"
+const STAND = 20 * 60; // passing the gate is not an arrival
+const TOWN_KM = 25, TOWN_STAND = 45 * 60; // plant not known yet: a long stop near the town, only as a question
+
+// One plant is written in many ways (Sriperumbudur / Chennai, Indore / Bajarangpura): same consignee + same PIN code = same plant.
+export function placeKey(lr) {
+  const to = plate(lr.to_location);
+  if (lr.om_trip) return `OM|${to}`; // both ends are in one PIN code
+  const pin = String(lr.consignee_address || "").match(/(?<!\d)[1-9]\d{5}(?!\d)/g)?.at(-1);
+  const who = plate(String(lr.consignee_name || "").replace(/\b(private|pvt|limited|ltd)\b/gi, ""));
+  return `${who.slice(0, 12)}|${pin || to}`;
+}
+
+export function townOf(name) {
+  const n = plate(name);
+  const t = n && towns.split(";").map((x) => x.split("|")).find((x) => plate(x[0]) === n);
+  return t ? { lat: +t[1], lng: +t[2] } : null;
+}
+
+// stops = this truck's standing rows { at, till, lat, lng }, oldest first; from = when the LR was made (seconds).
+// → the first real stop at the plant { at, till, lat, lng, sure } or null. no = stops the office said No to.
+export function findArrival(stops, { from, place, town, no = [] }) {
+  const target = place || town;
+  if (!target) return null;
+  const groups = [];
+  for (const p of stops) {
+    if (km(target.lat, target.lng, p.lat, p.lng) > (place ? PLACE_KM : TOWN_KM)) continue;
+    const g = groups.at(-1);
+    // Moved a little in the same yard (or the GPS slept) = still the same stop. A town is big: only the very same spot there.
+    if (g && p.at - g.till < 7200 && km(g.lat, g.lng, p.lat, p.lng) <= (place ? 2 * PLACE_KM : SAME_KM)) {
+      g.till = p.till;
+      if (p.till - p.at > g.longest) Object.assign(g, { longest: p.till - p.at, lat: p.lat, lng: p.lng });
+    } else groups.push({ at: p.at, till: p.till, lat: p.lat, lng: p.lng, longest: p.till - p.at });
+  }
+  const g = groups.find((x) => x.at > from && x.till - x.at >= (place ? STAND : TOWN_STAND) && !no.includes(x.at));
+  return g ? { at: g.at, till: g.till, lat: g.lat, lng: g.lng, sure: !!place } : null;
+}

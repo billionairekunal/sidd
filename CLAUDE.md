@@ -255,6 +255,9 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   `WHEELSEYE_API_KEY` in env, server only, never in a log (it is in the link). WheelsEye only knows "now", so `gps_points` keeps the trail
   (~5 min, 6 months). `GET /api/gps/save` (open, does nothing twice in 5 min) is called by the database's pg_cron. Over 1 hour old = "GPS not working";
   over 1 day old = never on the map. Trucks match by plate. Place names: `src/server/towns.js` (GeoNames).
+- **Arrivals** (`components/Arrivals.jsx` on `/live-map` and `/in-transit`; `findArrival` / `placeKey` in `gps.js`): a line truck standing 20 min within 1 km
+  of the LR's plant (`gps_places`, set by the office) after the LR was made = reached. Unknown plant: a 45 min stop within 25 km of the town is only a question.
+  Never marks by itself. `PATCH /lrs/:id/status { on }` keeps the real delivery day (bills: unloading date).
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
   `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.

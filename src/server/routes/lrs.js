@@ -747,7 +747,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
 
 export const setStatus = route(async (req, res) => {
   const { id } = req.params;
-  const { status, note } = req.body || {};
+  const { status, note, on } = req.body || {};
   if (!STATUSES.includes(status)) {
     return res.status(400).json({ error: `status must be one of ${STATUSES.join(", ")}` });
   }
@@ -763,6 +763,11 @@ export const setStatus = route(async (req, res) => {
       error: `Only ${allowedRoles.join(" or ")} can move an LR from ${lr.status} to ${status}`,
     });
   }
+
+  // Delivered on an earlier day (Arrivals): that day is kept, because bills take the unloading date from the log.
+  if (on != null && (status !== "Delivered" || !isDate(on) || on < String(lr.lr_date).slice(0, 10) || on > todayIST()))
+    return res.status(400).json({ error: "The delivery date must be from the LR date up to today." });
+  const at = on && on !== todayIST() ? `${on} 06:30:00` : null; // noon in India, kept in UTC
 
   const RECEIVER_NOTE_BY_STATUS = {
     Delivered: "Delivery confirmed",
@@ -781,8 +786,8 @@ export const setStatus = route(async (req, res) => {
   await withTransaction(async () => {
     await db.prepare(`UPDATE lrs SET status = ?, updated_at = ${NOW} WHERE id = ?`).run(status, id);
     await db
-      .prepare("INSERT INTO lr_status_log (lr_id, status, note, changed_by) VALUES (?, ?, ?, ?)")
-      .run(id, status, resolvedNote, req.user?.id || null);
+      .prepare(`INSERT INTO lr_status_log (lr_id, status, note, changed_by, changed_at) VALUES (?, ?, ?, ?, COALESCE(GREATEST(?::text, (SELECT MAX(changed_at) FROM lr_status_log WHERE lr_id = ? AND ?::text IS NOT NULL AND left(changed_at, 10) = left(?::text, 10))), ${NOW}))`)
+      .run(id, status, resolvedNote, req.user?.id || null, at, id, at, at);
 
     if (lr.vehicle_id) {
       if (status === "In Transit") {
