@@ -30,7 +30,7 @@ const seen = (t, now) => (now - t.at < 90 ? "Now" : now - t.at < 86400 ? `${span
 // Truck numbers come from the database, but they go into the map as HTML.
 const safe = (s) => String(s).replace(/[^A-Za-z0-9]/g, "");
 const pin = (t, on) =>
-  `<div class="gps-pin${on ? " on" : ""}" style="--c:${STATES[t.state].color}"><i>${
+  `<div class="gps-pin${on ? " on" : ""}${t.hired ? " hired" : ""}" style="--c:${STATES[t.state].color}"><i>${
     t.state === "running" ? `<svg viewBox="0 0 24 24" style="transform:rotate(${Number(t.angle) || 0}deg)"><path d="M12 3l7 17-7-4-7 4z" fill="#fff"/></svg>` : ""
   }</i><b>${safe(t.no).slice(-4)}</b></div>`;
 
@@ -39,7 +39,7 @@ export default function LiveMap() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [find, setFind] = useState("");
-  const [only, setOnly] = useState(null); // one of STATES
+  const [only, setOnly] = useState(null); // one of STATES, or "hired"
   const [picked, setPicked] = useState(null); // truck id
 
   useEffect(() => {
@@ -70,7 +70,7 @@ export default function LiveMap() {
   const shown = useMemo(() => {
     const q = flat(find), order = Object.keys(STATES);
     return (trucks || [])
-      .filter((t) => (!only || t.state === only) && (!q || flat(t.no).includes(q) || flat(t.driver).includes(q) || t.lrs.some((l) => flat(l.lr_no) === q)))
+      .filter((t) => (!only || (only === "hired" ? t.hired : t.state === only)) && (!q || flat(t.no).includes(q) || flat(t.driver).includes(q) || t.lrs.some((l) => flat(l.lr_no) === q)))
       .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || b.at - a.at);
   }, [trucks, find, only]);
 
@@ -98,6 +98,12 @@ export default function LiveMap() {
                   <span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} /> {s.label} <b>{trucks.filter((t) => t.state === k).length}</b>
                 </button>
               ))}
+              {trucks.some((t) => t.hired) && (
+                <button aria-pressed={only === "hired"} onClick={() => setOnly(only === "hired" ? null : "hired")}
+                  className={`h-10 px-3 inline-flex items-center gap-2 rounded-lg border text-[13.5px] font-semibold text-ink-secondary ${only === "hired" ? "border-[#7c3aed] bg-[#f3edff]" : "border-hairline bg-white"}`}>
+                  <span className="w-3 h-3 rounded-full border-[3px] border-[#7c3aed]" /> Transporter <b>{trucks.filter((t) => t.hired).length}</b>
+                </button>
+              )}
               <label className="flex items-center gap-2 h-10 px-3 rounded-lg bg-white border border-hairline focus-within:border-primary w-full md:w-72 md:ml-auto">
                 <Search className="w-4 h-4 text-ink-mute shrink-0" />
                 <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Truck, driver or LR no." aria-label="Search trucks" className="flex-1 min-w-0 bg-transparent text-[14px] focus:outline-none" />
@@ -140,6 +146,7 @@ function TruckCard({ t, now, on, onPick }) {
           <Plate no={t.no} />
           <span className={`px-2 py-0.5 rounded-full text-[12px] font-semibold whitespace-nowrap ${s.pill}`}>{t.state === "running" ? `${t.speed} km/h` : s.label}</span>
         </span>
+        {t.hired && <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-[#7c3aed] text-white text-[12px] font-semibold">Transporter: {t.hired}</span>}
         <span className="block mt-1.5 text-[14px] font-semibold text-ink-secondary">{t.near}{t.city && <span className="font-normal text-ink-mute"> · {t.city}</span>}</span>
         <span className="block text-[13px] text-ink-mute">
           {t.state === "off" ? `Last seen ${seen(t, now)}` : t.since && now - t.since >= 600 ? `Standing here for ${span(now - t.since)}` : `Updated ${seen(t, now).toLowerCase()}`}

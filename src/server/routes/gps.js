@@ -1,6 +1,6 @@
 import { db } from "../db.js";
 import { route } from "../auth.js";
-import { OFF_AFTER, PLACE_KM, findArrival, gpsReady, km, placeKey, plate, readGps, savePlan, stateOf, townOf, whereIs } from "../gps.js";
+import { OFF_AFTER, PLACE_KM, findArrival, gpsReady, km, matchGps, placeKey, readGps, savePlan, stateOf, townOf, whereIs } from "../gps.js";
 
 const OWN = "v.transporter_id IS NULL AND v.status <> 'Sold'";
 const LAST = "SELECT DISTINCT ON (vehicle_id) vehicle_id, at, till, lat, lng FROM gps_points ORDER BY vehicle_id, at DESC";
@@ -12,13 +12,10 @@ async function savePoints() {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value WHERE app_meta.value::bigint <= EXCLUDED.value::bigint - 280 RETURNING key`
   ).get();
   if (!turn) return;
-  const [list, cars, lasts] = await Promise.all([readGps(), db.prepare(`SELECT v.id, v.vehicle_no FROM vehicles v WHERE ${OWN}`).all(), db.prepare(LAST).all()]);
-  const idOf = new Map(cars.map((v) => [plate(v.vehicle_no), v.id]));
+  const [list, cars, lasts] = await Promise.all([readGps(), db.prepare("SELECT id, vehicle_no FROM vehicles WHERE status <> 'Sold'").all(), db.prepare(LAST).all()]);
   const lastOf = new Map(lasts.map((p) => [p.vehicle_id, p]));
   const add = [], stay = [];
-  for (const g of list) {
-    const id = idOf.get(g.plate);
-    if (!id) continue;
+  for (const [id, g] of matchGps(list, cars)) {
     const prev = lastOf.get(id);
     const plan = savePlan(prev, g);
     if (plan === "add") add.push({ v: id, at: g.at, lat: g.lat, lng: g.lng, speed: g.speed });
@@ -38,7 +35,7 @@ async function savePoints() {
 }
 const trySave = () => savePoints().catch((e) => console.error("[gps] save:", e.message));
 
-// GET /api/gps → every own truck: where it is now, its open LRs and its driver.
+// GET /api/gps → every own truck, and a transporter's truck if its GPS is in our WheelsEye (hired = the transporter's name): where it is now, its open LRs and its driver.
 export const live = route({ roles: ["owner", "dispatcher"] }, async (_req, res) => {
   if (!gpsReady()) return res.json({ ready: false });
   let list;
@@ -50,33 +47,33 @@ export const live = route({ roles: ["owner", "dispatcher"] }, async (_req, res) 
   await trySave();
   const [cars, lrs, lasts] = await Promise.all([
     db.prepare(
-      `SELECT v.id, v.vehicle_no, v.category, COALESCE(p.name, v.driver_name) AS driver, COALESCE(p.phone, v.driver_phone) AS phone
-         FROM vehicles v
+      `SELECT v.id, v.vehicle_no, v.category, t.name AS hired, COALESCE(p.name, v.driver_name) AS driver, COALESCE(p.phone, v.driver_phone) AS phone
+         FROM vehicles v LEFT JOIN transporters t ON t.id = v.transporter_id
          LEFT JOIN LATERAL (SELECT q.name, q.phone FROM payees q WHERE q.vehicle_id = v.id AND q.active AND q.kind <> 'staff' ORDER BY q.id LIMIT 1) p ON TRUE
-        WHERE ${OWN} ORDER BY v.vehicle_no`
+        WHERE v.status <> 'Sold' ORDER BY v.vehicle_no`
     ).all(),
     db.prepare(
       `SELECT l.id, l.lr_no, l.lr_date, l.from_location, l.to_location, l.vehicle_id, COALESCE(l.driver_name, p.name) AS driver, COALESCE(l.driver_phone, CASE WHEN l.driver_name IS NULL THEN p.phone END) AS phone
          FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id LEFT JOIN payees p ON p.id = l.driver_id
-        WHERE l.status = 'In Transit' AND ${OWN} ORDER BY l.id DESC`
+        WHERE l.status = 'In Transit' ORDER BY l.id DESC`
     ).all(),
     db.prepare(LAST).all(),
   ]);
-  const gpsOf = new Map(list.map((g) => [g.plate, g]));
+  const gpsOf = matchGps(list, cars);
   const lastOf = new Map(lasts.map((p) => [p.vehicle_id, p]));
   const now = Math.floor(Date.now() / 1000);
   const trucks = [], noGps = [];
   for (const v of cars) {
-    const g = gpsOf.get(plate(v.vehicle_no));
+    const g = gpsOf.get(v.id);
     if (!g) {
-      noGps.push(v.vehicle_no);
+      if (!v.hired) noGps.push(v.vehicle_no);
       continue;
     }
     const open = lrs.filter((l) => l.vehicle_id === v.id);
     const state = stateOf(g, now);
     const p = lastOf.get(v.id);
     trucks.push({
-      id: v.id, no: v.vehicle_no, category: v.category, state, lat: g.lat, lng: g.lng, speed: state === "running" ? g.speed : 0, engine: state !== "off" && g.engine, angle: g.angle, at: g.at,
+      id: v.id, no: v.vehicle_no, category: v.category, hired: v.hired, state, lat: g.lat, lng: g.lng, speed: state === "running" ? g.speed : 0, engine: state !== "off" && g.engine, angle: g.angle, at: g.at,
       since: state === "stopped" && p && g.at - p.till <= OFF_AFTER && savePlan({ ...p, till: 0 }, g, now) === "stay" ? p.at : null,
       ...whereIs(g.lat, g.lng),
       // A replacement driver is named on the LR with their own phone; never show another person's number for them.

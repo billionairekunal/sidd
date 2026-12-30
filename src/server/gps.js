@@ -11,6 +11,19 @@ const key = () => {
 export const gpsReady = () => !!key();
 export const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
+// WheelsEye writes some plates with the two letters swapped (MH14UH5234 for MH-14-HU-5234), and keeps a truck's old dead device next to
+// the new one. → vehicle id → its newest position. The exact number is matched first; swapped only if no truck of ours has that number.
+export function matchGps(list, vehicles) {
+  const idOf = new Map(vehicles.map((v) => [plate(v.vehicle_no), v.id]));
+  const swap = (p) => p.replace(/^([A-Z]{2}\d{1,2})([A-Z])([A-Z])(\d+)$/, "$1$3$2$4");
+  const out = new Map();
+  for (const g of list) {
+    const id = idOf.get(g.plate) ?? idOf.get(swap(g.plate));
+    if (id != null && !(out.get(id)?.at >= g.at)) out.set(id, g);
+  }
+  return out;
+}
+
 let last = { at: 0, list: null };
 // Every truck WheelsEye has: [{ plate, no, lat, lng, speed, engine, at (seconds), angle }]. Many screens open = still one call in 8 s.
 export function readGps() {
