@@ -21,8 +21,8 @@ self.addEventListener("activate", (e) =>
   )
 );
 
-// Screens only: no /api, no downloads (tablet.apk), no one-record pages (/lrs/12: would pile up), no /proof/… links.
-const isScreen = (path) => !/^\/(api|_next|_vercel|proof|share-target)(\/|$)|\.|\/\d+(\/|$)/.test(path);
+// Screens only: no /api, no downloads (tablet.apk), no one-record pages (/lrs/12: would pile up), no /proof/… or /track/… links.
+const isScreen = (path) => !/^\/(api|_next|_vercel|proof|track|share-target)(\/|$)|\.|\/\d+(\/|$)/.test(path);
 const filesOf = (html) => [...new Set(html.match(/\/_next\/static\/[^"'\\\s)<>]+\.(?:js|css|woff2)/g) || [])];
 
 // Fetch a screen and all its files, then store it. Returns the server's answer.

@@ -24,6 +24,7 @@ export default function InstallPrompt() {
   const [evt, setEvt] = useState(null);
 
   useEffect(() => {
+    if (location.pathname.startsWith("/track/")) return; // a client's phone, not ours
     const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
     if (standalone || localStorage.getItem(DONE)) return;
     // Desktop browsers also fire beforeinstallprompt — only show on phones.

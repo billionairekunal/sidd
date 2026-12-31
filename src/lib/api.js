@@ -331,6 +331,7 @@ export const api = {
   },
   inTransit: () => request("/in-transit"),
   gps: () => request("/gps"),
+  track: (code) => send(`/track/${encodeURIComponent(code)}`, { auth: false }), // the client's tracking page, no login
   arrivals: () => request("/gps/arrivals"),
   truckAlerts: () => request("/gps/alerts"),
   saveTruckAlerts: (s) => request("/gps/alerts", { method: "PUT", body: s }),
@@ -365,6 +366,9 @@ export const api = {
       return request(`/lrs${qs ? `?${qs}` : ""}`);
     },
     get: (id) => request(`/lrs/${id}`),
+    share: (id) => send(`/lrs/${id}/share`),
+    startShare: (id) => send(`/lrs/${id}/share`, { method: "POST" }),
+    stopShare: (id) => send(`/lrs/${id}/share`, { method: "DELETE" }),
     create: (payload) => request("/lrs", { method: "POST", body: payload }),
     update: (id, payload) => request(`/lrs/${id}`, { method: "PATCH", body: payload }),
     change: (id, payload) => request(`/lrs/${id}/change`, { method: "POST", body: payload }),

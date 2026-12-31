@@ -14,6 +14,7 @@ import { lrCanChange, paperOf } from "../lib/lrFields";
 import { clock } from "../lib/attendance";
 import OfficeHeader from "../components/OfficeHeader";
 import { LrEmailStatus } from "../components/LrEmail";
+import ShareTracking from "../components/ShareTracking";
 import { lrTripMoney, sumWeightKg, rupees, UNIT_LABEL } from "../lib/transporters";
 
 // Saved times are UTC text; people read India time.
@@ -114,6 +115,7 @@ export default function LRDetail() {
       {error && <p className="text-error">{error}</p>}
 
       <LrEmailStatus id={lr.id} />
+      {["owner", "dispatcher"].includes(user?.role) && <ShareTracking lr={lr} />}
 
       <section className="bg-surface rounded-xl border border-hairline p-lg grid grid-cols-1 md:grid-cols-2 gap-lg">
         <div>

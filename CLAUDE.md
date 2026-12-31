@@ -261,6 +261,9 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Truck alerts** (`components/TruckAlerts.jsx` on `/live-map`; rules `alertsOf` in `gps.js`, made after every save in `routes/gps.js`, kept in `gps_alerts`): own line trucks:
   reached its plant (20 min), standing 4 h (8 h if it went into the night) on an open LR away from the plant and from Chakan, GPS silent 2 h on the road, over 80 km/h in two saves.
   One problem = one alert. The owner picks people, kinds and limits (`app_meta` `gps_alerts`); phones as in `PhoneAlerts.jsx`.
+- **Client tracking link** (`routes/track.js`, `components/ShareTracking.jsx` on the LR screen, `views/TrackTruck.jsx` = `/track/<code>`, no login): office shares one LR's truck on WhatsApp.
+  Shows LR no., route, truck, place, driver name and phone; never money, papers, speed or other trips. Closes at Stop sharing, 15 days, a newer LR of that truck, or Delivered (then only
+  "Delivered"). After the truck reached its plant the page keeps it at the plant. One code per LR in `lr_shares`.
 - **Install popup** (`src/components/InstallPrompt.jsx`): first visit in a phone browser shows an install
   sheet once (`localStorage.install_prompt_done`), never in the installed app. Android uses
   `beforeinstallprompt` caught early by the inline script in `layout.jsx`; iPhone shows Share → Add to Home Screen.
