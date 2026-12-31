@@ -197,7 +197,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Owner view** (Expenses, first tab; `src/components/OwnerExpenses.jsx`): colourful summary of the period + "Please check these" (`expenseChecks` in `src/lib/expenses.js`,
   check `node src/lib/expenses.js`). A running period is compared with the same number of days before.
 - **LR History → Transporter** (Office only): LR type Local / Line Transporter opens a second box with that kind's transporters (`transporterId` in `lrWhere`; the downloads follow it).
-- **LR History → Final location** (every login that sees History): `place` in `lrWhere` ("Chakan" = that place only, "~chakan" = every place with chakan in
+- **LR History → Final location** (every login that sees History): by the RATE CARD place (`rate_routes.to_location` of the LR's `route_id`), never the typed
+  `to_location` (owner's order); no route = "Not on rate card". `place` in `lrWhere` ("Kia" = that place only, "~chakan" = every place with chakan in
   its name); list + counts from `GET /api/lrs/places` with the other filters. The downloads follow it.
 - **LR date is locked** (`src/components/LrDate.jsx`, New LR + Returnable): no `lrDate` in `POST /lrs` = the server puts today (India). A photo never sets it
   (LR 145 was saved as 2025 from a blurry photo, sank to the last page of History and was made again as 146). Only a tap on Change opens it; a date more than

@@ -33,7 +33,7 @@ const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "
 
 const placeIcon = <span className="w-6 h-6 rounded-full grid place-items-center shrink-0 bg-[#ffe4e6] text-[#be123c]"><MapPin className="w-3.5 h-3.5" strokeWidth={2.4} /></span>;
 const placeName = (v) => (v.startsWith("~") ? `All “${v.slice(1)}” places` : v);
-// Typed "chakan": Chakan, M & M Chakan and Mahindra Chakan in one tap.
+// Typed "chakan": M & M Chakan and M & M Chakan Nashik in one tap.
 const allPlacesWith = (typed, matches) => ({ value: `~${typed}`, label: placeName(`~${typed}`), icon: placeIcon, count: matches.reduce((n, o) => n + o.count, 0) });
 
 // Date filter: quick ranges, or "Pick dates" for any From / To.
@@ -91,7 +91,7 @@ export default function LRList() {
   const [category, setCategory] = useState(""); // "" = Local and Line
   const [transporterId, setTransporterId] = useState(""); // Office, a Transporter type picked: "" = all of that kind
   const [transporters, setTransporters] = useState([]);
-  const [place, setPlace] = useState(""); // final location: "" = all, "Chakan" = that one, "~chakan" = every place with chakan in it
+  const [place, setPlace] = useState(""); // final location on the rate card: "" = all, "Kia" = that one, "~chakan" = every place with chakan in it
   const [places, setPlaces] = useState([]);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -117,7 +117,7 @@ export default function LRList() {
     swr(() => api.lrs.list({ status, category, transporterId, place, dateFrom, dateTo, search, page, pageSize: 10 }), setResult).catch((err) => setError(err.message));
   }, [status, category, transporterId, place, dateFrom, dateTo, search, page]);
 
-  // The final locations of the LRs the other filters show, with how many each.
+  // The rate card places of the LRs the other filters show, with how many each.
   useEffect(() => {
     swr(() => api.lrs.places({ status, category, transporterId, dateFrom, dateTo, search }), setPlaces).catch((err) => setError(err.message));
   }, [status, category, transporterId, dateFrom, dateTo, search]);
@@ -210,8 +210,8 @@ export default function LRList() {
             </div>
           )}
           <div className="col-span-2 md:col-span-1">
-            <Labelled label="Final location">
-              <Select size="lg" value={place} onChange={pick(setPlace)} options={placeOptions} find="Type a place name" none="No LR to this place" findAll={allPlacesWith} />
+            <Labelled label="Final location (rate card)">
+              <Select size="lg" value={place} onChange={pick(setPlace)} options={placeOptions} find="Type a place name" none="No LR with this rate card place" findAll={allPlacesWith} />
             </Labelled>
           </div>
           <div className="col-span-2 md:col-span-1">

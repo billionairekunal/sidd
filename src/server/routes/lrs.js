@@ -118,11 +118,13 @@ async function nextLrNumber(prefix) {
   return (await freeNumbers(1, prefix))[0];
 }
 
-// A place name without its spaces, dashes and small letters: "Mahindra chakan" = "MAHINDRA CHAKAN".
-const PLACE_KEY = "regexp_replace(upper(to_location), '[^A-Z0-9]', '', 'g')";
+// An LR's final location = the "to" of its rate card route, not the place typed on the LR (Sriperumbudur is billed as Chennai).
+const CARD_PLACE = "COALESCE((SELECT r.to_location FROM rate_routes r WHERE r.id = route_id), 'Not on rate card')";
+// Without spaces, dashes and small letters: "M&M chakan" = "M & M Chakan".
+const placeKeySql = (col) => `regexp_replace(upper(${col}), '[^A-Z0-9]', '', 'g')`;
 
 // History's filters → SQL WHERE (the list and its PDF / Excel downloads).
-// place = the final location: "Chakan" is that place only, "~chakan" is every place with chakan in its name.
+// place = the final location on the rate card: "Kia" is that place only, "~chakan" is every place with chakan in its name.
 function lrWhere(query, user) {
   const { status, category, dateFrom, dateTo, search, transporterId, place } = query;
   const clauses = [];
@@ -150,7 +152,7 @@ function lrWhere(query, user) {
   }
   const placeKey = String(place || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (placeKey) {
-    clauses.push(`${PLACE_KEY} LIKE ?`);
+    clauses.push(`${placeKeySql(CARD_PLACE)} LIKE ?`);
     params.push(String(place).startsWith("~") ? `%${placeKey}%` : placeKey);
   }
   if (dateFrom) {
@@ -197,14 +199,14 @@ export const list = route(readers, async (req, res) => {
   });
 });
 
-// GET /api/lrs/places?<History filters> → every final location of the LRs the other filters show, busiest first.
+// GET /api/lrs/places?<History filters> → every rate card final location of the LRs the other filters show, busiest first.
 export const places = route(readers, async (req, res) => {
   const { where, params } = lrWhere({ ...req.query, place: "" }, req.user);
   res.json(
     await db
       .prepare(
-        `SELECT mode() WITHIN GROUP (ORDER BY trim(to_location)) AS place, COUNT(*)::int AS count
-           FROM lrs ${where} GROUP BY ${PLACE_KEY} HAVING ${PLACE_KEY} <> '' ORDER BY 2 DESC, 1`
+        `SELECT MIN(trim(p)) AS place, COUNT(*)::int AS count FROM (SELECT ${CARD_PLACE} AS p FROM lrs ${where}) x
+          GROUP BY ${placeKeySql("p")} ORDER BY MIN(p) = 'Not on rate card', 2 DESC, 1`
       )
       .all(...params)
   );
@@ -251,7 +253,7 @@ export const excelAll = route(requireRole(["owner", "dispatcher"]), async (req, 
     `Date: ${f && t ? (f === t ? inDay(f) : `${inDay(f)} to ${inDay(t)}`) : f ? `from ${inDay(f)}` : t ? `till ${inDay(t)}` : "all dates"}`,
     `Type: ${type || "all"}`,
     ...(transporterId ? [`Transporter: ${rows[0].transporter?.name}`] : []),
-    ...(place ? [`Final location: ${place.startsWith("~") ? `all with "${place.slice(1)}"` : place}`] : []),
+    ...(place ? [`Final location (rate card): ${place.startsWith("~") ? `all with "${place.slice(1)}"` : place}`] : []),
     `Status: ${status && status !== "All" ? status : "all"}`,
     ...(search ? [`Search: ${search}`] : []),
   ].join("   |   ");
