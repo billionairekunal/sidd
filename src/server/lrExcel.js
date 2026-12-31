@@ -37,6 +37,8 @@ const GROUPS = [
   ["ROUTE", "FFB45309", [
     ["From", 22, (l) => l.from_location],
     ["To", 22, (l) => l.to_location],
+    ["From place", 20, (l) => l.from_place],
+    ["To place", 20, (l) => l.to_place],
   ]],
   ["CONSIGNOR (SENDER)", "FF6D28D9", [
     ["Consignor", 36, (l) => l.consignor_name],

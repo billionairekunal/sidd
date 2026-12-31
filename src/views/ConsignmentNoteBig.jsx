@@ -102,8 +102,8 @@ export default function ConsignmentNote({ lr, copyLabel, company, fit, last }) {
             <p className="px-2 py-[5px]">{dmy(lr.lr_date)}</p>
           </div>
           <div>
-            <KV k="From :" className={`border-b ${B}`}>{lr.from_location}</KV>
-            <KV k="To :">{lr.to_location}</KV>
+            <KV k="From :" className={`border-b ${B}`}>{lr.from_location}{lr.from_place && <span className="text-[10px]"> ({lr.from_place})</span>}</KV>
+            <KV k="To :">{lr.to_location}{lr.to_place && <span className="text-[10px]"> ({lr.to_place})</span>}</KV>
           </div>
         </div>
 

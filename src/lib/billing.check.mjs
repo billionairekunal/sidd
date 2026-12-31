@@ -1,6 +1,6 @@
 // Self-check for the billing rules: node src/lib/billing.check.mjs
 import assert from "node:assert/strict";
-import { matchBack, routesFor, localReturns, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips } from "./billing.js";
+import { matchBack, routesFor, localReturns, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips, onCard } from "./billing.js";
 
 assert.deepEqual([fortnight("2026-11", 1).start, fortnight("2026-11", 1).end], ["2026-11-01", "2026-11-15"]);
 assert.equal(fortnight("2026-11", 2).end, "2026-11-30");
@@ -95,5 +95,13 @@ const all = [...rr, { id: 4, from_location: "Acme", to_location: "Mumbai", is_lo
 const ids = (l) => l.map((r) => r.id);
 assert.deepEqual([ids(routesFor(all, true, "Acme Wheels")), ids(routesFor(all, false, "Acme Wheels"))], [[4], [1, 3, 5]]);
 assert.deepEqual(localReturns(all), [{ id: 4, from_location: "Mumbai", to_location: "Acme" }]);
+
+// From / To = the card's names, the real place stays small; card names standing there before are not places.
+const card = { from_location: "Acme", to_location: "Chennai" };
+const f1 = { fromLocation: "Pune", toLocation: "Sriperumbudur", fromPlace: "", toPlace: "" };
+const on1 = onCard(f1, card);
+assert.deepEqual(on1, { fromLocation: "Acme", toLocation: "Chennai", fromPlace: "Pune", toPlace: "Sriperumbudur" });
+assert.deepEqual(onCard(on1, { from_location: "Acme", to_location: "Kia (Returnable 32 FT)" }, on1), { fromLocation: "Acme", toLocation: "Kia", fromPlace: "Pune", toPlace: "Sriperumbudur" });
+assert.deepEqual(onCard({ fromLocation: "ACME", toLocation: "Chennai" }, card), { fromLocation: "Acme", toLocation: "Chennai", fromPlace: "", toPlace: "" });
 
 console.log("billing rules ok");

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { db } from "../db.js";
 import { route } from "../auth.js";
-import { findArrival, gpsReady, km, matchGps, placeKey, readGps, townOf, whereIs } from "../gps.js";
+import { findArrival, gpsReady, km, matchGps, placeKey, readGps, townOfLr, whereIs } from "../gps.js";
 
 // Client tracking link: /track/<code> shows ONE LR's truck to anyone who has the link. Only what the client may see leaves here.
 const DAYS = 15;
@@ -10,13 +10,13 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 // moved_on: the truck has a newer LR, so where it is now is another client's trip. A local truck makes several trips a day.
 const TRIP = `
-  SELECT l.id, l.lr_no, l.status, l.from_location, l.to_location, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, v.vehicle_no,
+  SELECT l.id, l.lr_no, l.status, l.from_location, l.to_location, l.to_place, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, v.vehicle_no,
          extract(epoch FROM l.created_at::timestamp AT TIME ZONE 'utc')::int AS made, s.code, s.made AS shared,
          -- a replacement driver is named on the LR with their own phone; never show another person's number for them
          COALESCE(l.driver_name, d.name, q.name, v.driver_name) AS driver,
          CASE WHEN l.driver_name IS NOT NULL THEN l.driver_phone WHEN d.id IS NOT NULL THEN d.phone WHEN q.name IS NOT NULL THEN q.phone ELSE v.driver_phone END AS phone,
          EXISTS (SELECT 1 FROM lrs n WHERE n.vehicle_id = l.vehicle_id AND n.id > l.id AND n.status NOT IN ('Draft', 'Cancelled')
-                    AND (n.lr_date > l.lr_date OR (v.category = 'local' AND (n.consignee_name, n.to_location) IS DISTINCT FROM (l.consignee_name, l.to_location)))) AS moved_on,
+                    AND (n.lr_date > l.lr_date OR (v.category = 'local' AND (n.consignee_name, n.to_location, n.to_place) IS DISTINCT FROM (l.consignee_name, l.to_location, l.to_place)))) AS moved_on,
          (SELECT row_to_json(g) FROM (SELECT p.till AS at, p.lat, p.lng FROM gps_points p WHERE p.vehicle_id = l.vehicle_id ORDER BY p.at DESC LIMIT 1) g) AS last
     FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id
     LEFT JOIN lr_shares s ON s.lr_id = l.id
@@ -74,7 +74,7 @@ export const track = route({ auth: false }, async (req, res) => {
   const g = matchGps(list, cars).get(t.vehicle_id);
   const p = g && !(t.last?.at > g.at) ? g : t.last;
   if (!p || p.at < nowSec() - 86400) return res.json(out); // too old to be true
-  const goal = place || townOf(t.to_location);
+  const goal = place || townOfLr(t);
   // ponytail: straight line + 25% for the road's bends; a road-distance service if clients need it exact
   const left = goal && Math.max(10, Math.round((km(p.lat, p.lng, goal.lat, goal.lng) * 1.25) / 10) * 10);
   res.json({ ...out, at: p.at, lat: p.lat, lng: p.lng, left: left || null, ...whereIs(p.lat, p.lng) });

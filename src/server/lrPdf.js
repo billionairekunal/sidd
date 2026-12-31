@@ -1,9 +1,9 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 import { BRAND_H, BRAND_NAME, BRAND_ST, BRAND_W } from "../lib/brandName.js";
-import { COMPANY, isReturn, lrKind, lrLook, lrParty, paperOf } from "../lib/lrFields.js";
+import { COMPANY, hiredFrom, isReturn, lrKind, lrLook, lrParty, paperOf } from "../lib/lrFields.js";
 
 // The LR as an A4 PDF for email: the Consignment Note design (src/views/ConsignmentNote.jsx), one page per copy.
-// Each LR keeps the design it was first sent in (lrLook): "short" (new), "centred" (18-22 Dec 2026), "old" (LR 01-04), "big" (16-18 Dec 2026).
+// Each LR keeps the design it was first sent in (lrLook): "named" (new), "short" (22-31 Dec 2026), "centred" (18-22 Dec 2026), "old" (LR 01-04), "big" (16-18 Dec 2026).
 // (Consignee, Truck, Consignor), drawn straight into a PDF on our server: no browser, no outside service. ~30 ms.
 // ponytail: built-in Helvetica (no font files), so ₹ prints as "Rs." and non-English letters are dropped.
 // Embed a TTF with @pdf-lib/fontkit if Marathi names ever need to print.
@@ -63,7 +63,8 @@ function wrap(text, font, size, width, first = width) {
 }
 
 function drawCopy(page, reg, bold, lr, copyLabel, mark) {
-  const short = lrLook(lr) === "short"; // "centred" + LR no. and date beside their names, goods written once
+  const named = lrLook(lr) === "named"; // "short" + the transporter's name
+  const short = named || lrLook(lr) === "short"; // "centred" + LR no. and date beside their names, goods written once
   const look = short ? "centred" : lrLook(lr);
   const ret = isReturn(lr); // Returnable LR: its document and total quantity, no invoice, e-way bill, value, weight or packing
   const INK = look === "big" ? BLACK : SOFT;
@@ -75,14 +76,22 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   const vline = (x, y1, y2, t = 0.8) => page.drawLine({ start: { x, y: H - y1 }, end: { x, y: H - y2 }, thickness: t, color: INK });
 
   // "Key : value" on one or more lines. Returns the height; draws only when y is given.
-  const kv = (k, v, x, w, y) => {
+  // small = the real place, in small letters after the value (on its own line when it does not fit).
+  const kv = (k, v, x, w, y, small = "") => {
     const kw = bold.widthOfTextAtSize(k, FS) + 4;
     const lines = clean(v).trim() ? wrap(v, reg, FS, w - 2 * PAD, w - 2 * PAD - kw) : [""];
     if (y != null) {
       text(k, x + PAD, y + 4, { font: bold });
       lines.forEach((l, i) => text(l, x + PAD + (i ? 0 : kw), y + 4 + i * LH, {}));
     }
-    return lines.length * LH + 6;
+    if (!small) return lines.length * LH + 6;
+    const ss = 7.4;
+    const end = (lines.length > 1 ? 0 : kw) + reg.widthOfTextAtSize(lines.at(-1), FS) + 3;
+    const fits = end + reg.widthOfTextAtSize(clean(`(${small})`), ss) <= w - 2 * PAD;
+    const rows = fits ? [clean(`(${small})`)] : wrap(`(${small})`, reg, ss, w - 2 * PAD);
+    const sy = 4 + (lines.length - (fits ? 1 : 0)) * LH;
+    if (y != null) rows.forEach((l, i) => text(l, x + PAD + (fits ? end : 0), y + sy + (fits ? 1 : 0) + i * 9, { size: ss }));
+    return lines.length * LH + 6 + (fits ? 0 : rows.length * 9);
   };
   // Lines of text in a box: [[text, {font, size}], …]; text is wrapped. Returns height; draws when y is given.
   const block = (rows, x, w, y) => {
@@ -231,8 +240,8 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
 
   // Note no. | date | From / To
   const third = LW / 2;
-  const fromH = kv("From :", lr.from_location, R, RC);
-  const toH = kv("To :", lr.to_location, R, RC);
+  const fromH = kv("From :", lr.from_location, R, RC, null, lr.from_place);
+  const toH = kv("To :", lr.to_location, R, RC, null, lr.to_place);
   const r2 = Math.max(fromH + toH, 2 * (LH + 6));
   if (short) {
     const mid = y + r2 / 2;
@@ -247,9 +256,9 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
     text(lr.lr_no, M + PAD, y + LH + 10, { font: bold, size: look === "big" ? 12 : 9.8 });
     text(dmy(lr.lr_date), M + third + PAD, y + LH + 10);
   }
-  kv("From :", lr.from_location, R, RC, y);
+  kv("From :", lr.from_location, R, RC, y, lr.from_place);
   hline(R, W - M, y + fromH);
-  kv("To :", lr.to_location, R, RC, y + fromH);
+  kv("To :", lr.to_location, R, RC, y + fromH, lr.to_place);
   vline(M + third, y, y + r2);
   vline(R, y, y + r2);
   y += r2;
@@ -281,6 +290,7 @@ function drawCopy(page, reg, bold, lr, copyLabel, mark) {
   partyRow("Consignor", lr.consignor_name, lr.consignor_address, lr.consignor_gstin, [
     [["Vehicle No :", v.vehicle_no]],
     [["Vehicle Type :", v.vehicle_type]],
+    ...(named && hiredFrom(lr) ? [[["Transporter :", hiredFrom(lr).toUpperCase()]]] : []),
     [["Driver Name :", lr.driver?.name || v.driver_name], ["Mob No. :", lr.driver?.phone || v.driver_phone]],
     ...(ret ? [] : [[["PO No. :", lr.ref_no]]]),
   ]);

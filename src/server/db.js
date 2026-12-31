@@ -765,8 +765,11 @@ ALTER TABLE truck_booking_changes ENABLE ROW LEVEL SECURITY;
 -- Who really drives this LR when it isn't the paid driver's own name (replacement driver).
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS driver_name text;
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS driver_phone text;
--- Which Consignment Note design this LR prints / emails with (lrLook in src/lib/lrFields.js). NULL = made before 18 Dec 2026, centred = 18-22 Dec, short = since.
+-- Which Consignment Note design this LR prints / emails with (lrLook in src/lib/lrFields.js). NULL = made before 18 Dec 2026, centred = 18-22 Dec, short = 22-31 Dec, named = since.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS print_look text;
+-- The real places, printed small beside From / To: those two are the rate card's names (onCard in src/lib/billing.js). NULL = same, or an older LR.
+ALTER TABLE lrs ADD COLUMN IF NOT EXISTS from_place text;
+ALTER TABLE lrs ADD COLUMN IF NOT EXISTS to_place text;
 -- Om Logistic desk: which way the truck goes (isOm / omTripOf in src/lib/lrFields.js). NULL = every other LR.
 ALTER TABLE lrs ADD COLUMN IF NOT EXISTS om_trip text CHECK (om_trip IN ('out', 'back', 'line'));
 -- "Change LR": what was changed after the LR was made. changes = JSON [[label, before, after], …], emailed with the REVISED PDF.

@@ -84,13 +84,14 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 ## Features to know
 - **Invoice**: `/lrs/[id]/invoice`, formal A4 design (`src/views/LRInvoice.jsx`), opens after
   creating an LR; scales to fit phones, prints at A4.
-- **Consignment Note LR = 4 looks, old ones frozen** (`lrLook` in `src/lib/lrFields.js`; print `ConsignmentNote.jsx` / `ConsignmentNoteBig.jsx`, email `lrPdf.js`):
-  an LR always prints and emails in the look it was first sent in (paper copies are out). `lrs.print_look = 'short'` on every LR made since 22 Dec 2026:
+- **Consignment Note LR = 5 looks, old ones frozen** (`lrLook` in `src/lib/lrFields.js`; print `ConsignmentNote.jsx` / `ConsignmentNoteBig.jsx`, email `lrPdf.js`):
+  an LR always prints and emails in the look it was first sent in (paper copies are out). `lrs.print_look = 'named'` on every LR made since 31 Dec 2026: 'short' + a "Transporter :" line, only on Local / Line Transporter and Other trucks (`hiredFrom`). 'short' = LRs of 22–31 Dec 2026:
   like 'centred', but the LR no. and date stand beside their names and the goods are written once (no Weight / DESCRIPTION box; GST By + Method of Packing = one thin line). 'centred' = LRs
   of 18–22 Dec 2026 (letterhead top like a client tax invoice: light grey ST logo left, name + details centred; "Date"; form in the middle of the page); NULL = older: LR 01–04 "old", LR 05–31 "big"
   (big SIDDHESHWAR TRANSPORT name). Never change the look of LRs already sent; design changes go to new LRs only (a new print_look).
 - **New LR order** (`src/views/NewLR.jsx`, numbered `Step`s): 1 scan (✕ on a photo removes it and its goods lines, `_photo` tag) → 2 VERY IMPORTANT (truck + driver card with "Change driver", route, From | To, consignor, Invoice No. | E-way Bill No.; each extra invoice photo adds its invoice and e-way bill no. ", "-joined) → 3 consignee → 4 goods → 5 other details (LR Date first; Remarks opens on tap);
-  picking a route never changes From / To (route = billing rate, From / To = places). The scan result box shows only when the photo could not be read,
+  with a rate card route From / To are the card's names on EVERY LR type (owner's order; `onCard` in lib/billing.js, `useCard`; the server puts them too in `createLr`), the real places
+  (photo / typed) go to `lrs.from_place` / `to_place` and print small in brackets beside From / To. GPS town / plant matching uses the real place. The Om desk keeps its own places. The scan result box shows only when the photo could not be read,
   then a summary + Create. A box filled by hand (`hand` ref) is never overwritten by a scanned photo; a different truck / company on the paper shows a warning.
   **Blue look**: `data-theme="blue"` on the Layout root (LR Creator login everywhere; Office only on /lrs/new and /bookings) swaps the `--c-*` / `--r-*` values in globals.css that
   tailwind.config reads; everyone else stays teal. Use `bg-primary`, `text-ink-secondary` etc., never hex teal, in shared screens. Step 1 = two big cards (Scan / Upload Photo, `BigCard`

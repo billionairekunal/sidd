@@ -101,13 +101,14 @@ const TOWN_KM = 25, TOWN_STAND = 45 * 60; // plant not known yet: a long stop ne
 
 // One plant is written in many ways (Sriperumbudur / Chennai, Indore / Bajarangpura): same consignee + same PIN code = same plant.
 export function placeKey(lr) {
-  const to = plate(lr.to_location);
+  const to = plate(lr.to_place || lr.to_location); // the real place; To is the rate card's name
   if (lr.om_trip) return `OM|${to}`; // both ends are in one PIN code
   const pin = String(lr.consignee_address || "").match(/(?<!\d)[1-9]\d{5}(?!\d)/g)?.at(-1);
   const who = plate(String(lr.consignee_name || "").replace(/\b(private|pvt|limited|ltd)\b/gi, ""));
   return `${who.slice(0, 12)}|${pin || to}`;
 }
 
+export const townOfLr = (lr) => townOf(lr.to_place) || townOf(lr.to_location);
 export function townOf(name) {
   const n = plate(name);
   const t = n && towns.split(";").map((x) => x.split("|")).find((x) => plate(x[0]) === n);

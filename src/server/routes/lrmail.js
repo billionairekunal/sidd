@@ -77,6 +77,7 @@ export const changeText = (lines) =>
 export const reasonChip = (r) =>
   r ? `<p><span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:4px 12px;font-weight:bold">Reason: ${esc(r)}</span></p>` : "";
 
+const withPlace = (name, place) => (place ? `${name} (${place})` : name);
 // Plain, personal-looking mail: spam filters dislike symbols-heavy subjects and bare template text.
 function message(lr, kind, change) {
   const route = [lr.from_location, lr.to_location].filter(Boolean).join(" to ");
@@ -88,8 +89,8 @@ function message(lr, kind, change) {
     ["LR Date", lr.lr_date ? String(lr.lr_date).slice(0, 10).split("-").reverse().join("/") : ""],
     ["Truck", lr.vehicle?.vehicle_no],
     ["Driver", [lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone].filter(Boolean).join(", ")],
-    ["From", lr.from_location],
-    ["To", lr.to_location],
+    ["From", withPlace(lr.from_location, lr.from_place)],
+    ["To", withPlace(lr.to_location, lr.to_place)],
     ["Consignor", lr.consignor_name],
     ["Consignee", lr.consignee_name],
     [`${paperOf(lr)} No.`, lr.invoice_no],

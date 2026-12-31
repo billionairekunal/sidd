@@ -10,7 +10,7 @@ export const overview = route({ roles: ["owner", "dispatcher"] }, async (_req, r
   const month = todayIST().slice(0, 7);
   const [onRoad, idle, claims, diesel, paid] = await Promise.all([
     db.prepare(
-      `SELECT l.id, l.lr_no, l.lr_date, l.category, l.from_location, l.to_location, l.consignee_name, l.vehicle_id,
+      `SELECT l.id, l.lr_no, l.lr_date, l.category, l.from_location, l.to_location, l.to_place, l.consignee_name, l.vehicle_id,
               v.vehicle_no, v.vehicle_type, p.id AS driver_id, COALESCE(l.driver_name, p.name, v.driver_name) AS driver, COALESCE(l.driver_phone, p.phone, v.driver_phone) AS driver_phone,
               s.advance, s.maintenance, s.given_on
          FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id

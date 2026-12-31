@@ -8,7 +8,7 @@ import { amountInWords } from "../lib/amountInWords";
 import BrandLogo from "../components/BrandLogo";
 import { isReturn, paperOf } from "../lib/lrFields";
 import { useDesign, DesignSwitch, CreativeWayBill, lrDetails, lrKind } from "./CreativePrint";
-import ConsignmentNote from "./ConsignmentNote";
+import ConsignmentNote, { Small } from "./ConsignmentNote";
 import { COMPANY, DECLARATION } from "../lib/lrFields";
 
 const LR_DESIGNS = [
@@ -210,8 +210,8 @@ function WayBill({ lr, copyLabel, fit, last }) {
       {/* Trip */}
       <div className={`border-x border-b ${RULE} grid grid-cols-5 divide-x divide-[#111827]`}>
         <Box label="Lorry No.">{lr.vehicle?.vehicle_no}</Box>
-        <Box label="From">{lr.from_location}</Box>
-        <Box label="To">{lr.to_location}</Box>
+        <Box label="From">{lr.from_location}<Small>{lr.from_place}</Small></Box>
+        <Box label="To">{lr.to_location}<Small>{lr.to_place}</Small></Box>
         <Box label={isReturn(lr) ? "Returnable Doc No." : `${paperOf(lr)} No.`}>{isReturn(lr) ? lr.doc_no : lr.invoice_no}</Box>
         <Box label={isReturn(lr) ? "Total Quantity" : `${paperOf(lr)} Value`}>{isReturn(lr) ? items.reduce((s, i) => s + num(i.no_of_pkgs), 0) : lr.invoice_total != null ? `₹${Number(lr.invoice_total).toLocaleString("en-IN")}` : ""}</Box>
       </div>

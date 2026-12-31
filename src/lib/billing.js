@@ -152,4 +152,21 @@ export function returnLines(trips) {
 // Heading printed on a bill: its own title, else "Tax Invoice" (as on the client's bills).
 export const billTitle = (bill) => bill.title || "Tax Invoice";
 
+// From / To of an LR = the rate card's names ("Kalyani (Returnable)" is just "Kalyani" on the LR). The real place that stood
+// there (typed, or read from the photo) stays as the small place name (lrs.from_place / to_place), printed small beside it.
+// last = card or trip names already standing in From / To: those are not real places.
+export const cardNames = (r) => {
+  const name = (s) => String(s || "").replace(/\s*\(return[^)]*\)/i, "").trim();
+  return { fromLocation: name(r.from_location), toLocation: name(r.to_location) };
+};
+export function onCard(f, r, last = null) {
+  const card = cardNames(r);
+  const small = (key, place) => {
+    const now = String(f[key] || "").trim();
+    const real = now && now !== last?.[key] && norm(now) !== norm(card[key]) ? now : String(f[place] || "").trim();
+    return norm(real) === norm(card[key]) ? "" : real.slice(0, 60);
+  };
+  return { ...card, fromPlace: small("fromLocation", "fromPlace"), toPlace: small("toLocation", "toPlace") };
+}
+
 export const routeLabel = (r) => (r ? `${r.from_location} → ${r.to_location}${r.axle ? ` (${axleLabel(r.axle)})` : ""}` : "");

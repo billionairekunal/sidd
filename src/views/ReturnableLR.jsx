@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CarFront, Plus, Route, Trash2, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api";
-import { backRoutes, clientKey, localReturns, matchBack, norm, routeLabel } from "../lib/billing";
+import { backRoutes, cardNames, clientKey, localReturns, matchBack, norm, onCard, routeLabel } from "../lib/billing";
 import { tripNote, truckFree } from "../lib/lrFields";
 import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
-import { CheckTag, Field, Step } from "../components/LRForm";
+import { CheckTag, Field, SmallPlaces, Step } from "../components/LRForm";
+import useCard from "../components/useCard";
 import { LrDate, createLr } from "../components/LrDate";
 import ClientCombobox from "../components/ClientCombobox";
 import ScanLR from "../components/ScanLR";
@@ -18,7 +19,7 @@ import Select from "../components/Select";
 const plate = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const qty = (v) => Number(String(v || "").replace(/,/g, "")) || 0;
 const emptyItem = () => ({ saidToContain: "", noOfPkgs: "" });
-const FIELDS = ["docNo", "docDate", "sealNo", "consignorName", "consignorAddress", "consignorGstin", "consigneeName", "consigneeAddress", "consigneeGstin", "fromLocation", "toLocation"];
+const FIELDS = ["docNo", "docDate", "sealNo", "consignorName", "consignorAddress", "consignorGstin", "consigneeName", "consigneeAddress", "consigneeGstin", "fromLocation", "toLocation", "fromPlace", "toPlace"];
 const PAIRS = [["consignorName", "consigneeName"], ["consignorAddress", "consigneeAddress"], ["consignorGstin", "consigneeGstin"], ["fromLocation", "toLocation"]];
 
 // props come from NewLR.jsx: trucks, clients, crew (drivers) and Office's New LR settings (extras).
@@ -76,6 +77,12 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
   const showRoute = (outside || truck?.category === "line") && routes.length > 0;
   const routeId = !showRoute || route === "none" ? null : Number(route) || autoRoute?.id || null;
 
+  // From / To = the rate card's names, as on every LR; the paper's places move to the small boxes.
+  const [typing, setTyping] = useState(false);
+  const cardRoute = routes.find((r) => r.id === routeId) || null;
+  const card = useCard({ form, setForm, hand, r: cardRoute, typing });
+  const cursor = { onFocus: () => setTyping(true), onBlur: () => setTyping(false), readOnly: Boolean(cardRoute), className: `input ${cardRoute ? "!bg-surface-container" : ""}` };
+
   function set(key, value) {
     hand.current.add(key);
     setAi((s) => new Set([...s].filter((k) => k !== key)));
@@ -99,6 +106,8 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
     if (home?.gstin && got.consignorGstin === home.gstin && got.consigneeGstin !== home.gstin) for (const [a, b] of PAIRS) [got[a], got[b]] = [got[b], got[a]];
     const patch = {};
     for (const k of FIELDS) if (got[k] && !hand.current.has(k) && (index === 0 || !f[k])) patch[k] = got[k];
+    // From / To filled by hand from the rate card: the paper's places are the small ones.
+    if (card.current) for (const [k, small] of [["fromLocation", "fromPlace"], ["toLocation", "toPlace"]]) if (got[k] && hand.current.has(k) && !hand.current.has(small) && norm(got[k]) !== norm(f[k])) patch[small] = got[k];
     // Nothing of the default company may stay with another one.
     if (patch.consigneeName && clientKey(patch.consigneeName) !== clientKey(f.consigneeName)) for (const k of ["consigneeAddress", "consigneeGstin", "toLocation"]) if (!hand.current.has(k)) patch[k] = got[k];
 
@@ -177,6 +186,7 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
     }
   }
 
+  const onLocalBack = localBack.find((r) => r.from_location === form.fromLocation && r.to_location === form.toLocation);
   const tag = (k) => ai.has(k);
   return (
     <form onSubmit={submit} className="space-y-lg">
@@ -240,11 +250,13 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
           <Field icon="pin" label="Return trip">
             <Select
               icon={<Route className="w-5 h-5 text-primary shrink-0" strokeWidth={2.2} />}
-              value={String(localBack.find((r) => r.from_location === form.fromLocation && r.to_location === form.toLocation)?.id || "")}
+              value={String(onLocalBack?.id || "")}
               onChange={(id) => {
                 const r = localBack.find((x) => String(x.id) === id);
-                set("fromLocation", r.from_location);
-                set("toLocation", r.to_location);
+                const places = onCard(formRef.current, r, card.current);
+                card.current = { ...cardNames(r), trip: true };
+                hand.current.add("fromLocation").add("toLocation");
+                setForm((f) => ({ ...f, ...places }));
               }}
               placeholder="Pick the return trip"
               options={localBack.map((r) => ({ value: String(r.id), label: `${routeLabel(r)} (Return Trip)` }))}
@@ -253,15 +265,16 @@ export default function ReturnableLR({ vehicles, clients, crew, extras, outside 
         )}
         <div className="grid grid-cols-[1fr_auto_1fr] gap-2 md:gap-md items-end">
           <Field icon="pin" label="From" ai={tag("fromLocation")}>
-            <input {...box("fromLocation", { required: true, placeholder: "Enter place" })} />
+            <input {...box("fromLocation", { required: true, placeholder: "Enter place", ...cursor })} />
           </Field>
           <span className="w-9 h-9 mb-1.5 rounded-[999px] bg-primary-container text-primary flex items-center justify-center" aria-hidden="true">
             <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} />
           </span>
           <Field icon="pin" label="To" ai={tag("toLocation")}>
-            <input {...box("toLocation", { required: true, placeholder: "Enter destination" })} />
+            <input {...box("toLocation", { required: true, placeholder: "Enter destination", ...cursor })} />
           </Field>
         </div>
+        {(cardRoute || onLocalBack || form.fromPlace || form.toPlace) && <SmallPlaces form={form} set={set} ai={ai} />}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-lg">
           <Party title="Sent by (Consignor)">
             <Field label="Company Name" ai={tag("consignorName")}>

@@ -28,6 +28,19 @@ export function Step({ n, title, tag, done, vip, children }) {
   );
 }
 
+// The real places, printed small beside From / To (which are the rate card's names).
+export function SmallPlaces({ form, set, ai }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 md:gap-md">
+      {[["fromPlace", "From place"], ["toPlace", "To place"]].map(([k, label]) => (
+        <Field key={k} icon="pin" label={label} ai={ai.has(k)}>
+          <input className="input" value={form[k]} onChange={(e) => set(k, e.target.value)} placeholder="Small on the LR" maxLength={60} />
+        </Field>
+      ))}
+    </div>
+  );
+}
+
 export function Field({ label, sub, icon, ai = false, children }) {
   return (
     <label className="flex flex-col gap-xs text-sm">

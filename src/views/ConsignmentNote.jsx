@@ -1,12 +1,12 @@
 "use client";
 
 import BrandLogo from "../components/BrandLogo";
-import { isReturn, lrLook, lrParty, paperOf } from "../lib/lrFields";
+import { hiredFrom, isReturn, lrLook, lrParty, paperOf } from "../lib/lrFields";
 import ConsignmentNoteBig from "./ConsignmentNoteBig";
 import { lrKind } from "./CreativePrint";
 
 // Every LR prints in the design it was first sent in (lrLook): "short" = new LRs (letterhead top: light grey ST logo, name
-// and details in the middle, form in the middle of the page; LR no. and date beside their names; goods written once), "centred" = 18-22 Dec 2026
+// and details in the middle, form in the middle of the page; LR no. and date beside their names; goods written once), "named" = the same with the transporter's name, "centred" = 18-22 Dec 2026
 // (the same with the number and date below and a second goods description), "old" = LR 01-04 (as first made), "big" = ConsignmentNoteBig.jsx.
 // Consignment Note — laid out like the consignment notes Kalyani's other transporters give
 // (one boxed form: party blocks on the left, trip / invoice boxes on the right).
@@ -31,6 +31,9 @@ function KV({ k, children, className = "" }) {
   );
 }
 
+// The real place, small beside the rate card's From / To.
+export const Small = ({ children }) => (children ? <span className="text-[10px]"> ({children})</span> : null);
+
 function Party({ title, name, address, gstin, children }) {
   return (
     <div className="px-2 py-1.5 text-[12px] leading-snug flex flex-col h-full">
@@ -47,10 +50,10 @@ function Party({ title, name, address, gstin, children }) {
 
 export default function ConsignmentNote(props) {
   const look = lrLook(props.lr);
-  return look === "big" ? <ConsignmentNoteBig {...props} /> : <Note {...props} centred={look !== "old"} short={look === "short"} />;
+  return look === "big" ? <ConsignmentNoteBig {...props} /> : <Note {...props} centred={look !== "old"} short={look === "short" || look === "named"} named={look === "named"} />;
 }
 
-function Note({ lr, copyLabel, company, fit, last, centred, short }) {
+function Note({ lr, copyLabel, company, fit, last, centred, short, named }) {
   const v = lr.vehicle || {};
   const items = lr.items || [];
   const pkgs = items.reduce((s, i) => s + num(i.no_of_pkgs), 0);
@@ -176,8 +179,8 @@ function Note({ lr, copyLabel, company, fit, last, centred, short }) {
           </>
           )}
           <div>
-            <KV k="From :" className={`border-b ${B}`}>{lr.from_location}</KV>
-            <KV k="To :">{lr.to_location}</KV>
+            <KV k="From :" className={`border-b ${B}`}>{lr.from_location}<Small>{lr.from_place}</Small></KV>
+            <KV k="To :">{lr.to_location}<Small>{lr.to_place}</Small></KV>
           </div>
         </div>
 
@@ -189,6 +192,7 @@ function Note({ lr, copyLabel, company, fit, last, centred, short }) {
           <div className={`divide-y divide-[#111827]`}>
             <KV k="Vehicle No :">{v.vehicle_no}</KV>
             <KV k="Vehicle Type :">{v.vehicle_type}</KV>
+            {named && hiredFrom(lr) && <KV k="Transporter :"><span className="uppercase">{hiredFrom(lr)}</span></KV>}
             <div>
               <KV k="Driver Name :" className="pb-0">{lr.driver?.name || v.driver_name}</KV>
               <KV k="Mob No. :">{lr.driver?.phone || v.driver_phone}</KV>

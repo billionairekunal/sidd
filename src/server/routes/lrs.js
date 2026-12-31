@@ -3,7 +3,7 @@ import { requireRole, route } from "../auth.js";
 import { clientForConsignor } from "./billing.js";
 import { isOffice, RATE_SQL } from "./transporters.js";
 import { sumWeightKg, tripRates } from "../../lib/transporters.js";
-import { axleOf } from "../../lib/billing.js";
+import { axleOf, onCard } from "../../lib/billing.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { after } from "next/server";
 import { mailChanged, is12, goodsProblem, MAX_LR_PHOTOS, isChallan, challanOk, challansOf } from "../../lib/lrFields.js";
@@ -521,8 +521,6 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     consigneeName,
     consigneeAddress,
     vehicleId,
-    fromLocation,
-    toLocation,
     invoiceNo,
     invoiceValue,
     invoiceTax,
@@ -580,6 +578,13 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     const err = await routeProblem(routeId, ret ? consigneeName : consignorName, trip); // lrParty
     if (err) return res.status(400).json({ error: err });
   }
+  // From / To are the rate card's names, whatever the screen sent; the real places print small. The Om desk has its own places.
+  const { fromLocation: from, toLocation: to, fromPlace, toPlace } = req.body || {};
+  const card = routeId && !om ? await db.prepare("SELECT from_location, to_location FROM rate_routes WHERE id = ?").get(routeId) : null;
+  const typed = { fromLocation: String(from || "").trim(), toLocation: String(to || "").trim(), fromPlace: om ? "" : fromPlace, toPlace: om ? "" : toPlace };
+  // no card route: the same rules, From / To stay as typed
+  const places = onCard(typed, card || { from_location: typed.fromLocation, to_location: typed.toLocation }, trip && { fromLocation: trip.rate.from_location, toLocation: trip.rate.to_location });
+  const { fromLocation, toLocation } = card ? places : typed;
   // Truck Booking: the LR takes the booked LR no., truck and driver.
   let booking = null;
   if (bookingId && !isTransporter) {
@@ -677,11 +682,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
-           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id, om_trip, print_look)
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id, om_trip, from_place, to_place, print_look)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
-           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), ?, 'short')` // print_look: see lrLook() in src/lib/lrFields.js
+           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), ?, ?, ?, 'named')` // print_look: see lrLook() in src/lib/lrFields.js
       )
       .run(
         lrNo,
@@ -692,8 +697,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         consigneeName.trim(),
         consigneeAddress || null,
         vehicleId || null,
-        fromLocation.trim(),
-        toLocation.trim(),
+        fromLocation,
+        toLocation,
         lrInvoiceNo || null,
         lrInvoiceValue,
         ret ? null : money(invoiceTax),
@@ -722,7 +727,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         driver?.driver_phone ?? null,
         driver?.driver_id ?? null,
         driver ? null : vehicleId || null, // a picked / typed driver is final: no falling back to the truck's own
-        om?.trip ?? null
+        om?.trip ?? null,
+        places.fromPlace || null,
+        places.toPlace || null
       );
 
     const lrId = result.lastInsertRowid;

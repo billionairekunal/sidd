@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { LR_REASONS, challanOk, challanProps, isChallan, lrCanChange, omTripOf, paperOf, tripNote, truckFree, is12, no12Props, goodsProblem } from "../lib/lrFields";
-import { axleOf, backRoutes, matchBack, matchRoute, routeLabel, routesFor } from "../lib/billing";
+import { axleOf, backRoutes, cardNames, matchBack, matchRoute, onCard, routeLabel, routesFor } from "../lib/billing";
 import { tripLabel } from "../lib/transporters";
 import { LR_CATEGORIES, OTHER_KINDS, lrType } from "../components/LRCategory";
 import ClientCombobox from "../components/ClientCombobox";
@@ -41,6 +41,7 @@ const toForm = (l) => ({
   docNo: s(l.doc_no), sealNo: s(l.seal_no), refNo: s(l.ref_no), packing: s(l.packing), freightTerms: s(l.freight_terms), remarks: s(l.remarks),
   consignorName: s(l.consignor_name), consignorAddress: s(l.consignor_address), consignorGstin: s(l.consignor_gstin), fromLocation: s(l.from_location),
   consigneeName: s(l.consignee_name), consigneeAddress: s(l.consignee_address), consigneeGstin: s(l.consignee_gstin), toLocation: s(l.to_location),
+  fromPlace: s(l.from_place), toPlace: s(l.to_place),
 });
 // Changed alone, these send no email (ownView in lrChange.js).
 const QUIET = ["refNo", "freightTerms", "remarks", "transporterRateId"];
@@ -158,7 +159,7 @@ export default function LRChange() {
   function pickTrip(v) {
     const r = hauler.rates.find((x) => String(x.id) === v);
     const c = r && r.client_name && clients.find((x) => x.name === r.client_name);
-    place({ transporterRateId: v, ...(r && { fromLocation: r.from_location, toLocation: r.to_location }), ...(c && c.name !== f.consignorName ? { consignorName: c.name, consignorAddress: c.address || "", consignorGstin: c.gstin || "" } : {}) });
+    place({ transporterRateId: v, ...(r && onCard(f, r, cardNames(hauler.rates.find((x) => String(x.id) === f.transporterRateId) || {}))), ...(c && c.name !== f.consignorName ? { consignorName: c.name, consignorAddress: c.address || "", consignorGstin: c.gstin || "" } : {}) });
   }
   // A truck typed before brings its company and driver.
   function pickOtherTruck(e) {
@@ -183,7 +184,8 @@ export default function LRChange() {
   const showRoute = f.type !== "transporter-line" && !(freeReturn && !routeId);
   function pickRoute(v) {
     const r = routes.find((x) => String(x.id) === v);
-    if (isLocal && r) setF((x) => ({ ...x, fromLocation: r.from_location, toLocation: r.to_location }));
+    // From / To become the route's names, the real places stay small; the names of the route before are not places.
+    if (r) setF((x) => ({ ...x, ...onCard(x, r, cardNames(routes.find((y) => String(y.id) === routeId) || {})) }));
     setPicked(v === "none" ? "" : v);
   }
 
@@ -330,6 +332,8 @@ export default function LRChange() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
           <Field label="From"><input className="input" value={f.fromLocation} onChange={(e) => place({ fromLocation: e.target.value })} /></Field>
           <Field label="To"><input className="input" value={f.toLocation} onChange={(e) => place({ toLocation: e.target.value })} /></Field>
+          <Field label="From place (small on the LR)"><input className="input" value={f.fromPlace} onChange={set("fromPlace")} maxLength={60} /></Field>
+          <Field label="To place (small on the LR)"><input className="input" value={f.toPlace} onChange={set("toPlace")} maxLength={60} /></Field>
         </div>
         {showRoute && (
           <Field label="Route (for billing)">

@@ -545,7 +545,7 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
       <div className="mx-[14mm] mt-[5mm] px-5 py-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-4" style={{ background: C.soft }}>
         <div>
           <Label>From</Label>
-          <p className="text-[15px] font-extrabold mt-0.5" style={{ color: C.ink }}>{lr.from_location}</p>
+          <p className="text-[15px] font-extrabold mt-0.5" style={{ color: C.ink }}>{lr.from_location}{lr.from_place && <span className="text-[10px] font-medium"> ({lr.from_place})</span>}</p>
         </div>
         <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full" style={{ background: C.amber }} />
@@ -556,7 +556,7 @@ export function CreativeWayBill({ lr, copyLabel, fit = 1, last, companyName }) {
         </div>
         <div className="text-right">
           <Label>To</Label>
-          <p className="text-[15px] font-extrabold mt-0.5" style={{ color: C.ink }}>{lr.to_location}</p>
+          <p className="text-[15px] font-extrabold mt-0.5" style={{ color: C.ink }}>{lr.to_location}{lr.to_place && <span className="text-[10px] font-medium"> ({lr.to_place})</span>}</p>
         </div>
       </div>
 

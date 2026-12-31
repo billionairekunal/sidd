@@ -202,7 +202,7 @@ function Trucks({ onRoad, idle, claims, today }) {
     .filter(
       (t) =>
         (!onlyIssues || t.issues.length) &&
-        (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.from_location, t.last_lr_no, t.last_to].some((v) => compactKey(v).includes(needle)))
+        (!needle || [t.vehicle_no, t.driver, t.lr_no, t.to_location, t.to_place, t.from_location, t.last_lr_no, t.last_to].some((v) => compactKey(v).includes(needle)))
     )
     .sort(ORDER[sort]);
   const withIssues = list.filter((t) => t.issues.length).length;

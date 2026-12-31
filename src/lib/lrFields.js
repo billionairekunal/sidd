@@ -12,8 +12,12 @@ export const lrKind = (lr) =>
 // Which Consignment Note design an LR prints and emails with: always the one it was first sent in, because paper copies
 // are already out. "old" = LR 01-04 (before the big name went live, 16 Dec 2026 07:57:51 UTC), "big" = big SIDDHESHWAR
 // TRANSPORT name (16-18 Dec 2026), "centred" = 18-22 Dec 2026, "short" = every LR made since: like "centred", with the LR no. and
-// date beside their names and no second goods description (lrs.print_look).
+// date beside their names and no second goods description, "named" = since 31 Dec 2026: "short" with the transporter's name (lrs.print_look).
+// The small place names beside From / To print in every look: only LRs that have them (from_place, to_place) show them.
 export const lrLook = (lr) => lr.print_look || (String(lr.created_at || "") < "2026-12-16 07:57:51" ? "old" : "big");
+
+// Whose truck it is, printed on the LR: only a Local / Line Transporter's or an "Other" truck, never our own.
+export const hiredFrom = (lr) => (lr.category === "transporter" ? lr.transporter?.name : lr.other_company) || "";
 
 // Returnable LR: packing material (pallets, rings, bags…) coming back on our truck against the party's returnable document.
 // No invoice, e-way bill or value; lrs.doc_no = its Returnable Doc No., lrs.invoice_date = its date.
@@ -64,7 +68,7 @@ export function lrDetails(lr) {
           ["Seal No.", lr.seal_no],
           ["Packing", lr.packing],
         ]),
-    ...(lr.transporter?.name ? [["Transporter", lr.transporter.name]] : []),
+    ...(lr.transporter?.name ? [["Transporter", lr.transporter.name]] : lrLook(lr) === "named" && hiredFrom(lr) ? [["Transporter", hiredFrom(lr)]] : []),
   ];
 }
 
@@ -100,7 +104,7 @@ export const lrCanChange = (lr, user) =>
 // Money (freight, terms), remarks and our ref no. are left out on purpose.
 const MAIL_FIELDS = [
   "lr_date", "consignor_name", "consignor_address", "consignor_gstin", "consignee_name", "consignee_address",
-  "consignee_gstin", "vehicle_id", "from_location", "to_location", "invoice_no", "invoice_value", "invoice_tax",
+  "consignee_gstin", "vehicle_id", "from_location", "to_location", "from_place", "to_place", "invoice_no", "invoice_value", "invoice_tax",
   "invoice_total", "invoice_date", "eway_bill_no", "seal_no", "packing", "doc_no",
 ];
 const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a != null && b != null && a !== "" && b !== "" && Number(a) === Number(b));

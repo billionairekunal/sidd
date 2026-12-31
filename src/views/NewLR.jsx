@@ -11,12 +11,13 @@ import Select from "../components/Select";
 import SolidIcon from "../components/SolidIcon";
 import ScanLR from "../components/ScanLR";
 import { DriverCard, driverBody, driverProblem, driverToSend, ownDriver } from "../components/DriverPick";
-import { CheckTag, Field, Step } from "../components/LRForm";
+import { CheckTag, Field, SmallPlaces, Step } from "../components/LRForm";
+import useCard from "../components/useCard";
 import { LrDate, createLr, daysAway, niceDate } from "../components/LrDate";
 import ReturnableLR from "./ReturnableLR";
 import { tripNote, truckFree, no12Props, is12, goodsProblem } from "../lib/lrFields";
 import { LR_CATEGORIES, OTHER_KINDS, lrType, typeInfo } from "../components/LRCategory";
-import { matchRoute, routeLabel, routesFor, axleOf, axleLabel } from "../lib/billing";
+import { cardNames, matchRoute, norm, onCard, routeLabel, routesFor, axleOf, axleLabel } from "../lib/billing";
 import { tripMoney, tripRates, sumWeightKg, rupees, UNIT_LABEL, tripLabel } from "../lib/transporters";
 
 // Form keys the photo scan can fill, and their labels for the "check these" summary.
@@ -97,6 +98,8 @@ export default function NewLR() {
     vehicleId: "",
     fromLocation: "",
     toLocation: "",
+    fromPlace: "", // the real places, printed small: From / To are the rate card's names
+    toPlace: "",
     invoiceNo: "",
     invoiceTax: "",
     invoiceTotal: "", // "" = automatic (value + taxes)
@@ -207,7 +210,6 @@ export default function NewLR() {
   const isLocal = (form.category === "transporter" ? form.transporterKind : form.category === "other" ? form.otherKind : form.category) === "local";
   const rateRoutes = useMemo(() => routesFor(saved.routes, isLocal, saved.client), [saved, isLocal]);
   const [typing, setTyping] = useState(false); // the cursor is in From or To: the route waits until it leaves
-  const beforeRoute = useRef(null); // From / To as they were before the route filled them
   const [route, setRoute] = useState({ id: "", how: "auto" });
 
   // Transporters (company, owner, trucks, trips) — loaded when a transporter LR is being made.
@@ -261,34 +263,16 @@ export default function NewLR() {
     });
   }, [form.fromLocation, form.toLocation, vehicleType, rateRoutes]);
 
-  // Local LR: From / To are the route's own names. Without the route ("Not on rate card", another company or LR type) they
-  // go back to what they were.
-  useEffect(() => {
-    if (typing) return;
-    const r = isLocal && rateRoutes.find((x) => x.id === route.id);
-    const old = beforeRoute.current;
-    const now = { fromLocation: form.fromLocation, toLocation: form.toLocation };
-    const same = (a) => a.fromLocation === now.fromLocation && a.toLocation === now.toLocation;
-    if (r) {
-      const fill = { fromLocation: r.from_location, toLocation: r.to_location };
-      if (same(fill)) return;
-      beforeRoute.current = { was: old && same(old.fill) ? old.was : now, fill };
-      setForm((f) => ({ ...f, ...fill }));
-    } else if (old) {
-      beforeRoute.current = null;
-      ["fromLocation", "toLocation"].forEach((k) => hand.current.delete(k));
-      if (same(old.fill)) setForm((f) => ({ ...f, ...old.was }));
-    }
-  }, [typing, isLocal, rateRoutes, route.id, form.fromLocation, form.toLocation]);
+  // From / To are the route's own names (every LR type); the real places move to the small place boxes.
+  const cardRoute = rateRoutes.find((x) => x.id === route.id) || null;
+  const card = useCard({ form, setForm, hand, r: cardRoute, typing });
+  const onRoute = Boolean(cardRoute);
 
   function pickRoute(value) {
     if (value === "none") return setRoute({ id: "", how: "off" });
-    // Line: the route is the billing rate; From / To are only the places, so they stay as they are.
     setRoute({ id: Number(value), how: "picked" });
-    if (isLocal) {
-      ["fromLocation", "toLocation"].forEach(clearAi);
-      byHand("fromLocation", "toLocation"); // a photo doesn't change them
-    }
+    ["fromLocation", "toLocation"].forEach(clearAi);
+    byHand("fromLocation", "toLocation"); // a photo doesn't change them: its places go to the small boxes
   }
 
   const availableVehicles = useMemo(
@@ -326,12 +310,19 @@ export default function NewLR() {
     if (type === "other-returnable" || type === "other-transporter") category = "returnable";
     const transporterKind = category === "transporter" ? kind : "";
     const otherKind = category === "transporter" ? "" : kind;
+    // The hired trip goes with its type: From / To are the real places again.
+    const old = type !== typeOf(form) && (card.current?.under || card.current);
+    const back = old?.trip ? { fromLocation: form.fromPlace || old.was.fromLocation, toLocation: form.toPlace || old.was.toLocation, fromPlace: "", toPlace: "" } : {};
+    if (old?.trip) {
+      card.current = null;
+      ["fromLocation", "toLocation"].forEach((k) => hand.current.delete(k));
+    }
     setForm((f) => {
       if (typeOf(f) === type) return f;
       const v = vehicles.find((x) => String(x.id) === f.vehicleId);
       // A booked truck stays for every type our own trucks can do ("" = back at the type list).
       const keep = booking ? ["", ...BOOK_TYPES].includes(category) && !kind : category !== "transporter" && f.category !== "transporter" && !(v && v.category !== category);
-      return { ...f, category, transporterKind, otherKind, vehicleId: keep ? f.vehicleId : "", transporterId: "", transporterRateId: "" };
+      return { ...f, ...back, category, transporterKind, otherKind, vehicleId: keep ? f.vehicleId : "", transporterId: "", transporterRateId: "" };
     });
   }
   const type = typeOf(form);
@@ -351,13 +342,15 @@ export default function NewLR() {
   const ofKind = (transporters || []).filter((t) => t.kind === (form.transporterKind || "local"));
 
   // Picking a trip fills From / To, and the consignor when the trip is billed to a client (Line trips).
-  function tripPatch(r) {
+  // f = the boxes as they are now (a photo's places included): the real places stay as the small place names.
+  function tripPatch(r, f = formRef.current) {
     if (!r) return { transporterRateId: "" };
+    const places = onCard(f, r, card.current);
+    card.current = { ...cardNames(r), trip: true, was: { fromLocation: f.fromLocation, toLocation: f.toLocation } };
     const c = r.client_name && clients.find((x) => x.name === r.client_name);
     return {
       transporterRateId: String(r.id),
-      fromLocation: r.from_location,
-      toLocation: r.to_location,
+      ...places,
       ...(c ? { consignorName: c.name, consignorAddress: c.address || "", consignorGstin: c.gstin || "" } : {}),
     };
   }
@@ -471,7 +464,7 @@ export default function NewLR() {
         Object.assign(patch, { transporterId: String(t.id), vehicleId: String(v.id) });
         const ok = t.rates.filter((r) => fits(r, v));
         const cur = t.rates.find((r) => String(r.id) === form.transporterRateId);
-        if (form.transporterId !== String(t.id) || (cur && !fits(cur, v))) Object.assign(patch, ok.length === 1 ? tripPatch(ok[0]) : { transporterRateId: "" });
+        if (form.transporterId !== String(t.id) || (cur && !fits(cur, v))) Object.assign(patch, ok.length === 1 ? tripPatch(ok[0], { ...form, ...patch }) : { transporterRateId: "" });
         filled.add("vehicleId");
       } else {
         vehicleNote = `Vehicle "${fields.vehicleNo}" isn't one of ${isTransporterUser ? "your" : `the ${form.transporterKind === "line" ? "Line" : "Local"} transporters'`} trucks — pick it by hand.`;
@@ -497,6 +490,12 @@ export default function NewLR() {
     if (kept("consignorName") && fields.consignorName && firstWord(fields.consignorName) !== firstWord(form.consignorName)) {
       vehicleNote = [vehicleNote, `Please check: the paper shows company ${fields.consignorName}, but you picked ${form.consignorName}.`].filter(Boolean).join(" ");
       ["consignorAddress", "consignorGstin"].forEach((k) => (delete patch[k], filled.delete(k)));
+    }
+    // The rate card's (or the trip's) names stay in From / To: the paper's places go to the small boxes.
+    if (card.current && !patch.transporterRateId) {
+      for (const [k, small] of [["fromLocation", "fromPlace"], ["toLocation", "toPlace"]]) {
+        if (fields[k] && kept(k) && !hand.current.has(small) && norm(fields[k]) !== norm(form[k])) patch[small] = fields[k], filled.add(small);
+      }
     }
     if (patch.transporterRateId) ["fromLocation", "toLocation"].forEach((k) => hand.current.delete(k)); // a new trip brings its own From / To
     for (const k of Object.keys(patch)) {
@@ -767,13 +766,13 @@ export default function NewLR() {
               <p className="text-[13px] text-on-surface-variant mt-1.5 flex items-start gap-1.5">
                 <Info className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden="true" />
                 {route.id
-                  ? isLocal ? "From and To come from this route." : (() => {
-                      const r = rateRoutes.find((x) => x.id === route.id);
+                  ? (() => {
+                      const r = cardRoute;
                       return r?.axle && axleOf(vehicleType) === r.axle
                         ? `${axleLabel(r.axle)} picked from the truck (${vehicleType}).`
                         : r?.axle && !vehicleType
                           ? `This route's rate depends on the truck — pick the vehicle to confirm ${axleLabel(r.axle)}.`
-                          : "Billing uses this route's rate.";
+                          : "From and To come from this route.";
                     })()
                   : route.how === "off"
                     ? "Not on the rate card — Office will set the route when billing."
@@ -788,8 +787,8 @@ export default function NewLR() {
           <div className="grid grid-cols-[1fr_auto_1fr] gap-2 md:gap-md items-end">
             <Field icon="pin" label="From" ai={aiFilled.has("fromLocation")}>
               <input
-                className={`input ${isLocal && route.id ? "!bg-surface-container" : ""}`}
-                readOnly={Boolean(isLocal && route.id)}
+                className={`input ${onRoute ? "!bg-surface-container" : ""}`}
+                readOnly={onRoute}
                 onFocus={() => setTyping(true)}
                 onBlur={() => setTyping(false)}
                 value={form.fromLocation}
@@ -803,8 +802,8 @@ export default function NewLR() {
             </span>
             <Field icon="pin" label="To" ai={aiFilled.has("toLocation")}>
               <input
-                className={`input ${isLocal && route.id ? "!bg-surface-container" : ""}`}
-                readOnly={Boolean(isLocal && route.id)}
+                className={`input ${onRoute ? "!bg-surface-container" : ""}`}
+                readOnly={onRoute}
                 onFocus={() => setTyping(true)}
                 onBlur={() => setTyping(false)}
                 value={form.toLocation}
@@ -814,6 +813,7 @@ export default function NewLR() {
               />
             </Field>
           </div>
+          {(onRoute || trip) && <SmallPlaces form={form} set={updateField} ai={aiFilled} />}
           <Field icon="user" label="Consignor Name" ai={aiFilled.has("consignorName")}>
             <ClientCombobox
               value={form.consignorName}

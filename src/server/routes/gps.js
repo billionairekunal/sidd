@@ -1,7 +1,7 @@
 import { db } from "../db.js";
 import { route } from "../auth.js";
 import { notifyPhones, officePeople } from "./push.js";
-import { OFF_AFTER, PLACE_KM, alertSettings, alertsOf, findArrival, gpsReady, km, matchGps, placeKey, readGps, savePlan, stateOf, townOf, whereIs } from "../gps.js";
+import { OFF_AFTER, PLACE_KM, alertSettings, alertsOf, findArrival, gpsReady, km, matchGps, placeKey, readGps, savePlan, stateOf, townOfLr, whereIs } from "../gps.js";
 
 const OWN = "v.transporter_id IS NULL AND v.status <> 'Sold'";
 const LAST = "SELECT DISTINCT ON (vehicle_id) vehicle_id, at, till, lat, lng FROM gps_points ORDER BY vehicle_id, at DESC";
@@ -63,7 +63,7 @@ async function makeAlerts() {
         WHERE v.category = 'line' AND ${OWN}`
     ).all(),
     db.prepare(
-      `SELECT l.id, l.lr_no, l.to_location, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, COALESCE(l.driver_name, p.name) AS driver,
+      `SELECT l.id, l.lr_no, l.to_location, l.to_place, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, COALESCE(l.driver_name, p.name) AS driver,
               extract(epoch FROM l.created_at::timestamp AT TIME ZONE 'utc')::int AS made
          FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id LEFT JOIN payees p ON p.id = l.driver_id
         WHERE l.status = 'In Transit' AND v.category = 'line' AND ${OWN} ORDER BY l.id DESC`
@@ -77,7 +77,7 @@ async function makeAlerts() {
   const made = [];
   for (const t of trucks) {
     const mine = past.filter((a) => a.vehicle_id === t.id);
-    const open = lrs.filter((l) => l.vehicle_id === t.id).map((l) => ({ ...l, place: placeOf.get(placeKey(l)), town: () => townOf(l.to_location) }));
+    const open = lrs.filter((l) => l.vehicle_id === t.id).map((l) => ({ ...l, place: placeOf.get(placeKey(l)), town: () => townOfLr(l) }));
     const found = alertsOf(
       { ...t, prev: t.prev_till && { till: t.prev_till, speed: t.prev_speed }, lrs: open, made: Object.fromEntries(mine.map((a) => [a.kind, a.made])), told: new Set(mine.filter((a) => a.kind === "reached").flatMap((a) => a.lrs.split(",").map(Number))) },
       set, now
@@ -170,7 +170,7 @@ const OFFICE = { roles: ["owner", "dispatcher"] };
 export const arrivals = route(OFFICE, async (_req, res) => {
   const [lrs, places, nos, stops, lasts] = await Promise.all([
     db.prepare(
-      `SELECT l.id, l.lr_no, l.lr_date, l.to_location, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, v.vehicle_no,
+      `SELECT l.id, l.lr_no, l.lr_date, l.to_location, l.to_place, l.consignee_name, l.consignee_address, l.om_trip, l.vehicle_id, v.vehicle_no,
               extract(epoch FROM l.created_at::timestamp AT TIME ZONE 'utc')::int AS made,
               EXISTS (SELECT 1 FROM lrs n WHERE n.vehicle_id = l.vehicle_id AND n.id > l.id AND n.lr_date > l.lr_date AND n.status NOT IN ('Draft', 'Cancelled')) AS old
          FROM lrs l JOIN vehicles v ON v.id = l.vehicle_id
@@ -189,12 +189,12 @@ export const arrivals = route(OFFICE, async (_req, res) => {
   const reached = [], old = [], unknown = new Map();
   for (const l of lrs) {
     const key = placeKey(l), place = placeOf.get(key), last = lastOf.get(l.vehicle_id);
-    const town = place ? null : townOf(l.to_location);
+    const town = place ? null : townOfLr(l);
     const row = { id: l.id, lr_no: l.lr_no, lr_date: l.lr_date, to: l.to_location, vehicle_no: l.vehicle_no, key };
     const a = findArrival(stops.filter((s) => s.vehicle_id === l.vehicle_id), { from: l.made, place, town, no: nos.filter((n) => n.lr_id === l.id).map((n) => n.at) });
     if (a) reached.push({ ...row, ...a, left: !!last && last.at > a.till && km(a.lat, a.lng, last.lat, last.lng) > PLACE_KM, near: whereIs(a.lat, a.lng).near });
     else if (l.old) old.push(row);
-    if (!place && last && !unknown.has(key)) unknown.set(key, { key, name: l.to_location, consignee: l.consignee_name, address: l.consignee_address, start: town || { lat: last.lat, lng: last.lng } });
+    if (!place && last && !unknown.has(key)) unknown.set(key, { key, name: l.to_place || l.to_location, consignee: l.consignee_name, address: l.consignee_address, start: town || { lat: last.lat, lng: last.lng } });
   }
   res.json({ reached: reached.sort((a, b) => b.at - a.at), old, unknown: [...unknown.values()], places });
 });

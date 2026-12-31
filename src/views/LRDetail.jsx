@@ -139,6 +139,7 @@ export default function LRDetail() {
           <p className="font-medium">
             {lr.from_location} → {lr.to_location}
           </p>
+          {(lr.from_place || lr.to_place) && <p className="text-sm text-on-surface-variant">Place: {lr.from_place || lr.from_location} → {lr.to_place || lr.to_location}</p>}
           {lr.category === "transporter" ? (
             <p className="text-sm text-on-surface-variant">Trip: {lr.t_place || "—"} ({UNIT_LABEL[lr.t_unit] || "—"})</p>
           ) : (

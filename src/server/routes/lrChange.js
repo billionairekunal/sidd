@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { db, withTransaction, NOW } from "../db.js";
 import { route } from "../auth.js";
-import { axleOf } from "../../lib/billing.js";
+import { axleOf, norm } from "../../lib/billing.js";
 import { LR_REASONS, lrKind, is12, isChallan, challanOk, challansOf, omTripOf, paperOf, isReturn, lrParty, NO_GOODS } from "../../lib/lrFields.js";
 import { sumWeightKg } from "../../lib/transporters.js";
 import { getFull, hiredTrip, money, routeProblem } from "./lrs.js";
@@ -37,6 +37,8 @@ const view = (lr) => [
   ["Driver Mobile", lr.driver?.phone || lr.vehicle?.driver_phone],
   ["From", lr.from_location],
   ["To", lr.to_location],
+  ["From place", lr.from_place],
+  ["To place", lr.to_place],
   ["Consignor", lr.consignor_name],
   ["Consignor Address", lr.consignor_address],
   ["Consignor GST No.", lr.consignor_gstin],
@@ -253,6 +255,7 @@ export const changeLr = route(who, async (req, res) => {
       const consignee = text("consigneeName", "consignee_name");
       const from = text("fromLocation", "from_location");
       const to = text("toLocation", "to_location");
+      const realPlace = (key, col, name) => { const p = text(key, col, 60); return norm(p) === norm(name) ? null : p; }; // small on the LR
       if (!consignor || !from) throw fail("Consignor name and From are needed.");
       if (!consignee || !to) throw fail("Consignee name and To are needed.");
       const party = ret ? consignee : consignor; // lrParty
@@ -271,6 +274,7 @@ export const changeLr = route(who, async (req, res) => {
         consignor_name: consignor, consignor_address: text("consignorAddress", "consignor_address", 400), consignor_gstin: has("consignorGstin") ? gst(b.consignorGstin) || null : lr.consignor_gstin,
         consignee_name: consignee, consignee_address: text("consigneeAddress", "consignee_address", 400), consignee_gstin: has("consigneeGstin") ? gst(b.consigneeGstin) || null : lr.consignee_gstin,
         from_location: from, to_location: to, route_id: routeId,
+        from_place: realPlace("fromPlace", "from_place", from), to_place: realPlace("toPlace", "to_place", to),
         invoice_no: invoiceNo, invoice_date: date || null, invoice_value: value, invoice_tax: tax, invoice_total: total, eway_bill_no: eway || null, om_trip: omTrip, doc_no: docNo,
         ref_no: text("refNo", "ref_no", 120), seal_no: text("sealNo", "seal_no", 120), packing: text("packing", "packing", 120),
         freight_terms: terms, amount: amount || 0, remarks: text("remarks", "remarks", 1000), status: starts ? "In Transit" : lr.status,
