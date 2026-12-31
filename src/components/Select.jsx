@@ -7,11 +7,13 @@ const plain = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 /**
  * Styled dropdown that never grows wider than its field (native <select> popups
- * do on narrow screens). options: [{ value, label, hint?, icon?, disabled? }] (icon: a small node shown before the label).
+ * do on narrow screens). options: [{ value, label, hint?, icon?, count?, top?, disabled? }] (icon: a small node shown before the label,
+ * count: a number at the right end, top: hidden while something is typed in the search box).
  * size: sm (tables) / md / lg (big filter boxes).
  * find: placeholder of a search box on top of the list (truck lists): matches the label, spaces and dashes don't matter.
+ * none: what it says when nothing matches. findAll(typed, matches): one more option on top when 2 or more match.
  */
-export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null, find = "" }) {
+export default function Select({ value, onChange, options, placeholder = "Select…", size = "md", className = "", icon = null, find = "", none = "No truck with this number in this list", findAll }) {
   const listId = useId();
   const rootRef = useRef(null);
   const listRef = useRef(null);
@@ -20,7 +22,11 @@ export default function Select({ value, onChange, options, placeholder = "Select
   const [active, setActive] = useState(Math.max(0, selectedIndex));
   const selected = options[selectedIndex];
   const [q, setQ] = useState("");
-  const shown = find && plain(q) ? options.filter((o) => plain(o.label).includes(plain(q))) : options;
+  let shown = options;
+  if (find && plain(q)) {
+    shown = options.filter((o) => !o.top && plain(o.label).includes(plain(q)));
+    if (findAll && shown.length > 1) shown = [findAll(q.trim(), shown), ...shown];
+  }
 
   // Close when tapping/clicking anywhere else.
   useEffect(() => {
@@ -145,7 +151,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
           </div>
         )}
         <ul id={listId} ref={listRef} role="listbox" className={`overflow-y-auto py-1 ${find ? "max-h-72" : ""}`}>
-          {!shown.length && <li className="px-3 py-3 text-[14px] text-ink-mute">No truck with this number in this list</li>}
+          {!shown.length && <li className="px-3 py-3 text-[14px] text-ink-mute">{none}</li>}
           {shown.map((opt, i) => {
             const isSelected = opt === selected;
             return (
@@ -170,6 +176,7 @@ export default function Select({ value, onChange, options, placeholder = "Select
                   </span>
                   {opt.hint && <span className="block truncate text-[12px] text-ink-mute">{opt.hint}</span>}
                 </span>
+                {opt.count != null && <span className="shrink-0 rounded-full bg-surface-container px-2.5 py-0.5 text-[13px] font-bold text-ink-secondary">{opt.count}</span>}
                 {isSelected && <Check className="w-4 h-4 text-primary shrink-0" strokeWidth={2.5} />}
               </li>
             );

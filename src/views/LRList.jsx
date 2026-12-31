@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2, Warehouse } from "lucide-react";
+import { Check, Pencil, Truck, IndianRupee, FileText, AlertTriangle, Search, X, RotateCcw, Layers, CalendarDays, Download, FileSpreadsheet, Loader2, Warehouse, MapPin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, swr } from "../lib/api";
@@ -30,6 +30,11 @@ const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "
   label: c.label,
   icon: <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${c.tileIcon}`}><c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} /></span>,
 }));
+
+const placeIcon = <span className="w-6 h-6 rounded-full grid place-items-center shrink-0 bg-[#ffe4e6] text-[#be123c]"><MapPin className="w-3.5 h-3.5" strokeWidth={2.4} /></span>;
+const placeName = (v) => (v.startsWith("~") ? `All “${v.slice(1)}” places` : v);
+// Typed "chakan": Chakan, M & M Chakan and Mahindra Chakan in one tap.
+const allPlacesWith = (typed, matches) => ({ value: `~${typed}`, label: placeName(`~${typed}`), icon: placeIcon, count: matches.reduce((n, o) => n + o.count, 0) });
 
 // Date filter: quick ranges, or "Pick dates" for any From / To.
 function rangeDates(v) {
@@ -86,6 +91,8 @@ export default function LRList() {
   const [category, setCategory] = useState(""); // "" = Local and Line
   const [transporterId, setTransporterId] = useState(""); // Office, a Transporter type picked: "" = all of that kind
   const [transporters, setTransporters] = useState([]);
+  const [place, setPlace] = useState(""); // final location: "" = all, "Chakan" = that one, "~chakan" = every place with chakan in it
+  const [places, setPlaces] = useState([]);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [range, setRange] = useState(""); // a RANGE_OPTIONS value
@@ -107,8 +114,19 @@ export default function LRList() {
   }, [searchParams]);
 
   useEffect(() => {
-    swr(() => api.lrs.list({ status, category, transporterId, dateFrom, dateTo, search, page, pageSize: 10 }), setResult).catch((err) => setError(err.message));
-  }, [status, category, transporterId, dateFrom, dateTo, search, page]);
+    swr(() => api.lrs.list({ status, category, transporterId, place, dateFrom, dateTo, search, page, pageSize: 10 }), setResult).catch((err) => setError(err.message));
+  }, [status, category, transporterId, place, dateFrom, dateTo, search, page]);
+
+  // The final locations of the LRs the other filters show, with how many each.
+  useEffect(() => {
+    swr(() => api.lrs.places({ status, category, transporterId, dateFrom, dateTo, search }), setPlaces).catch((err) => setError(err.message));
+  }, [status, category, transporterId, dateFrom, dateTo, search]);
+  const placeOptions = [
+    { value: "", label: "All locations", icon: placeIcon, top: true },
+    // the picked one stays in the box when the other filters leave it no LRs
+    ...(place && !places.some((p) => p.place === place) ? [{ value: place, label: placeName(place), icon: placeIcon, top: true }] : []),
+    ...places.map((p) => ({ value: p.place, label: p.place, icon: placeIcon, count: p.count })),
+  ];
 
   // Office: Local / Line Transporter picked → a second box to pick which one.
   const hiredKind = isOffice && category.startsWith("transporter-") ? category.slice(12) : "";
@@ -177,7 +195,7 @@ export default function LRList() {
           )}
         </div>
 
-        <div className={`grid grid-cols-2 ${hiredKind ? "" : "md:grid-cols-3"} gap-sm md:gap-md`}>
+        <div className={`grid grid-cols-2 ${hiredKind ? "md:grid-cols-3" : "xl:grid-cols-4"} gap-sm md:gap-md`}>
           <Labelled label="Status">
             <Select size="lg" value={status} onChange={pick(setStatus)} options={STATUS_OPTIONS} />
           </Labelled>
@@ -191,6 +209,11 @@ export default function LRList() {
               </Labelled>
             </div>
           )}
+          <div className="col-span-2 md:col-span-1">
+            <Labelled label="Final location">
+              <Select size="lg" value={place} onChange={pick(setPlace)} options={placeOptions} find="Type a place name" none="No LR to this place" findAll={allPlacesWith} />
+            </Labelled>
+          </div>
           <div className="col-span-2 md:col-span-1">
             <Labelled label="Date">
               <Select size="lg" value={range} onChange={pickRange} options={RANGE_OPTIONS} />
@@ -210,16 +233,16 @@ export default function LRList() {
           )
         )}
 
-        {(status !== "All" || category || dateFrom || dateTo || search) && (
+        {(status !== "All" || category || place || dateFrom || dateTo || search) && (
           <button
             type="button"
-            onClick={() => (setStatus("All"), setCategory(""), setTransporterId(""), setRange(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
+            onClick={() => (setStatus("All"), setCategory(""), setTransporterId(""), setPlace(""), setRange(""), setDateFrom(""), setDateTo(""), setSearch(""), setPage(1))}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
           >
             <RotateCcw className="w-4 h-4" /> Clear all filters
           </button>
         )}
-        {isOffice && <DownloadAll total={result.total} filters={{ status, category, transporterId, dateFrom, dateTo, search }} who={transporterId && transporterOptions.find((o) => o.value === transporterId)?.label} />}
+        {isOffice && <DownloadAll total={result.total} filters={{ status, category, transporterId, place, dateFrom, dateTo, search }} who={[transporterId && transporterOptions.find((o) => o.value === transporterId)?.label, place.replace("~", "")].filter(Boolean).join(" ")} />}
       </section>
       {cal && (
         <RangeCalendar

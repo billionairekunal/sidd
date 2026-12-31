@@ -365,6 +365,7 @@ export const api = {
       ).toString();
       return request(`/lrs${qs ? `?${qs}` : ""}`);
     },
+    places: (filters) => request(`/lrs/places?${new URLSearchParams(filters)}`), // History: the final locations + how many LRs
     get: (id) => request(`/lrs/${id}`),
     share: (id) => send(`/lrs/${id}/share`),
     startShare: (id) => send(`/lrs/${id}/share`, { method: "POST" }),

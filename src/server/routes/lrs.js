@@ -118,9 +118,13 @@ async function nextLrNumber(prefix) {
   return (await freeNumbers(1, prefix))[0];
 }
 
+// A place name without its spaces, dashes and small letters: "Mahindra chakan" = "MAHINDRA CHAKAN".
+const PLACE_KEY = "regexp_replace(upper(to_location), '[^A-Z0-9]', '', 'g')";
+
 // History's filters → SQL WHERE (the list and its PDF / Excel downloads).
+// place = the final location: "Chakan" is that place only, "~chakan" is every place with chakan in its name.
 function lrWhere(query, user) {
-  const { status, category, dateFrom, dateTo, search, transporterId } = query;
+  const { status, category, dateFrom, dateTo, search, transporterId, place } = query;
   const clauses = [];
   const params = [];
   const mine = mineOnly(user);
@@ -143,6 +147,11 @@ function lrWhere(query, user) {
   if (category === "transporter-local" || category === "transporter-line") {
     clauses.push("category = 'transporter' AND transporter_id IN (SELECT id FROM transporters WHERE kind = ?)");
     params.push(category.slice(12));
+  }
+  const placeKey = String(place || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (placeKey) {
+    clauses.push(`${PLACE_KEY} LIKE ?`);
+    params.push(String(place).startsWith("~") ? `%${placeKey}%` : placeKey);
   }
   if (dateFrom) {
     clauses.push("lr_date >= ?");
@@ -188,6 +197,19 @@ export const list = route(readers, async (req, res) => {
   });
 });
 
+// GET /api/lrs/places?<History filters> → every final location of the LRs the other filters show, busiest first.
+export const places = route(readers, async (req, res) => {
+  const { where, params } = lrWhere({ ...req.query, place: "" }, req.user);
+  res.json(
+    await db
+      .prepare(
+        `SELECT mode() WITHIN GROUP (ORDER BY trim(to_location)) AS place, COUNT(*)::int AS count
+           FROM lrs ${where} GROUP BY ${PLACE_KEY} HAVING ${PLACE_KEY} <> '' ORDER BY 2 DESC, 1`
+      )
+      .all(...params)
+  );
+});
+
 // GET /api/lrs/pdf?<History filters> (Office) → every LR that matches as ONE PDF for the office file: only the Consignor
 // Copy (one page an LR), oldest first, in each LR's own Consignment Note design. The LR page still prints all 3 copies.
 const PDF_MAX_PAGES = 750; // ~5 KB a page; the live server answers 4.5 MB at most
@@ -222,13 +244,14 @@ export const excelAll = route(requireRole(["owner", "dispatcher"]), async (req, 
     ).all(...params),
   ]);
   const more = new Map(extra.map((x) => [x.id, x]));
-  const { status, category, dateFrom: f, dateTo: t, search, transporterId } = req.query;
+  const { status, category, dateFrom: f, dateTo: t, search, transporterId, place } = req.query;
   const type = { line: "Line", local: "Local", other: "Other", returnable: "Returnable", "transporter-local": "Local Transporter", "transporter-line": "Line Transporter", om: "Om Logistic" }[category];
   const note = [
     `${n} ${n === 1 ? "LR" : "LRs"}`,
     `Date: ${f && t ? (f === t ? inDay(f) : `${inDay(f)} to ${inDay(t)}`) : f ? `from ${inDay(f)}` : t ? `till ${inDay(t)}` : "all dates"}`,
     `Type: ${type || "all"}`,
     ...(transporterId ? [`Transporter: ${rows[0].transporter?.name}`] : []),
+    ...(place ? [`Final location: ${place.startsWith("~") ? `all with "${place.slice(1)}"` : place}`] : []),
     `Status: ${status && status !== "All" ? status : "all"}`,
     ...(search ? [`Search: ${search}`] : []),
   ].join("   |   ");
