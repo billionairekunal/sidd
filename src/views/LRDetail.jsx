@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Printer } from "lucide-react";
+import { Pencil, Printer, Route } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -98,6 +98,11 @@ export default function LRDetail() {
         </div>
         <div className="flex items-center gap-md">
           <StatusBadge status={lr.status} />
+          {["owner", "dispatcher"].includes(user?.role) && lr.vehicle?.category === "line" && !lr.vehicle.transporter_id && ["line", "returnable"].includes(lr.category) && !lr.om_trip && (
+            <Link href={`/trip-report?lr=${lr.id}`} className="inline-flex items-center gap-1.5 px-lg py-sm rounded-full border border-hairline text-ink-secondary text-sm font-medium">
+              <Route className="w-4 h-4" strokeWidth={1.8} /> Trip Report
+            </Link>
+          )}
           {lrCanChange(lr, user) && (
             <Link href={`/lrs/${lr.id}/change`} className="inline-flex items-center gap-1.5 px-lg py-sm rounded-full border border-[#c2410c] text-[#c2410c] text-sm font-medium hover:bg-[#fff7ed]">
               <Pencil className="w-4 h-4" strokeWidth={1.8} /> Change LR

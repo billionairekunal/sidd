@@ -136,7 +136,7 @@ export function findArrival(stops, { from, place, town, no = [] }) {
 
 // ---- Alerts: what the office should hear about one truck, right after a save ----
 export const ALERT_KINDS = ["reached", "stop", "gps", "speed"];
-const HOME = { lat: 18.76, lng: 73.86, km: 15 }; // Chakan yards: parked here is normal, and a parked GPS sleeps
+export const HOME = { lat: 18.76, lng: 73.86, km: 15 }; // Chakan yards: parked here is normal, and a parked GPS sleeps
 const SILENT = 2 * 3600, SPEED_AGAIN = 2 * 3600;
 
 // Settings as saved by the owner, made safe. hours = how long a truck may stand (twice that at night), speed = km/h.

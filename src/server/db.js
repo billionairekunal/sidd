@@ -820,6 +820,9 @@ ALTER TABLE gps_alerts ENABLE ROW LEVEL SECURITY;
 -- Client tracking links (routes/track.js): one per LR, code = the secret in /track/<code>.
 CREATE TABLE IF NOT EXISTS lr_shares (lr_id integer PRIMARY KEY REFERENCES lrs(id) ON DELETE CASCADE, code text UNIQUE NOT NULL, made integer NOT NULL, by_id integer);
 ALTER TABLE lr_shares ENABLE ROW LEVEL SECURITY;
+-- Trip Report (routes/gpsTrips.js): trips that ended, so they are worked out once. lr_id = the trip's first LR, sig = what it was made from.
+CREATE TABLE IF NOT EXISTS gps_trips (lr_id integer PRIMARY KEY REFERENCES lrs(id) ON DELETE CASCADE, vehicle_id integer NOT NULL, made integer NOT NULL, sig text NOT NULL, data jsonb NOT NULL);
+ALTER TABLE gps_trips ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gps_places ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gps_nos ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS login_changes (

@@ -27,6 +27,7 @@ import {
   Fuel,
   MapPin,
   Milestone,
+  Route,
   UserCheck,
   BadgeCheck,
   CalendarPlus,
@@ -51,6 +52,7 @@ const NAV_BY_ROLE = {
         { to: "/", label: "Dashboard", icon: LayoutDashboard },
         { to: "/in-transit", label: "In-Transit & Approvals", icon: BadgeCheck },
         { to: "/live-map", label: "Live Map", icon: MapPin },
+        { to: "/trip-report", label: "Trip Report", icon: Route },
       ],
     },
     {

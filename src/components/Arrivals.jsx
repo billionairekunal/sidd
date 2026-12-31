@@ -11,8 +11,8 @@ import { askConfirm } from "./confirm";
 import { Plate } from "../views/Fleet";
 
 const ist = (sec) => new Date(sec * 1000 + 19_800_000).toISOString();
-const when = (sec) => `${fmtDate(ist(sec).slice(0, 10))}, ${new Date(sec * 1000).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })}`;
-const stood = (sec) => (sec < 3600 ? `${Math.round(sec / 60)} min` : `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min`);
+export const when = (sec) => `${fmtDate(ist(sec).slice(0, 10))}, ${new Date(sec * 1000).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })}`;
+export const stood = (sec) => (sec < 3600 ? `${Math.round(sec / 60)} min` : `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min`);
 const btn = "h-10 px-4 rounded-lg text-[13.5px] font-semibold disabled:opacity-60";
 
 // Office: trucks that reached the plant (by GPS), old LRs that are still open, and where the plants are. Shows nothing when there is nothing to do.
