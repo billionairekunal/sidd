@@ -40,15 +40,20 @@ async function chat(key, body, signal) {
   return { problem: problemOf(r.status, code) };
 }
 
-// → { raw } or { problem }
-export async function askOpenAI({ key, image, mimeType, prompt, schema, signal }) {
+const part = ({ image, mimeType }) =>
+  mimeType === "application/pdf"
+    ? { type: "file", file: { filename: "paper.pdf", file_data: `data:${mimeType};base64,${image}` } }
+    : { type: "image_url", image_url: { url: `data:${mimeType};base64,${image}`, detail: "original" } };
+
+// One photo (image, mimeType), or files: [{ image, mimeType }] = pages / a PDF read together. → { raw } or { problem }
+export async function askOpenAI({ key, image, mimeType, files = [{ image, mimeType }], prompt, schema, signal, maxTokens = 6000 }) {
   try {
     const { data, problem } = await chat(key, {
-      max_completion_tokens: 6000,
+      max_completion_tokens: maxTokens,
       // The prompt goes first and never changes, so OpenAI bills it at its cheap "cached" price.
       messages: [
         { role: "system", content: prompt },
-        { role: "user", content: [{ type: "image_url", image_url: { url: `data:${mimeType};base64,${image}`, detail: "original" } }] },
+        { role: "user", content: files.map(part) },
       ],
       response_format: { type: "json_schema", json_schema: { name: "paper", strict: true, schema: toStrict(schema) } },
     }, signal);

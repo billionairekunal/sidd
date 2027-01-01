@@ -267,6 +267,13 @@ export const api = {
     removeRate: (id) => request(`/billing/rates/${id}`, { method: "DELETE" }),
     updateClient: (payload) => request("/billing/client", { method: "PATCH", body: payload }),
   },
+  revenue: {
+    list: () => request("/revenue"),
+    read: (files) => request("/revenue/read", { method: "POST", body: { files } }),
+    create: (payload) => request("/revenue", { method: "POST", body: payload }),
+    files: (id) => request(`/revenue/${id}/files`),
+    remove: (id) => request(`/revenue/${id}`, { method: "DELETE" }),
+  },
   transporters: {
     list: () => request("/transporters"),
     create: (payload) => request("/transporters", { method: "POST", body: payload }),

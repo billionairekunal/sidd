@@ -178,7 +178,7 @@ export function badImage({ image, mimeType } = {}) {
 // Sends parts (photo + prompt) to Gemini with a JSON schema; tries the free models in turn.
 // clean(raw) tidies the answer; an answer that fails good() is kept only if no model does better.
 // Returns { result } or { status, error }.
-export async function askGemini(parts, schema, clean, good = () => true) {
+export async function askGemini(parts, schema, clean, good = () => true, timeout = MODEL_TIMEOUT) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return { status: 503, error: "Photo scanning isn't set up yet (GEMINI_API_KEY is missing)." };
   const body = JSON.stringify({
@@ -196,7 +196,7 @@ export async function askGemini(parts, schema, clean, good = () => true) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-goog-api-key": apiKey },
         body,
-        signal: AbortSignal.any([stop.signal, AbortSignal.timeout(MODEL_TIMEOUT)]),
+        signal: AbortSignal.any([stop.signal, AbortSignal.timeout(timeout)]),
       });
       response = r;
       if (!r.ok) {

@@ -20,6 +20,7 @@ import {
   Receipt,
   FileStack,
   HandCoins,
+  IndianRupee,
   Users,
   Handshake,
   Plus,
@@ -73,6 +74,7 @@ const NAV_BY_ROLE = {
       section: "Finance",
       items: [
         { to: "/billing", label: "Billing", icon: FileStack },
+        { to: "/revenue", label: "Revenue", icon: IndianRupee },
         { to: "/payments", label: "Payments", icon: Wallet },
         { to: "/payouts", label: "Salaries & Trips", icon: HandCoins },
         { to: "/expenses", label: "Expenses", icon: Receipt },
