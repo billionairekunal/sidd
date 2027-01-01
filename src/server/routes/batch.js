@@ -47,6 +47,7 @@ const ROUTES = {
   "payroll/month": () => import("@/app/api/payroll/month/route.js"),
   "payroll/norms": () => import("@/app/api/payroll/norms/route.js"),
   "payroll/people": () => import("@/app/api/payroll/people/route.js"),
+  "revenue/trips": () => import("@/app/api/revenue/trips/route.js"),
   "revenue": () => import("@/app/api/revenue/route.js"),
   "transporters": () => import("@/app/api/transporters/route.js"),
   "transporters/line": () => import("@/app/api/transporters/line/route.js"),

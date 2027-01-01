@@ -149,6 +149,16 @@ export function returnLines(trips) {
     }));
 }
 
+// The rate-card route an LR is billed at: the one picked for it, else found by its places. routes = that client's rate card.
+export const routeOfLr = (lr, routes, client) =>
+  (lr.route_id && routes.find((r) => r.id === lr.route_id)) || (lr.category === "returnable" ? matchBack(lr, routes, client) : matchRoute(lr, routes));
+
+// What one trip on a route brings before GST, the same money as groupLines + returnLines make for it.
+export function tripMoney(r) {
+  const rate = r2(r.rate), extra = r2(r.mathadi), back = r.returnable ? returnRate(r) / RETURNABLE_EVERY : 0;
+  return { rate, extra, back, total: rate + extra + back };
+}
+
 // Heading printed on a bill: its own title, else "Tax Invoice" (as on the client's bills).
 export const billTitle = (bill) => bill.title || "Tax Invoice";
 

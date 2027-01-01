@@ -1,6 +1,6 @@
 // Self-check for the billing rules: node src/lib/billing.check.mjs
 import assert from "node:assert/strict";
-import { matchBack, routesFor, localReturns, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips, onCard } from "./billing.js";
+import { matchBack, routesFor, localReturns, fortnight, previousFortnight, clientKey, norm, matchRoute, axleOf, billTotals, groupLines, returnLines, returnTrips, onCard, routeOfLr, tripMoney } from "./billing.js";
 
 assert.deepEqual([fortnight("2026-11", 1).start, fortnight("2026-11", 1).end], ["2026-11-01", "2026-11-15"]);
 assert.equal(fortnight("2026-11", 2).end, "2026-11-30");
@@ -104,4 +104,14 @@ assert.deepEqual(on1, { fromLocation: "Acme", toLocation: "Chennai", fromPlace: 
 assert.deepEqual(onCard(on1, { from_location: "Acme", to_location: "Kia (Returnable 32 FT)" }, on1), { fromLocation: "Acme", toLocation: "Kia", fromPlace: "Pune", toPlace: "Sriperumbudur" });
 assert.deepEqual(onCard({ fromLocation: "ACME", toLocation: "Chennai" }, card), { fromLocation: "Acme", toLocation: "Chennai", fromPlace: "", toPlace: "" });
 
+// Trip revenue: LR by LR it makes the same money as the bills.
+{
+  const A = { id: 1, from_location: "Acme", to_location: "North", rate: 1000, mathadi: 150, returnable: true, return_rate: 900 };
+  const B = { id: 2, from_location: "Acme", to_location: "South", rate: 500.5, mathadi: 0, returnable: false };
+  const trips = [A, B, A, A, B].map((route) => ({ route }));
+  const bills = billTotals(groupLines(trips), 0).subtotal + billTotals(returnLines(trips), 0).subtotal;
+  assert.equal(trips.reduce((n, t) => n + tripMoney(t.route).total, 0), bills);
+  assert.equal(routeOfLr({ route_id: 2, to_location: "North" }, [A, B], "Acme"), B);
+  assert.equal(routeOfLr({ route_id: 9, from_location: "Acme", to_location: "North" }, [A, B], "Acme"), A);
+}
 console.log("billing rules ok");

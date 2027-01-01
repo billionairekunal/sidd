@@ -269,6 +269,7 @@ export const api = {
   },
   revenue: {
     list: () => request("/revenue"),
+    trips: (month) => request(`/revenue/trips?month=${month}`),
     read: (files) => request("/revenue/read", { method: "POST", body: { files } }),
     create: (payload) => request("/revenue", { method: "POST", body: payload }),
     files: (id) => request(`/revenue/${id}/files`),

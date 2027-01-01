@@ -1,7 +1,8 @@
 import { db, withTransaction, istDate } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
-import { fortnight, isMonth, clientKey, norm, matchRoute, billTotals, groupLines, returnLines, matchBack } from "../../lib/billing.js";
+import { lrParty } from "../../lib/lrFields.js";
+import { fortnight, isMonth, clientKey, norm, billTotals, groupLines, returnLines, routeOfLr, routeLabel, tripMoney } from "../../lib/billing.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
@@ -67,7 +68,7 @@ async function loadPeriod(clientName, p) {
 
   const enrich = (lr) => {
     const picked = lr.route_id ? routes.find((r) => r.id === lr.route_id) : null;
-    const route = picked || (lr.category === "returnable" ? matchBack(lr, routes, client.name) : matchRoute(lr, routes));
+    const route = routeOfLr(lr, routes, client.name);
     const billable = lr.status !== "Draft"; // Draft = no vehicle yet, the trip hasn't run
     return {
       ...lr,
@@ -107,6 +108,37 @@ export const period = route(office, async (req, res) => {
   const data = await loadPeriod(req.query.client, p);
   if (!data) return res.status(404).json({ error: "Client not found" });
   res.json(data);
+});
+
+// GET ?month=YYYY-MM → what the LRs of that month earn by the rate card (Revenue page). The same LRs, routes and rates as Billing,
+// for all clients at once. missed = LRs Billing would leave out, with the reason.
+export const tripRevenue = route(office, async (req, res) => {
+  const { month } = req.query;
+  if (!isMonth(month)) return res.status(400).json({ error: "month (YYYY-MM) is required" });
+  const [clients, routes, lrs, months, billed] = await Promise.all([
+    db.prepare("SELECT name, gst_rate FROM clients ORDER BY id").all(),
+    db.prepare("SELECT * FROM rate_routes ORDER BY id").all(),
+    db.prepare(`${TRIP_SQL} '%' AND l.status <> 'Draft' AND l.lr_date BETWEEN ? AND ? ORDER BY l.lr_date DESC, l.id DESC`).all(`${month}-01`, `${month}-31`),
+    db.prepare("SELECT DISTINCT left(lr_date, 7) AS m FROM lrs WHERE status NOT IN ('Draft', 'Cancelled') ORDER BY m DESC").all(),
+    // ponytail: a billed trip earns the rates on its bill (the office can change them there); a changed qty is not spread over the trips.
+    db.prepare("SELECT bl.bill_id, bl.route_id, sum(bl.rate)::float8 AS rate FROM bill_lines bl JOIN bills b ON b.id = bl.bill_id WHERE b.kind = 'group' GROUP BY 1, 2").all(),
+  ]);
+  const onBill = new Map(billed.map((b) => [`${b.bill_id}:${b.route_id}`, b.rate]));
+  const trips = [], missed = [];
+  for (const lr of lrs) {
+    const row = { id: lr.id, lr_no: lr.lr_no, date: lr.lr_date, truck: lr.vehicle_no || "" };
+    const party = lrParty(lr), key = norm(party);
+    const client = clients.find((c) => clientKey(c.name) && key.startsWith(clientKey(c.name)));
+    const r = client && routeOfLr(lr, routes.filter((x) => x.client_name === client.name), client.name);
+    if (!r) {
+      missed.push({ ...row, from: lr.from_location, to: lr.to_location, why: client ? "No rate in the rate card" : `${party || "Company"} is not in Clients` });
+      continue;
+    }
+    const m = tripMoney(r), sum = onBill.get(`${lr.bill_id}:${r.id}`);
+    if (sum != null && sum !== m.rate + m.extra) Object.assign(m, { rate: sum, extra: 0, total: sum + m.back });
+    trips.push({ ...row, client: client.name, gst: client.gst_rate, route: routeLabel(r), extraLabel: r.mathadi_label || "Mathadi", bill_no: lr.bill_no, ...m });
+  }
+  res.json({ trips, missed, months: months.map((x) => x.m) });
 });
 
 // Next bill number for a prefix: highest number used + 1, but not below the client's "next bill no".

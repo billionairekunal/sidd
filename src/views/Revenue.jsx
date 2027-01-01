@@ -7,6 +7,7 @@ import { askConfirm } from "../components/confirm";
 import OfficeHeader from "../components/OfficeHeader";
 import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
+import TripRevenue from "./TripRevenue";
 import { rupees } from "../lib/expenses";
 import { compressPhoto, droppedPhotos, typedPhoto } from "../lib/image";
 import { fmtDate } from "../lib/papers";
@@ -30,8 +31,36 @@ async function toData(f) {
   return { ...split(url), mimeType: "application/pdf" };
 }
 
-// Office: money companies paid us. Add their payment paper (PDF or photos), look at what was read, press Add.
+// Office. Trip revenue = what our LRs earn by the rate card, as they are made. Payments received = what companies paid.
+const TABS = { trips: ["Trip revenue", TripRevenue], received: ["Payments received", Received] };
 export default function Revenue() {
+  const [tab, setTab] = useState("trips");
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("tab") === "received") setTab("received");
+  }, []);
+  const go = (k) => {
+    history.replaceState(null, "", k === "trips" ? "/revenue" : `/revenue?tab=${k}`);
+    setTab(k);
+  };
+  const Tab = TABS[tab][1];
+  return (
+    <div className="flex-1 flex flex-col min-w-0">
+      <OfficeHeader />
+      <div className="p-4 md:px-xxl md:py-xl space-y-4">
+        <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Revenue</h1>
+        <div role="tablist" className="grid grid-cols-2 md:inline-grid gap-1 p-1 rounded-xl bg-surface-container">
+          {Object.entries(TABS).map(([k, [label]]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)} className={`h-11 px-4 md:px-8 rounded-lg text-[14.5px] font-semibold ${tab === k ? "bg-white text-primary shadow-sm" : "text-ink-secondary"}`}>{label}</button>
+          ))}
+        </div>
+        <Tab />
+      </div>
+    </div>
+  );
+}
+
+// Money companies paid us. Add their payment paper (PDF or photos), look at what was read, press Add.
+function Received() {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [cards, setCards] = useState([]); // papers being read or checked: { id, name, files, state, p, sure, error }
@@ -102,10 +131,7 @@ export default function Revenue() {
   const thisMonth = today().slice(0, 7);
 
   return (
-    <div className="flex-1 flex flex-col min-w-0">
-      <OfficeHeader />
-      <div className="p-4 md:px-xxl md:py-xl space-y-4">
-        <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Revenue</h1>
+    <>
         <AddBox onFiles={add} onError={setError} />
         {error && <p role="alert" className="text-[14px] font-semibold text-error">{error}</p>}
 
@@ -147,8 +173,7 @@ export default function Revenue() {
             {!shown.length && <p className="text-[14px] text-ink-mute py-6 text-center">{q ? "Nothing found." : "No payment in this year."}</p>}
           </>
         )}
-      </div>
-    </div>
+    </>
   );
 }
 
