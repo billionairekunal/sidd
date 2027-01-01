@@ -100,6 +100,11 @@ export const LR_REASONS = ["Truck breakdown", "Driver changed", "Truck changed",
 export const lrCanChange = (lr, user) =>
   ["owner", "dispatcher", "creator"].includes(user?.role) && ["Draft", "In Transit"].includes(lr?.status) && !lr.bill_id;
 
+// "Cancel LR" is for Office, until the LR is paid or billed (the server checks it again, with money given for its trip), with a real reason.
+export const lrCanCancel = (lr, user) =>
+  ["owner", "dispatcher"].includes(user?.role) && ["Draft", "In Transit", "Delivered", "Disputed"].includes(lr?.status) && !lr.bill_id;
+export const reasonOk = (s) => (String(s ?? "").match(/[\p{L}\p{N}]/gu) || []).length >= 3;
+
 // LR email: a change in one of these fields mails a REVISED LR (src/server/routes/lrmail.js).
 // Money (freight, terms), remarks and our ref no. are left out on purpose.
 const MAIL_FIELDS = [

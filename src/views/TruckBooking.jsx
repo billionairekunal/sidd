@@ -250,7 +250,7 @@ function Card({ b, d, reload }) {
   const paid = d.drivers.find((p) => p.id === b.driver_id);
   const replacement = paid && paid.name !== b.driver_name;
   const last = b.changes[0];
-  const [label, cls] = b.status === "lr" && !b.canChange ? ["LR done", STATUS.left[1]] : STATUS[b.status];
+  const [label, cls] = b.status === "lr" && !b.canChange ? [b.lr_status === "Cancelled" ? "LR cancelled" : "LR done", STATUS.left[1]] : STATUS[b.status];
 
   async function run(fn) {
     setBusy(true);

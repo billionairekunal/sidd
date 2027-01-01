@@ -10,11 +10,12 @@ import { useAuth } from "../lib/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import { CategoryBadge } from "../components/LRCategory";
 import { routeLabel } from "../lib/billing";
-import { lrCanChange, paperOf } from "../lib/lrFields";
+import { lrCanCancel, lrCanChange, paperOf } from "../lib/lrFields";
 import { clock } from "../lib/attendance";
 import OfficeHeader from "../components/OfficeHeader";
 import { LrEmailStatus } from "../components/LrEmail";
 import ShareTracking from "../components/ShareTracking";
+import CancelLR from "../components/CancelLR";
 import { lrTripMoney, sumWeightKg, rupees, UNIT_LABEL } from "../lib/transporters";
 
 // Saved times are UTC text; people read India time.
@@ -23,11 +24,11 @@ const dayIST = (utc) => new Date(`${utc.replace(" ", "T")}Z`).toLocaleDateString
 const madeAt = (lr) => (dayIST(lr.created_at) === lr.lr_date ? "" : `Made ${dayIST(lr.created_at)}, `) + clock(lr.created_at);
 
 const NEXT_STATUS = {
-  Draft: ["In Transit", "Cancelled"],
+  Draft: ["In Transit"],
   "In Transit": [],
   Delivered: ["Paid", "Disputed"],
   Paid: [],
-  Disputed: ["In Transit", "Delivered", "Cancelled"],
+  Disputed: ["In Transit", "Delivered"],
   Cancelled: [],
 };
 
@@ -283,6 +284,9 @@ export default function LRDetail() {
           </div>
         )}
       </section>
+
+      {/* Last on the page, so nobody taps it by mistake */}
+      {lrCanCancel(lr, user) && <div className="pt-xl"><CancelLR lr={lr} onDone={setLr} /></div>}
       </div>
     </div>
   );

@@ -265,6 +265,8 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
 - **Truck alerts** (`components/TruckAlerts.jsx` on `/live-map`; rules `alertsOf` in `gps.js`, made after every save in `routes/gps.js`, kept in `gps_alerts`): own line trucks:
   reached its plant (20 min), standing 4 h (8 h if it went into the night) on an open LR away from the plant and from Chakan, GPS silent 2 h on the road, over 80 km/h in two saves.
   One problem = one alert. The owner picks people, kinds and limits (`app_meta` `gps_alerts`); phones as in `PhoneAlerts.jsx`.
+- **Cancel LR** (`components/CancelLR.jsx`, Office, last on the LR page, not in the History list: no tap by mistake): popup + typed reason → status Cancelled through `PATCH /lrs/:id/status` (any LR not paid). Never deleted: the number stays used, prints say CANCELLED.
+  Refused while it is on a bill, its advance is given or its diesel is finished (those screens would lose the money). The reason is in the LR's log and History, not in the client's email.
 - **Trip Report** (`/trip-report`, office only; rules `src/server/gpsTrips.js`, same check; `routes/gpsTrips.js`; `views/TripReport.jsx`; button on the LR screen): own line trucks' LRs +
   `gps_points` → round trips Chakan → plant → Chakan (LRs of one day or made before it left = one trip; a return LR joins the trip before it; Om trips are left out). Km = straight pieces × 1.07.
   Plant not on the map: "About", the longest stop near the town. Record starting on the road = `part`, no km per litre. Trips that ended are kept in `gps_trips` (`sig` = what they were made from; raise `V` when rules change).

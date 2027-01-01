@@ -291,6 +291,7 @@ export default function LRList() {
                     {canDeliver(lr) && <DeliveredButton lr={lr} by={user.name} onDone={delivered} />}
                   </div>
                 )}
+                {isOffice && <CancelReason lr={lr} className="px-4 pb-3 -mt-1" />}
               </li>
             ))
           ) : (
@@ -353,6 +354,7 @@ export default function LRList() {
                           <DeliveredButton lr={lr} by={user.name} onDone={delivered} />
                         </div>
                       )}
+                      {isOffice && <CancelReason lr={lr} className="mt-1 max-w-[190px]" />}
                     </td>
                   </tr>
                 ))
@@ -466,6 +468,11 @@ function TruckNo({ no, className = "" }) {
 }
 
 // Truck, driver, invoice… changed after the LR was made (LRChange.jsx).
+function CancelReason({ lr, className }) {
+  const note = lr.status === "Cancelled" && lr.statusLog?.findLast((s) => s.status === "Cancelled")?.note;
+  return note ? <p className={`text-[13px] text-error break-words ${className}`}>{note}</p> : null;
+}
+
 function ChangeButton({ onClick }) {
   return (
     <button type="button" onClick={onClick} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#c2410c] text-[#c2410c] px-3 py-1.5 text-[13px] font-semibold hover:bg-[#fff7ed]">

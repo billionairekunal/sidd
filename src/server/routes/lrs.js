@@ -6,7 +6,7 @@ import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf, onCard } from "../../lib/billing.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { after } from "next/server";
-import { mailChanged, is12, goodsProblem, MAX_LR_PHOTOS, isChallan, challanOk, challansOf } from "../../lib/lrFields.js";
+import { mailChanged, reasonOk, is12, goodsProblem, MAX_LR_PHOTOS, isChallan, challanOk, challansOf } from "../../lib/lrFields.js";
 import { omLr } from "./om.js";
 import { cleanPhoto } from "../photo.js";
 import { freeNumbers, driverOf } from "./bookings.js";
@@ -32,6 +32,8 @@ const TRANSITIONS = {
   "Disputed->In Transit": ["owner", "dispatcher"],
   "Disputed->Delivered": ["owner", "dispatcher"],
   "Disputed->Cancelled": ["owner", "dispatcher"],
+  "In Transit->Cancelled": ["owner", "dispatcher"], // "Cancel LR" at the bottom of the LR page, with a typed reason
+  "Delivered->Cancelled": ["owner", "dispatcher"],
 };
 
 const VEHICLE_STATUS_BY_LR_STATUS = {
@@ -801,6 +803,8 @@ export const setStatus = route(async (req, res) => {
     return res.status(400).json({ error: "The delivery date must be from the LR date up to today." });
   const at = on && on !== todayIST() ? `${on} 06:30:00` : null; // noon in India, kept in UTC
 
+  if (status === "Cancelled" && !reasonOk(note)) return res.status(400).json({ error: "Type the reason for cancelling this LR." });
+
   const RECEIVER_NOTE_BY_STATUS = {
     Delivered: "Delivery confirmed",
     Disputed: "Delivery disputed",
@@ -808,6 +812,7 @@ export const setStatus = route(async (req, res) => {
   };
 
   const resolvedNote =
+    (status === "Cancelled" && `${String(note).trim().slice(0, 200)} (by ${req.user.name})`) ||
     note ||
     (status === "In Transit" && lr.status === "Draft"
       ? `Dispatched by ${req.user?.name}`
@@ -815,7 +820,15 @@ export const setStatus = route(async (req, res) => {
         ? `${RECEIVER_NOTE_BY_STATUS[status] || status} by ${req.user.name}`
         : null);
 
-  await withTransaction(async () => {
+  const problem = await withTransaction(async () => {
+    if (status === "Cancelled") {
+      // Locked, so a bill made in the same moment can't be missed. Money of this trip would drop out of its screens: take it back first.
+      const now = await db.prepare("SELECT status, bill_id FROM lrs WHERE id = ? FOR UPDATE").get(id);
+      if (now.status !== lr.status) return `LR ${lr.lr_no} was just changed by someone else. Reload the page.`;
+      if (now.bill_id || (await db.prepare("SELECT 1 AS x FROM bills WHERE lr_id = ?").get(id))) return `LR ${lr.lr_no} is on a bill. Remove that bill first, then cancel the LR.`;
+      if (await db.prepare("SELECT 1 AS x FROM trip_sheets WHERE lr_id = ? AND given_on IS NOT NULL").get(id)) return `Advance is already given for LR ${lr.lr_no}. Take it back in Salaries & Trips first, then cancel the LR.`;
+      if (await db.prepare("SELECT 1 AS x FROM diesel_trips WHERE lr_id = ? AND closed_on IS NOT NULL").get(id)) return `The diesel of LR ${lr.lr_no} is already finished. Open it again in Diesel first, then cancel the LR.`;
+    }
     await db.prepare(`UPDATE lrs SET status = ?, updated_at = ${NOW} WHERE id = ?`).run(status, id);
     await db
       .prepare(`INSERT INTO lr_status_log (lr_id, status, note, changed_by, changed_at) VALUES (?, ?, ?, ?, COALESCE(GREATEST(?::text, (SELECT MAX(changed_at) FROM lr_status_log WHERE lr_id = ? AND ?::text IS NOT NULL AND left(changed_at, 10) = left(?::text, 10))), ${NOW}))`)
@@ -830,6 +843,8 @@ export const setStatus = route(async (req, res) => {
       }
     }
   });
+
+  if (problem) return res.status(409).json({ error: problem });
 
   if (status === "Cancelled") after(() => mailLr(id, "cancelled", { userId: req.user?.id }));
   res.json(forUser(await getFull(id), req.user));

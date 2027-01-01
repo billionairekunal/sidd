@@ -131,15 +131,22 @@ export default function LRInvoice() {
       </div>
 
       <div className="space-y-6 print:space-y-0">
-        {copies.map((c, i) =>
-          design === "note" ? (
+        {copies.map((c, i) => {
+          const page = design === "note" ? (
             <ConsignmentNote key={c} lr={lr} copyLabel={c} fit={fit} last={i === copies.length - 1} company={COMPANY} />
           ) : design === "creative" ? (
             <CreativeWayBill key={c} lr={lr} copyLabel={c} fit={fit} last={i === copies.length - 1} companyName={COMPANY.name} />
           ) : (
             <WayBill key={c} lr={lr} copyLabel={c} fit={fit} last={i === copies.length - 1} />
-          )
-        )}
+          );
+          // A cancelled LR must never look like a good one, also on paper.
+          return lr.status !== "Cancelled" ? page : (
+            <div key={c} className="relative overflow-hidden">
+              {page}
+              <p className="absolute inset-0 grid place-items-center pointer-events-none"><span className="-rotate-[30deg] font-black text-[#dc2626]/35" style={{ fontSize: 118 * fit, printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}>CANCELLED</span></p>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
