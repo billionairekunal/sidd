@@ -42,25 +42,37 @@ export default function Revenue() {
     history.replaceState(null, "", k === "trips" ? "/revenue" : `/revenue?tab=${k}`);
     setTab(k);
   };
+  const [picked, setPicked] = useState(null); // files chosen on the Trip revenue tab: Payments received reads them
   const Tab = TABS[tab][1];
   return (
     <div className="flex-1 flex flex-col min-w-0">
       <OfficeHeader />
       <div className="p-4 md:px-xxl md:py-xl space-y-4">
-        <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Revenue</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-[22px] md:text-[26px] font-bold text-ink-secondary tracking-tight">Revenue</h1>
+          {tab === "trips" && (
+            <label className="inline-flex items-center gap-2 h-11 px-4 md:px-5 rounded-lg bg-primary text-white text-[14.5px] font-semibold cursor-pointer focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-primary">
+              <FileUp className="w-5 h-5 shrink-0" /> Upload payment PDF
+              <Picker onFiles={(f) => (setPicked(f), go("received"))} />
+            </label>
+          )}
+        </div>
         <div role="tablist" className="grid grid-cols-2 md:inline-grid gap-1 p-1 rounded-xl bg-surface-container">
           {Object.entries(TABS).map(([k, [label]]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)} className={`h-11 px-4 md:px-8 rounded-lg text-[14.5px] font-semibold ${tab === k ? "bg-white text-primary shadow-sm" : "text-ink-secondary"}`}>{label}</button>
           ))}
         </div>
-        <Tab />
+        <Tab picked={picked} onTaken={() => setPicked(null)} />
       </div>
     </div>
   );
 }
 
-// Money companies paid us. Add their payment paper (PDF or photos), look at what was read, press Add.
-function Received() {
+const Picker = ({ onFiles }) => <input type="file" multiple accept="application/pdf,image/*" className="sr-only" onChange={(e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) onFiles(f); }} />;
+
+// Money companies paid us. Upload their payment paper (PDF or photos): when its bills make its total and the company is known
+// it is added by itself; anything doubtful waits for the office to look and press Add.
+function Received({ picked, onTaken }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [cards, setCards] = useState([]); // papers being read or checked: { id, name, files, state, p, sure, error }
@@ -70,6 +82,9 @@ function Received() {
   const [find, setFind] = useState("");
   const load = () => swr(() => api.revenue.list(), setList).catch((e) => setError(e.message));
   useEffect(() => void load(), []);
+  useEffect(() => {
+    if (picked) onTaken(), add(picked);
+  }, [picked]);
   const patch = (id, v) => setCards((c) => c.map((x) => (x.id === id ? { ...x, ...v } : x)));
   const drop = (id) => setCards((c) => c.filter((x) => x.id !== id));
 
@@ -79,12 +94,14 @@ function Received() {
     const pdfs = files.filter(isPdf), photos = files.filter((f) => !isPdf(f));
     if (photos.length > MAX_FILES) return setError(`Choose up to ${MAX_FILES} photos of one payment at a time.`);
     const jobs = [...pdfs.map((f) => [f]), ...(photos.length ? [photos] : [])].map((fs) => ({ id: crypto.randomUUID(), name: fs.length > 1 ? `${fs.length} photos` : fs[0].name, from: fs, state: "reading" }));
+    let added = false;
     setCards((c) => [...c, ...jobs]);
     const queue = [...jobs];
     const work = async () => {
-      for (let j; (j = queue.shift()); ) await readOne(j);
+      for (let j; (j = queue.shift()); ) added = (await readOne(j)) || added;
     };
     await Promise.all([work(), work(), work()]); // three at a time
+    if (added) await load();
   }
   async function readOne(j) {
     try {
@@ -93,7 +110,12 @@ function Received() {
       const r = await api.revenue.read(files);
       if (!r) return; // logged out
       setCompanies(r.companies);
-      setCards((c) => c.flatMap((x) => (x.id !== j.id ? [x] : r.payments.map((p, i) => ({ id: `${j.id}-${i}`, name: j.name, files, state: "check", p, sure: false })))));
+      const read = r.payments.map((p, i) => ({ id: `${j.id}-${i}`, name: j.name, files, state: "check", p, sure: false }));
+      setCards((c) => c.flatMap((x) => (x.id !== j.id ? [x] : read)));
+      const known = new Set(r.companies.map(companyKey));
+      let added = false;
+      for (const c of read) if (canAdd(c) && known.has(companyKey(c.p.company))) added = (await save(c)) || added;
+      return added;
     } catch (e) {
       patch(j.id, { state: "failed", error: e.message });
     }
@@ -103,7 +125,7 @@ function Received() {
     try {
       const { already, ...p } = c.p;
       await api.revenue.create({ ...p, files: c.files, sure: c.sure });
-      drop(c.id);
+      patch(c.id, { state: "added", files: null });
       return true;
     } catch (e) {
       // Something the page did not know (someone else added it a moment ago): show it and ask.
@@ -199,10 +221,10 @@ function AddBox({ onFiles, onError }) {
     >
       <span className="w-12 h-12 shrink-0 rounded-xl bg-primary text-white grid place-items-center"><FileUp className="w-6 h-6" /></span>
       <span className="min-w-0">
-        <span className="block text-[16px] font-bold text-ink-secondary">Add payment paper</span>
-        <span className="block text-[14px] text-ink-secondary">PDF or photos</span>
+        <span className="block text-[16px] font-bold text-ink-secondary">Upload payment PDF</span>
+        <span className="block text-[14px] text-ink-secondary">Photos also work</span>
       </span>
-      <input type="file" multiple accept="application/pdf,image/*" className="sr-only" onChange={(e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) onFiles(f); }} />
+      <Picker onFiles={onFiles} />
     </label>
   );
 }
@@ -232,6 +254,13 @@ function Card({ c, companies, onChange, onAdd, onDrop }) {
     <div className={`${shell} border-error flex items-start gap-3`}>
       <AlertTriangle className="w-5 h-5 text-error shrink-0 mt-0.5" />
       <div className="min-w-0 flex-1"><p className="text-[15px] font-semibold text-ink-secondary truncate">{c.name}</p><p role="alert" className="text-[14px] text-error">{c.error}</p></div>
+      <button onClick={onDrop} aria-label="Close" className="w-9 h-9 grid place-items-center shrink-0"><X className="w-5 h-5 text-ink-mute" /></button>
+    </div>
+  );
+  if (c.state === "added") return (
+    <div data-added className={`${shell} border-[#15803d] bg-[#e8f7ee] flex items-center gap-3`}>
+      <CheckCircle2 className="w-6 h-6 text-[#15803d] shrink-0" />
+      <p className="min-w-0 flex-1 text-[15px] text-ink-secondary"><b className="text-[#15803d]">Added {rupees(c.p.amount)}.</b> {c.p.company}, {fmtDate(c.p.payDate)}, {c.p.bills.length} bill{c.p.bills.length === 1 ? "" : "s"}</p>
       <button onClick={onDrop} aria-label="Close" className="w-9 h-9 grid place-items-center shrink-0"><X className="w-5 h-5 text-ink-mute" /></button>
     </div>
   );
