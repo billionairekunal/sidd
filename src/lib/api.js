@@ -267,6 +267,15 @@ export const api = {
     removeRate: (id) => request(`/billing/rates/${id}`, { method: "DELETE" }),
     updateClient: (payload) => request("/billing/client", { method: "PATCH", body: payload }),
   },
+  // Coil trucks: screen / unloaded = the truck's login; desk, save, remove, change = Office
+  coil: {
+    screen: (vehicleId) => request(`/coil${vehicleId ? `?vehicleId=${vehicleId}` : ""}`),
+    unloaded: (id) => request(`/coil/${id}/unloaded`, { method: "POST" }),
+    change: (id, payload) => request(`/coil/${id}`, { method: "PUT", body: payload }),
+    desk: (month) => request(`/coil/desk?month=${month}`),
+    save: (month, payload) => request(`/coil/desk?month=${month}`, { method: "POST", body: payload }),
+    remove: (month, what, id) => request(`/coil/desk?month=${month}&what=${what}&id=${id}`, { method: "DELETE" }),
+  },
   revenue: {
     list: () => request("/revenue"),
     trips: (month) => request(`/revenue/trips?month=${month}`),

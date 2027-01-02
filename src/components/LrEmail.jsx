@@ -225,16 +225,16 @@ function People({ list, clients, onSave, busy }) {
   const [edit, setEdit] = useState(null); // { i, email, all, clientIds, om, books }; i = list.length for a new person
   const [err, setErr] = useState("");
   const name = (id) => clients.find((c) => c.id === id)?.name;
-  const gets = (p) => [p.all ? "All LRs" : [...p.clientIds.map(name).filter(Boolean), p.om && "Om Logistic LRs"].filter(Boolean).join(", "), p.books && "Truck booking emails"].filter(Boolean).join(" · ");
+  const gets = (p) => [p.all ? "All LRs" : [...p.clientIds.map(name).filter(Boolean), p.om && "Om Logistic LRs"].filter(Boolean).join(", "), p.coil && "Coil LRs", p.books && "Truck booking emails"].filter(Boolean).join(" · ");
   const open = (i, p) => (setErr(""), setEdit({ i, ...p }));
 
   const save = () => {
     const email = edit.email.trim();
     if (!EMAIL.test(email)) return setErr(`"${email}" is not an email address.`);
     if (list.some((x, i) => i !== edit.i && x.email.toLowerCase() === email.toLowerCase())) return setErr(`${email} is already on the list.`);
-    if (!edit.all && !edit.clientIds.length && !edit.om && !edit.books) return setErr("Choose at least one: which LRs should this person get?");
+    if (!edit.all && !edit.clientIds.length && !edit.om && !edit.coil && !edit.books) return setErr("Choose at least one: which LRs should this person get?");
     setErr("");
-    const p = { email, all: edit.all, clientIds: edit.all ? [] : edit.clientIds, om: !edit.all && !!edit.om, books: edit.books };
+    const p = { email, all: edit.all, clientIds: edit.all ? [] : edit.clientIds, om: !edit.all && !!edit.om, coil: !!edit.coil, books: edit.books };
     const next = [...list];
     next[edit.i] = p;
     onSave(next, `Saved: ${email} gets ${gets(p)}.`).then((ok) => ok && setEdit(null));
@@ -263,6 +263,7 @@ function People({ list, clients, onSave, busy }) {
       />
       <div>
         <p className="font-medium">Which LRs should they get?</p>
+        <div className="mt-1 flex flex-wrap gap-sm">{chip(!!edit.coil, "Coil LRs too (C numbers)", () => setEdit({ ...edit, coil: !edit.coil }))}</div>
         <div className="mt-1 flex flex-wrap gap-sm">{chip(edit.all, "All LRs (every company)", () => setEdit({ ...edit, all: !edit.all }))}</div>
         {!edit.all && (
           <>
@@ -317,7 +318,7 @@ function People({ list, clients, onSave, busy }) {
       </ul>
       <div className="mt-sm">
         {edit?.i === list.length ? editor : (
-          <button type="button" disabled={busy} onClick={() => open(list.length, { email: "", all: false, clientIds: [], om: false, books: false })} className="inline-flex items-center gap-1 px-md py-sm rounded-full border border-hairline font-medium disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => open(list.length, { email: "", all: false, clientIds: [], om: false, coil: false, books: false })} className="inline-flex items-center gap-1 px-md py-sm rounded-full border border-hairline font-medium disabled:opacity-50">
             <Plus className="w-4 h-4" /> Add person
           </button>
         )}

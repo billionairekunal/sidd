@@ -10,10 +10,10 @@ import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
 import { Modal } from "./Fleet";
 
-const ROLE = { owner: "Office Admin (owner)", creator: "LR Creator", om: "Om Logistic", receiver: "Receiver", dispatcher: "Office staff · full office", staff: "Office staff · attendance only" };
+const ROLE = { owner: "Office Admin (owner)", creator: "LR Creator", om: "Om Logistic", coil: "Coil truck", receiver: "Receiver", dispatcher: "Office staff · full office", staff: "Office staff · attendance only" };
 // Which button to pick on the login page.
-const LOGIN_TAB = { transporter: "Transporter", creator: "LR Creator", om: "Om Logistic", driver: "Driver Login" };
-const groupOf = (r) => (r.kind === "transporter" ? "transporter" : r.kind === "shared" || r.kind === "staff" ? "office" : "driver");
+const LOGIN_TAB = { transporter: "Transporter", creator: "LR Creator", om: "Om Logistic", coil: "Coil Truck", driver: "Driver Login" };
+const groupOf = (r) => (r.role === "coil" ? "coil" : r.kind === "transporter" ? "transporter" : r.kind === "shared" || r.kind === "staff" ? "office" : "driver");
 const what = (r) => ROLE[r.role] || (r.kind === "transporter" ? "Transporter" : kindLabel(r.kind));
 const needsLogin = (r) => !r.user_id && r.active;
 const keyOf = (r) => `${r.kind}-${r.id}`;
@@ -38,7 +38,7 @@ export default function Logins() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("q") || "")); // ?q= from Coil Trucks
   const [openKey, setOpenKey] = useState(null);
 
   const load = () => swr(() => api.logins.list(), setRows).catch((e) => setError(e.message));
@@ -51,6 +51,7 @@ export default function Logins() {
     ["all", "All", () => true],
     ...(owner ? [["office", "Office", (r) => groupOf(r) === "office"]] : []),
     ["driver", "Drivers", (r) => groupOf(r) === "driver"],
+    ["coil", "Coil trucks", (r) => groupOf(r) === "coil"],
     ["transporter", "Transporters", (r) => groupOf(r) === "transporter"],
     ["none", "No login yet", needsLogin],
   ];
@@ -69,7 +70,7 @@ export default function Logins() {
         <header>
           <h1 className="text-[26px] md:text-3xl font-semibold text-ink-secondary">Logins &amp; Passwords</h1>
           <p className="text-[13.5px] text-ink-mute mt-1">
-            {owner ? "Everyone who uses the app." : "Drivers and transporters. Other logins are changed by the owner."} New people come here by themselves.
+            {owner ? "Everyone who uses the app." : "Drivers, transporters and coil trucks. Other logins are changed by the owner."} New people come here by themselves.
           </p>
         </header>
 

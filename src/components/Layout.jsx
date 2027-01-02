@@ -36,6 +36,7 @@ import {
   CalendarDays,
   History,
   House,
+  Disc3,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../lib/AuthContext";
@@ -61,6 +62,7 @@ const NAV_BY_ROLE = {
       items: [
         { to: "/lrs/new", label: "New Lorry Receipt", icon: FilePlus2 },
         { to: "/bookings", label: "Truck Booking", icon: CalendarPlus },
+        { to: "/coil", label: "Coil Trucks", icon: Disc3 },
         {
           to: "/lrs",
           label: "LR History",
@@ -150,8 +152,10 @@ const NAV_BY_ROLE = {
 NAV_BY_ROLE.staff = [{ section: "Work", items: [{ to: "/my-attendance", label: "My Attendance", icon: UserCheck }] }];
 NAV_BY_ROLE.transporter = NAV_BY_ROLE.creator; // a transporter's login: its own LRs only
 NAV_BY_ROLE.om = NAV_BY_ROLE.creator; // Om Logistic login: its desk's LRs only
+NAV_BY_ROLE.coil = NAV_BY_ROLE.creator; // a coil truck's login: its own LRs only
 
 const ROLE_LABEL = {
+  coil: "Coil Truck",
   transporter: "Transporter",
   creator: "LR Creator",
   om: "Om Logistic",
@@ -198,6 +202,7 @@ const BOTTOM_TABS = {
   ],
 };
 BOTTOM_TABS.om = BOTTOM_TABS.creator.filter((t) => t.to !== "/bookings");
+BOTTOM_TABS.coil = BOTTOM_TABS.om;
 
 export default function Layout({ children }) {
   const { user, logout } = useAuth();
@@ -209,9 +214,9 @@ export default function Layout({ children }) {
 
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
   const roleKey = isOffice ? "office" : user?.role;
-  const canSearch = isOffice || ["creator", "transporter", "om"].includes(user?.role);
-  // The blue look: everything in the LR Creator login, and the New LR and Truck Booking screens for Office.
-  const blue = user?.role === "creator" || user?.role === "om" || (isOffice && ["/lrs/new", "/bookings"].includes(pathname));
+  const canSearch = isOffice || ["creator", "transporter", "om", "coil"].includes(user?.role);
+  // The blue look: everything in the LR Creator login, and the New LR, Truck Booking and Coil Trucks screens for Office.
+  const blue = ["creator", "om", "coil"].includes(user?.role) || (isOffice && ["/lrs/new", "/bookings", "/coil"].includes(pathname));
   const groups = NAV_BY_ROLE[roleKey] || NAV_BY_ROLE.office;
   const bottomTabs = BOTTOM_TABS[roleKey] || BOTTOM_TABS.office;
   const isActive = (item) => (item.match ? item.match(pathname) : pathname === item.to);

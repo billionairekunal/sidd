@@ -180,3 +180,6 @@ export function onCard(f, r, last = null) {
 }
 
 export const routeLabel = (r) => (r ? `${r.from_location} → ${r.to_location}${r.axle ? ` (${axleLabel(r.axle)})` : ""}` : "");
+
+// A coil LR's money: its tons × the rate per ton, to the paisa.
+export const coilMoney = (kg, perTon) => Math.round((Number(kg) * Number(perTon)) / 10) / 100;

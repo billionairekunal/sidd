@@ -6,8 +6,9 @@ import { sumWeightKg, tripRates } from "../../lib/transporters.js";
 import { axleOf, onCard } from "../../lib/billing.js";
 import { isDate, todayIST } from "../../lib/papers.js";
 import { after } from "next/server";
-import { mailChanged, reasonOk, is12, goodsProblem, MAX_LR_PHOTOS, isChallan, challanOk, challansOf } from "../../lib/lrFields.js";
+import { mailChanged, reasonOk, is12, coilInvoiceOk, goodsProblem, MAX_LR_PHOTOS, isChallan, challanOk, challansOf } from "../../lib/lrFields.js";
 import { omLr } from "./om.js";
+import { coilLr } from "./coil.js";
 import { cleanPhoto } from "../photo.js";
 import { freeNumbers, driverOf } from "./bookings.js";
 import { lrsPdf } from "../lrPdf.js";
@@ -71,14 +72,15 @@ const LR_FULL = `
 // sees its own pay rate; LR Creator and Receiver see no rates.
 function forUser(lr, user) {
   if (!lr || isOffice(user)) return lr;
-  const { t_client_rate, t_pay_rate, ...rest } = lr;
+  const { t_client_rate, t_pay_rate, coil_rate, ...rest } = lr;
   return user?.role === "transporter" ? { ...rest, t_pay_rate } : rest;
 }
-// Who may read LRs. A transporter gets only its own (mineOnly), the Om Logistic login only its desk's (T numbers).
-const readers = { roles: ["owner", "dispatcher", "creator", "transporter", "receiver", "om"] };
+// Who may read LRs. A transporter gets only its own (mineOnly), the Om Logistic login only its desk's (T numbers), a coil truck's login that truck's coil LRs.
+const readers = { roles: ["owner", "dispatcher", "creator", "transporter", "receiver", "om", "coil"] };
 // A transporter login works only with its own LRs.
 const mineOnly = (user) => (user?.role === "transporter" ? user.transporterId ?? -1 : null);
-const maySee = (lr, user) => !!lr && (mineOnly(user) == null || lr.transporter_id === mineOnly(user)) && (user?.role !== "om" || !!lr.om_trip);
+const maySee = (lr, user) => !!lr && (mineOnly(user) == null || lr.transporter_id === mineOnly(user)) && (user?.role !== "om" || !!lr.om_trip) &&
+  (user?.role !== "coil" || (lr.category === "coil" && lr.vehicle_id === user.vehicleId));
 
 // Consignment Note boxes: body key (camelCase) → column. Blank = null; GSTINs uppercased.
 const NOTE_COLS = ["doc_no", "ref_no", "invoice_date", "seal_no", "packing", "consignor_gstin", "consignee_gstin"];
@@ -137,13 +139,17 @@ function lrWhere(query, user) {
     params.push(mine ?? Number(transporterId));
   }
   if (user?.role === "om" || category === "om") clauses.push("om_trip IS NOT NULL");
+  if (user?.role === "coil") {
+    clauses.push("category = 'coil' AND vehicle_id = ?");
+    params.push(user.vehicleId ?? -1);
+  }
   if (status && status !== "All") {
     clauses.push("status = ?");
     params.push(status);
   }
   // Other = every outside truck, Returnable Other too (it is also under Returnable).
   if (category === "other") clauses.push("(category = 'other' OR other_vehicle_no IS NOT NULL)");
-  else if (["line", "local", "transporter", "returnable"].includes(category)) {
+  else if (["line", "local", "transporter", "returnable", "coil"].includes(category)) {
     clauses.push("category = ?");
     params.push(category);
   }
@@ -249,7 +255,7 @@ export const excelAll = route(requireRole(["owner", "dispatcher"]), async (req, 
   ]);
   const more = new Map(extra.map((x) => [x.id, x]));
   const { status, category, dateFrom: f, dateTo: t, search, transporterId, place } = req.query;
-  const type = { line: "Line", local: "Local", other: "Other", returnable: "Returnable", "transporter-local": "Local Transporter", "transporter-line": "Line Transporter", om: "Om Logistic" }[category];
+  const type = { line: "Line", local: "Local", other: "Other", returnable: "Returnable", "transporter-local": "Local Transporter", "transporter-line": "Line Transporter", om: "Om Logistic", coil: "Coil" }[category];
   const note = [
     `${n} ${n === 1 ? "LR" : "LRs"}`,
     `Date: ${f && t ? (f === t ? inDay(f) : `${inDay(f)} to ${inDay(t)}`) : f ? `from ${inDay(f)}` : t ? `till ${inDay(t)}` : "all dates"}`,
@@ -505,7 +511,7 @@ export async function routeProblem(routeId, company, trip = null) {
   return "That route isn't on this consignor's rate card";
 }
 
-export const create = route(requireRole(["owner", "dispatcher", "creator", "transporter", "om"]), async (req, res) => {
+export const create = route(requireRole(["owner", "dispatcher", "creator", "transporter", "om", "coil"]), async (req, res) => {
   const isTransporter = req.user?.role === "transporter";
   // Om Logistic login: places, billing route and hired trip are worked out here, never taken from the screen.
   let om = null;
@@ -514,6 +520,14 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (err) return res.status(400).json({ error: err });
     om = x;
     req.body = om.body;
+  }
+  // Coil LR: a coil truck's login, or Office for one of those trucks. Places, rate and hired trip are worked out in coil.js.
+  let coil = null;
+  if (req.user?.role === "coil" || (isOffice(req.user) && req.body?.category === "coil")) {
+    const [x, err] = await coilLr(req.body, req.user);
+    if (err) return res.status(400).json({ error: err });
+    coil = x;
+    req.body = coil.body;
   }
   const challan = isChallan({ om_trip: om?.trip });
   const {
@@ -549,7 +563,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   }
   const note = noteFields(req.body);
 
-  if (!["line", "local", "transporter", "other", "returnable"].includes(category)) {
+  if (!["line", "local", "transporter", "other", "returnable", ...(coil ? ["coil"] : [])].includes(category)) {
     return res.status(400).json({ error: "Choose Local, Line or Transporter for this LR" });
   }
   // Returnable LR: made against the party's returnable document, so no invoice, e-way bill or value.
@@ -568,7 +582,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (twin) return res.status(409).json({ error: `Returnable Doc No. ${note.doc_no} already has an LR: LR ${twin.lr_no}` });
   }
   // Transporter LR: their truck + one of their trips; the trip's rates are copied onto the LR.
-  let trip = null;
+  let trip = coil?.hired || null;
   if (category === "transporter") {
     const [t, err] = om ? [om.hired] : await hiredTrip(vehicleId, transporterRateId, Array.isArray(items) ? items : [], isTransporter ? req.user.transporterId ?? -1 : null);
     if (err) return res.status(400).json({ error: err });
@@ -585,7 +599,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   const card = routeId && !om ? await db.prepare("SELECT from_location, to_location FROM rate_routes WHERE id = ?").get(routeId) : null;
   const typed = { fromLocation: String(from || "").trim(), toLocation: String(to || "").trim(), fromPlace: om ? "" : fromPlace, toPlace: om ? "" : toPlace };
   // no card route: the same rules, From / To stay as typed
-  const places = onCard(typed, card || { from_location: typed.fromLocation, to_location: typed.toLocation }, trip && { fromLocation: trip.rate.from_location, toLocation: trip.rate.to_location });
+  const places = onCard(typed, card || { from_location: typed.fromLocation, to_location: typed.toLocation }, trip && !coil && { fromLocation: trip.rate.from_location, toLocation: trip.rate.to_location });
   const { fromLocation, toLocation } = card ? places : typed;
   // Truck Booking: the LR takes the booked LR no., truck and driver.
   let booking = null;
@@ -600,13 +614,13 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (v.status === "Sold") return res.status(400).json({ error: `${v.vehicle_no} is sold — pick another vehicle` });
     if (ret) {
       if (!["local", "line"].includes(v.category)) return res.status(400).json({ error: "Pick one of our own trucks" });
-    } else if (v.category !== category && !(booking && [v.category, category].every((x) => ["local", "line"].includes(x)))) { // a booked truck: Local or Line, as picked
+    } else if (!coil && v.category !== category && !(booking && [v.category, category].every((x) => ["local", "line"].includes(x)))) { // a booked truck: Local or Line, as picked
       return res.status(400).json({ error: `${v.vehicle_no} is a ${v.category} vehicle — pick a ${category} vehicle for a ${category} LR` });
     }
   }
 
   // Another driver than the truck's own was picked or typed (a booking brings its own driver).
-  let driver = booking;
+  let driver = booking || coil?.driver;
   // "Other": an outside truck, typed by hand. Company, truck no., driver and mobile are all needed.
   const other = outside && {
     company: String(req.body?.otherCompany || "").trim().slice(0, 80),
@@ -622,7 +636,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
     if (vehicleId) return res.status(400).json({ error: "An Other LR has no truck of ours" });
     driver = { driver_id: null, driver_name: name, driver_phone: phone };
   }
-  if (!booking && vehicleId && String(req.body?.driverName || "").trim()) {
+  if (!booking && !coil && vehicleId && String(req.body?.driverName || "").trim()) {
     const [d, err] = await driverOf(Number(vehicleId), req.body);
     if (err) return res.status(400).json({ error: err });
     driver = d;
@@ -648,8 +662,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
   // The LR's Invoice No. box plus any per-line invoice nos., each once.
   const lrInvoiceNo = ret ? "" : challan ? challansOf([invoiceNo, ...lineInvoices].join(",")).join(", ") : [...new Set([...String(invoiceNo || "").split(",").map((x) => x.trim()), ...lineInvoices].filter(Boolean))].join(", ");
   if (challan && !challanOk(lrInvoiceNo)) return res.status(400).json({ error: "Type the Challan No. as it is on the paper" });
-  if (!ret && !challan && !is12(lrInvoiceNo)) return res.status(400).json({ error: "Invoice No. must be 12 digits (numbers only)" });
-  const noEway = ret || (challan && !String(ewayBillNo ?? "").trim()); // a challan trip has an e-way bill only sometimes
+  if (coil && !coilInvoiceOk(lrInvoiceNo)) return res.status(400).json({ error: "Type the Invoice No. as it is on the paper" });
+  if (!ret && !challan && !coil && !is12(lrInvoiceNo)) return res.status(400).json({ error: "Invoice No. must be 12 digits (numbers only)" });
+  const noEway = ret || ((challan || coil) && !String(ewayBillNo ?? "").trim()); // a challan trip has an e-way bill only sometimes
   if (!noEway && !is12(ewayBillNo)) return res.status(400).json({ error: "E-way Bill No. must be 12 digits (numbers only)" });
   const lrInvoiceValue = lineValues.length ? lineValues.reduce((a, b) => a + b, 0) : ret ? null : money(invoiceValue);
 
@@ -661,7 +676,7 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       const b = await db.prepare("SELECT status FROM truck_bookings WHERE id = ? FOR UPDATE").get(booking.id);
       if (b?.status !== "booked") throw Object.assign(new Error("This truck booking already has an LR. Reload the page."), { status: 409 });
     }
-    const lrNo = booking ? booking.lr_no : await nextLrNumber(om ? "T" : ""); // every LR type: one series, the Om Logistic desk its own
+    const lrNo = booking ? booking.lr_no : await nextLrNumber(om ? "T" : coil ? "C" : ""); // every LR type: one series, the Om Logistic desk and the coil trucks their own
     // The same invoice must not make two LRs by mistake; "Make one more" (one invoice on two trucks) sends sameInvoice.
     // 000000000000 and the like stand for "no number".
     const invs = lrInvoiceNo.split(",").map((x) => x.trim()).filter((x) => x && !/^(.)\1*$/.test(x));
@@ -684,11 +699,11 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
           (lr_no, category, lr_date, consignor_name, consignor_address, consignee_name, consignee_address,
            vehicle_id, from_location, to_location, invoice_no, invoice_value, invoice_tax, invoice_total, eway_bill_no,
            freight_terms, amount, status, remarks, created_by, route_id, ${NOTE_COLS.join(", ")},
-           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id, om_trip, from_place, to_place, print_look)
+           transporter_id, t_rate_id, t_place, t_unit, t_client_rate, t_pay_rate, t_gst_pct, other_company, other_vehicle_no, other_kind, driver_name, driver_phone, driver_id, om_trip, from_place, to_place, coil_route_id, coil_rate, print_look)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOTE_COLS.map(() => "?").join(", ")},
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            -- driver = the booked driver, else the truck's current driver (Payments), kept even if the truck changes hands
-           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), ?, ?, ?, 'named')` // print_look: see lrLook() in src/lib/lrFields.js
+           COALESCE(?::int, (SELECT id FROM payees WHERE vehicle_id = ? AND active AND kind <> 'staff' ORDER BY id LIMIT 1)), ?, ?, ?, ?, ?, 'named')` // print_look: see lrLook() in src/lib/lrFields.js
       )
       .run(
         lrNo,
@@ -731,7 +746,9 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
         driver ? null : vehicleId || null, // a picked / typed driver is final: no falling back to the truck's own
         om?.trip ?? null,
         places.fromPlace || null,
-        places.toPlace || null
+        places.toPlace || null,
+        coil?.routeId ?? null,
+        coil?.rate ?? null
       );
 
     const lrId = result.lastInsertRowid;
@@ -763,7 +780,8 @@ export const create = route(requireRole(["owner", "dispatcher", "creator", "tran
       .run(lrId, lrStatus, lrStatus === "In Transit" ? "LR created and dispatched" : "LR created", req.user?.id || null);
 
     if (lrStatus === "In Transit" && vehicleId) { // Other LRs have no truck of ours
-      await db.prepare("UPDATE vehicles SET status = 'In Transit' WHERE id = ?").run(vehicleId);
+      // A hired coil truck stays free for its other trips.
+      await db.prepare("UPDATE vehicles SET status = 'In Transit' WHERE id = ? AND (transporter_id IS NULL OR NOT ?::boolean)").run(vehicleId, !!coil);
     }
     if (booking) await db.prepare("UPDATE truck_bookings SET status = 'lr', lr_id = ? WHERE id = ?").run(lrId, booking.id);
 

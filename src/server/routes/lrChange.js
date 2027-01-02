@@ -19,7 +19,7 @@ const gst = (v) => str(v, 120).toUpperCase();
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const dmy = (s) => (s ? String(s).slice(0, 10).split("-").reverse().join("/") : "");
 const rs = (n) => (n == null ? "" : `Rs ${Number(n).toLocaleString("en-IN")}`);
-const fail = (error, status = 400) => Object.assign(new Error(error), { status });
+export const fail = (error, status = 400) => Object.assign(new Error(error), { status });
 const invoicesOf = (v) => str(v, 2000).split(",").map((s) => s.trim()).filter(Boolean);
 const goodsText = (items) =>
   items
@@ -141,6 +141,7 @@ export const changeLr = route(who, async (req, res) => {
       const lr = await getFull(id);
       if (!lr) throw fail("LR not found", 404);
       if (!["Draft", "In Transit"].includes(lr.status)) throw fail(`LR ${lr.lr_no} is ${lr.status}, so it can't be changed any more.`);
+      if (lr.category === "coil") throw fail("A coil LR is changed on its own screen. Open it again.");
       if (lr.bill_id) throw fail(`LR ${lr.lr_no} is already on a bill. The office must remove that bill first.`);
       if (b.seen && b.seen !== lr.updated_at) throw fail("Somebody else changed this LR just now. Open it again to see the newest.", 409);
       const booking = await db.prepare("SELECT * FROM truck_bookings WHERE lr_id = ?").get(id);

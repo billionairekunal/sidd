@@ -39,6 +39,7 @@ ENOENT on the old file: stop the dev server, delete `.next/`, restart.
 | Role | Login | Can do |
 |---|---|---|
 | `owner` / `dispatcher` (Office) | `EMP-4920` | everything office: dashboard, LRs, payments (read-only), vehicles & clients, mark Draft → In Transit, cancel |
+| `coil` (one per coil truck) | the truck's number | only New Coil LR (`src/views/CoilLR.jsx`), LR History and LR view of its own truck's coil LRs (`users.vehicle_id`). Reaches only routes that name `coil`; no money, no changes |
 | `om` (Om Logistic) | own ID | only New LR (`src/views/OmLR.jsx`), LR History and LR view of its own LRs (`lrs.om_trip` set). Reaches only routes that name `om`; no money, no changes |
 | `creator` (LR Creator) | `CRT-3001` | only New LR, LR History, LR view + invoice. No status changes, no edits, no money totals, **no Freight Terms** (always "To Pay") |
 | `transporter` | set by Office on /transporters | only New LR (Transporter type, own trucks) + own LR History. Never sees client rates; sees its own pay rate |
@@ -104,6 +105,11 @@ LR numbers: 01, 02, … (fresh start 16 Dec 2026): ONE series for LRs and booked
   (`other_vehicle_no`), driver name + mobile (`driver_name/phone`); no vehicles row, starts In Transit, book series number. `LR_FULL` gives it a
   `vehicle` object so every print / email / list shows the number. Suggestions: `GET /lrs/others` = `app_meta.other_companies` (list kept in the DB,
   never in code) + names and trucks used before. Not in Salaries.
+- **Coil LR** (`src/server/routes/coil.js`, `src/views/CoilLR.jsx`, Office page `/coil` = `src/views/CoilTrucks.jsx`): `lrs.category = 'coil'`, own numbers C01, C02 …
+  Own or hired trucks that carry steel coils, many trips a day, paid per TON. A coil truck = a vehicle with a login of role `coil`; its drivers are only names (`coil_drivers`), so coil LRs have no
+  `driver_id` and never enter salaries. `coil_routes` = places, company that pays, rate per ton (real ones live only in the database); the rate is copied to `lrs.coil_rate`. Tons are typed once and kept
+  as kg in one `lr_items` row. Invoice no. = free form (steel companies), e-way bill optional but 12 digits. Coil LRs are left out of Billing (no coil bill yet) and counted in Trip revenue
+  (tons × rate); a hired truck's pay comes from its per-ton `transporter_rates`. LR email: only people with flag `coil`, not even "All LRs". Changed by Office on the CoilLR screen (`PUT /api/coil/:id`).
 - **Om Logistic LR** (`src/server/routes/om.js`, `src/views/OmLR.jsx`): own number series T01, T02 … (`freeNumbers(n, "T")`). `lrs.om_trip` = `out` (client plant → Om) /
   `back` (Om → plant): Challan No. in any format, kept in `invoice_no`, e-way bill optional; `line` (Om → line place): normal 12-digit invoice + e-way bill.
   Labels everywhere through `paperOf(lr)`. The server sets places, billing route (same rate both ways; from Om = the plant's rate; local transporters' trucks →

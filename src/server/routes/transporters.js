@@ -288,7 +288,7 @@ export const summary = route(office, async (req, res) => {
                 COALESCE((SELECT json_agg(json_build_object('weight_kg', i.weight_kg)) FROM lr_items i WHERE i.lr_id = l.id), '[]') AS items
            FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id LEFT JOIN rate_routes rr ON rr.id = l.route_id
                 LEFT JOIN transporter_rates tr ON tr.id = l.t_rate_id
-          WHERE l.category = 'transporter' AND l.status <> 'Cancelled' AND l.lr_date LIKE ?
+          WHERE (l.category = 'transporter' OR (l.category = 'coil' AND l.transporter_id IS NOT NULL)) AND l.status <> 'Cancelled' AND l.lr_date LIKE ?
           ORDER BY l.lr_date, l.id`
       )
       .all(`${month}-%`),

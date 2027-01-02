@@ -10,7 +10,7 @@ import { askConfirm } from "../components/confirm";
 import Select from "../components/Select";
 import RangeCalendar, { ymd } from "../components/RangeCalendar";
 import OfficeHeader from "../components/OfficeHeader";
-import { LR_CATEGORIES, CategoryBadge, typeInfo } from "../components/LRCategory";
+import { LR_CATEGORIES, COIL_TYPE, CategoryBadge, typeInfo } from "../components/LRCategory";
 import LrPhotos from "../components/LrPhotos";
 import { billNoOf } from "../lib/lrFields";
 import { lrCanChange } from "../lib/lrFields";
@@ -25,7 +25,7 @@ const STATUS_OPTIONS = STATUS_TABS.map((t) => ({
   icon: <span className="w-6 h-6 rounded-full grid place-items-center shrink-0 bg-surface-container"><span className="w-2.5 h-2.5 rounded-full" style={{ background: STATUS_DOT[t] || "conic-gradient(#2563eb 0 33%, #16a34a 0 66%, #dc2626 0)" }} /></span>,
 }));
 const OM_TYPE = { value: "om", label: "Om Logistic", Icon: Warehouse, tileIcon: "bg-[#e0e7ff] text-[#3730a3]" }; // the T numbers
-const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "bg-primary-fixed text-primary-deep" }, ...LR_CATEGORIES, OM_TYPE].map((c) => ({
+const TYPE_OPTIONS = [{ value: "", label: "All types", Icon: Layers, tileIcon: "bg-primary-fixed text-primary-deep" }, ...LR_CATEGORIES, OM_TYPE, COIL_TYPE].map((c) => ({
   value: c.value,
   label: c.label,
   icon: <span className={`w-6 h-6 rounded-full grid place-items-center shrink-0 ${c.tileIcon}`}><c.Icon className="w-3.5 h-3.5" strokeWidth={2.4} /></span>,
@@ -88,7 +88,7 @@ export default function LRList() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [status, setStatus] = useState("All");
-  const [category, setCategory] = useState(""); // "" = Local and Line
+  const [category, setCategory] = useState(searchParams.get("category") === "coil" ? "coil" : ""); // "" = all types; ?category=coil from Coil Trucks
   const [transporterId, setTransporterId] = useState(""); // Office, a Transporter type picked: "" = all of that kind
   const [transporters, setTransporters] = useState([]);
   const [place, setPlace] = useState(""); // final location on the rate card: "" = all, "Kia" = that one, "~chakan" = every place with chakan in it
@@ -105,7 +105,7 @@ export default function LRList() {
   const { user } = useAuth();
   const isOffice = user?.role === "owner" || user?.role === "dispatcher";
   const isOm = user?.role === "om"; // only its own LRs, on our and hired trucks, and no money
-  const typeOptions = TYPE_OPTIONS.filter((o) => (isOm ? !["other", "returnable", "om"].includes(o.value) : isOffice || o.value !== "om"));
+  const typeOptions = TYPE_OPTIONS.filter((o) => (user?.role === "coil" ? ["", "coil"].includes(o.value) : isOm ? !["other", "returnable", "om", "coil"].includes(o.value) : isOffice || !["om", "coil"].includes(o.value)));
 
   useEffect(() => {
     const s = searchParams.get("search") || "";

@@ -7,7 +7,7 @@ export const goodsProblem = (items) => (items?.length && items.every((i) => Stri
 // LR type for the print: LOCAL / LINE / LOCAL TRANSPORTER / LINE TRANSPORTER / RETURNABLE / LOCAL OTHER / LINE OTHER /
 // RETURNABLE OTHER / RETURNABLE LINE TRANSPORTER OTHER.
 export const lrKind = (lr) =>
-  lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "returnable" ? ({ returnable: "Returnable Other", transporter: "Returnable Other Line Transporter" }[lr.other_kind] || "Returnable") : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
+  lr.category === "coil" ? "Coil" : lr.category === "transporter" ? `${lr.transporter?.kind === "line" ? "Line" : "Local"} Transporter` : lr.category === "line" ? "Line" : lr.category === "local" ? "Local" : lr.category === "returnable" ? ({ returnable: "Returnable Other", transporter: "Returnable Other Line Transporter" }[lr.other_kind] || "Returnable") : lr.category === "other" ? `${{ local: "Local ", line: "Line " }[lr.other_kind] || ""}Other` : "";
 
 // Which Consignment Note design an LR prints and emails with: always the one it was first sent in, because paper copies
 // are already out. "old" = LR 01-04 (before the big name went live, 16 Dec 2026 07:57:51 UTC), "big" = big SIDDHESHWAR
@@ -17,7 +17,7 @@ export const lrKind = (lr) =>
 export const lrLook = (lr) => lr.print_look || (String(lr.created_at || "") < "2026-12-16 07:57:51" ? "old" : "big");
 
 // Whose truck it is, printed on the LR: only a Local / Line Transporter's or an "Other" truck, never our own.
-export const hiredFrom = (lr) => (lr.category === "transporter" ? lr.transporter?.name : lr.other_company) || "";
+export const hiredFrom = (lr) => (["transporter", "coil"].includes(lr.category) ? lr.transporter?.name : lr.other_company) || "";
 
 // Returnable LR: packing material (pallets, rings, bags…) coming back on our truck against the party's returnable document.
 // No invoice, e-way bill or value; lrs.doc_no = its Returnable Doc No., lrs.invoice_date = its date.
@@ -98,7 +98,7 @@ export const LR_REASONS = ["Truck breakdown", "Driver changed", "Truck changed",
 
 // "Change LR" is for the LR Creator and Office, until the LR is delivered or billed (the server checks it again).
 export const lrCanChange = (lr, user) =>
-  ["owner", "dispatcher", "creator"].includes(user?.role) && ["Draft", "In Transit"].includes(lr?.status) && !lr.bill_id;
+  ["owner", "dispatcher", ...(lr?.category === "coil" ? [] : ["creator"])].includes(user?.role) && ["Draft", "In Transit"].includes(lr?.status) && !lr.bill_id; // a coil LR: Office only (views/CoilLR.jsx)
 
 // "Cancel LR" is for Office, until the LR is paid or billed (the server checks it again, with money given for its trip), with a real reason.
 export const lrCanCancel = (lr, user) =>
@@ -127,6 +127,14 @@ export const no12Props = (value, set, required = true) => ({
   "aria-invalid": Boolean(String(value).trim()) && !is12(value),
   onChange: (e) => set(e.target.value.replace(/[^\d,\s]/g, "")),
 });
+
+// Coil LR: the load in tons, as typed ("33.704"). → number, or null when it can't be right for one truck.
+export const coilTons = (v) => {
+  const s = String(v ?? "").trim(), n = Number(s);
+  return /^\d{1,2}(\.\d{1,3})?$/.test(s) && n >= 1 && n <= 60 ? n : null;
+};
+// A steel company's invoice number: letters and digits as printed (not our client's 12 digits).
+export const coilInvoiceOk = (v) => challanOk(v);
 
 // Scanned photos kept with one LR. 15 × 200 KB (ScanLR shrinks them) still fits the live server's 4.5 MB request.
 export const MAX_LR_PHOTOS = 15;

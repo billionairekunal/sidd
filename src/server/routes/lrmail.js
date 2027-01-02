@@ -32,13 +32,13 @@ export async function config() {
 }
 const ready = (cfg) => cfg.on && !!cfg.pass && !!cfg.from;
 
-// Who gets this LR: "all" people + those who ticked its client; an Om Logistic LR (T number) goes only to "all" and "om" people, not to those who ticked its client. An LR belongs to a client when the consignor starts
+// Who gets this LR: "all" people + those who ticked its client; an Om Logistic LR (T number) goes only to "all" and "om" people, not to those who ticked its client; a coil LR (C number) only to those with "coil", not even to "all". An LR belongs to a client when the consignor starts
 // with the client's first word (same rule as Billing; Returnable LR: the consignee, see lrParty).
 async function peopleFor(lr, cfg) {
   const ids = [...new Set(cfg.people.flatMap((p) => p.clientIds))];
   const clients = ids.length ? await db.prepare("SELECT id, name FROM clients WHERE id = ANY(?::int[])").all(ids) : [];
   const mine = clients.filter((c) => clientKey(c.name) && norm(lrParty(lr)).startsWith(clientKey(c.name))).map((c) => c.id);
-  return cfg.people.filter((p) => p.all || (lr.om_trip ? p.om : p.clientIds.some((id) => mine.includes(id)))).map((p) => p.email);
+  return cfg.people.filter((p) => lr.category === "coil" ? p.coil : p.all || (lr.om_trip ? p.om : p.clientIds.some((id) => mine.includes(id)))).map((p) => p.email);
 }
 
 // MAIL_SMTP_URL (e.g. smtp://127.0.0.1:2525) is only for local tests; live mail goes through Gmail.
@@ -184,7 +184,7 @@ const office = { roles: ["owner", "dispatcher"] };
 const LOG_SQL = "SELECT id, kind, recipients, ok, error, created_at FROM lr_emails WHERE lr_id = ? ORDER BY id DESC LIMIT 20";
 
 export const lrEmails = route(office, async (req, res) => {
-  const lr = await db.prepare("SELECT id, consignor_name, om_trip, created_at FROM lrs WHERE id = ?").get(req.params.id);
+  const lr = await db.prepare("SELECT id, category, consignor_name, om_trip, created_at FROM lrs WHERE id = ?").get(req.params.id);
   if (!lr) return res.status(404).json({ error: "LR not found" });
   const cfg = await config();
   res.json({
@@ -232,6 +232,7 @@ export const saveMailSettings = route(owner, async (req, res) => {
   let people = cur.people;
   if (Array.isArray(b.people)) {
     people = b.people.map((p) => ({ email: String(p?.email ?? "").trim(), all: !!p?.all, clientIds: p?.all ? [] : ints(p?.clientIds), books: !!p?.books,
+      coil: !!(p?.coil ?? cur.people.find((x) => x.email === String(p?.email ?? "").trim())?.coil),
       om: !p?.all && !!(p?.om ?? cur.people.find((x) => x.email === String(p?.email ?? "").trim())?.om) })); // a screen from before "om" doesn't send it: stays
   } else if (Array.isArray(b.to)) {
     // previous version of the screen: people already here keep their own choice
@@ -241,7 +242,7 @@ export const saveMailSettings = route(owner, async (req, res) => {
   const bad = [from && !EMAIL.test(from) && from, ...people.map((p) => !EMAIL.test(p.email) && (p.email || "(empty)"))].filter(Boolean);
   if (bad.length) return res.status(400).json({ error: `Not an email address: ${bad.join(", ")}` });
   if (people.length > 20) return res.status(400).json({ error: "At most 20 addresses." });
-  const idle = people.find((p) => !p.all && !p.clientIds.length && !p.books && !p.om);
+  const idle = people.find((p) => !p.all && !p.clientIds.length && !p.books && !p.om && !p.coil);
   if (idle && Array.isArray(b.people)) return res.status(400).json({ error: `Choose what ${idle.email} should get.` });
   const pass = b.pass == null ? null : String(b.pass).replace(/\s+/g, "");
   if (pass != null) {

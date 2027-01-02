@@ -15,8 +15,9 @@ export const login = route({ auth: false }, async (req, res) => {
   }
 
   const user = await db
-    .prepare("SELECT * FROM users WHERE lower(employee_id) = lower(?)")
-    .get(employeeId.trim());
+    // a coil truck's login ID is its number: any spaces or dashes in it are fine
+    .prepare("SELECT * FROM users WHERE lower(employee_id) = lower(?) OR (role = 'coil' AND employee_id = ?) ORDER BY (lower(employee_id) = lower(?)) DESC LIMIT 1")
+    .get(employeeId.trim(), employeeId.toLowerCase().replace(/[^a-z0-9]/g, ""), employeeId.trim());
 
   const wrong = () => res.status(401).json({ error: "Invalid employee ID or password" });
   if (!user) return wrong();

@@ -12,7 +12,7 @@ import { Plate } from "./Fleet";
 
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // India
 const monthName = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
-const sum = (rows, k = "total") => Math.round(rows.reduce((n, t) => n + t[k], 0) * 100) / 100;
+const sum = (rows, k = "total") => Math.round(rows.reduce((n, t) => n + (t[k] || 0), 0) * 100) / 100;
 const count = (n) => `${n} trip${n === 1 ? "" : "s"}`;
 const BY = {
   day: ["Day", (t) => t.date],
@@ -80,7 +80,7 @@ export default function TripRevenue() {
 
           {trips.length > 0 && (
             <dl className="flex flex-wrap gap-x-8 gap-y-2 rounded-xl border border-hairline bg-white px-4 py-3 text-[14px] text-ink-secondary">
-              {[["Trip rates", "rate"], ["Mathadi and unloading", "extra"], ["Return trips (4 = 1)", "back"]].map(([label, k]) => <div key={k} className="flex gap-2"><dt>{label}</dt><dd className="font-bold">{rupees(sum(trips, k))}</dd></div>)}
+              {[["Trip rates", "rate"], ["Mathadi and unloading", "extra"], ["Return trips (4 = 1)", "back"], ...(trips.some((t) => t.coil) ? [["Coil (per ton)", "coil"]] : [])].map(([label, k]) => <div key={k} className="flex gap-2"><dt>{label}</dt><dd className="font-bold">{rupees(sum(trips, k))}</dd></div>)}
             </dl>
           )}
 
@@ -139,6 +139,7 @@ function Trip({ t, by }) {
           <span className="flex items-center gap-2 md:w-60 shrink-0"><b className="text-[14.5px] text-primary whitespace-nowrap">LR {t.lr_no}</b>{t.truck && <Plate no={t.truck} small />}</span>
           <span className="block min-w-0 mt-1 md:mt-0">
             <span className="block text-[14px] text-ink-secondary">{by === "route" ? fmtDate(t.date) : t.route}{!["day", "route"].includes(by) && ` · ${fmtDate(t.date)}`}</span>
+            {t.tons > 0 && <span className="block text-[13px] text-ink-mute">{t.tons} tons × {rupees(t.perTon)}</span>}
             {parts.length > 1 && <span className="block text-[13px] text-ink-mute">{parts.map(([n, label]) => `${rupees(n)} ${label}`).join(" + ")}</span>}
           </span>
         </span>

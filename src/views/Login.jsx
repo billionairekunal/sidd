@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Truck,
+  Disc3,
   Warehouse,
   FileText,
   PackageCheck,
@@ -54,6 +55,14 @@ const MODES = {
     placeholder: "Your login ID",
     cta: "Sign in to create LRs",
   },
+  coil: {
+    label: "Coil Truck",
+    hint: "Make coil LRs",
+    icon: Disc3,
+    idLabel: "Truck number",
+    placeholder: "MH00XX0000",
+    cta: "Sign in to create LRs",
+  },
   driver: {
     label: "Driver Login",
     hint: "Trips, fuel & km",
@@ -67,6 +76,7 @@ const MODES = {
 const HOME_BY_ROLE = {
   creator: "/lrs/new",
   om: "/lrs/new",
+  coil: "/lrs/new",
   transporter: "/lrs/new",
   receiver: "/delivery",
   driver: "/driver",

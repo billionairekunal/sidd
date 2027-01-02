@@ -1,4 +1,4 @@
-import { CircleEllipsis, Handshake, MapPin, PackageOpen, Route, Truck } from "lucide-react";
+import { CircleEllipsis, Disc3, Handshake, MapPin, PackageOpen, Route, Truck } from "lucide-react";
 
 // LR types. local / line = our own trucks (vehicles.category). Hired trucks are category "transporter"
 // in the database, shown as Local Transporter or Line Transporter by the transporter's kind
@@ -18,13 +18,15 @@ export const LR_CATEGORIES = [
 // or "transporter" (a line transporter's truck).
 const other = LR_CATEGORIES.find((c) => c.value === "other");
 const tileOf = (v) => (({ tile, tileIcon, Icon }) => ({ tile, tileIcon, Icon }))(LR_CATEGORIES.find((c) => c.value === v));
+// Coil trucks' LRs (C numbers): made on their own login or from Coil Trucks, so not on the New LR page.
+export const COIL_TYPE = { value: "coil", label: "Coil", Icon: Disc3, cls: "bg-[#e2e8f0] text-[#334155]", tileIcon: "bg-[#cbd5e1] text-[#334155]" };
 export const OTHER_KINDS = [
   { ...other, ...tileOf("local"), value: "other-local", label: "Local Other" },
   { ...other, ...tileOf("line"), value: "other-line", label: "Line Other" },
   { ...other, ...tileOf("returnable"), value: "other-returnable", label: "Returnable Other" },
   { ...other, ...tileOf("transporter-line"), value: "other-transporter", label: "Returnable Other Line Transporter" },
 ];
-export const typeInfo = (type) => [...LR_CATEGORIES, ...OTHER_KINDS].find((c) => c.value === type);
+export const typeInfo = (type) => [...LR_CATEGORIES, ...OTHER_KINDS, COIL_TYPE].find((c) => c.value === type);
 
 // Type of an LR: its category, and the kind of a hired truck's transporter or of an Other LR.
 export const lrType = (category, kind) =>

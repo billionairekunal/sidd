@@ -37,7 +37,7 @@ export default function LRDetail() {
   const router = useRouter();
   const { user } = useAuth();
   // LR Creator can view LRs but not change their status (the API enforces this too).
-  const canChangeStatus = !["creator", "transporter", "om"].includes(user?.role);
+  const canChangeStatus = !["creator", "transporter", "om", "coil"].includes(user?.role);
   const [lr, setLr] = useState(null);
   const [error, setError] = useState("");
   const [updating, setUpdating] = useState(false);
@@ -146,7 +146,9 @@ export default function LRDetail() {
             {lr.from_location} → {lr.to_location}
           </p>
           {(lr.from_place || lr.to_place) && <p className="text-sm text-on-surface-variant">Place: {lr.from_place || lr.from_location} → {lr.to_place || lr.to_location}</p>}
-          {lr.category === "transporter" ? (
+          {lr.category === "coil" ? (
+            lr.coil_rate != null && <p className="text-sm text-on-surface-variant">{rupees(lr.coil_rate)} per ton</p>
+          ) : lr.category === "transporter" ? (
             <p className="text-sm text-on-surface-variant">Trip: {lr.t_place || "—"} ({UNIT_LABEL[lr.t_unit] || "—"})</p>
           ) : (
           <p className="text-sm text-on-surface-variant">
@@ -160,7 +162,7 @@ export default function LRDetail() {
           </h3>
           <p className="font-medium">{lr.vehicle?.vehicle_no || "Not assigned"}</p>
           <p className="text-sm text-on-surface-variant">
-            {lr.transporter ? [lr.transporter.name, lr.transporter.owner_name].filter(Boolean).join(" · ") : [lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone].filter(Boolean).join(" · ")}
+            {lr.transporter && lr.category !== "coil" ? [lr.transporter.name, lr.transporter.owner_name].filter(Boolean).join(" · ") : [lr.driver?.name || lr.vehicle?.driver_name, lr.driver?.phone || lr.vehicle?.driver_phone].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div>

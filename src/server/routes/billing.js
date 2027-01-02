@@ -2,7 +2,7 @@ import { db, withTransaction, istDate } from "../db.js";
 import { route } from "../auth.js";
 import { isDate } from "../../lib/papers.js";
 import { lrParty } from "../../lib/lrFields.js";
-import { fortnight, isMonth, clientKey, norm, billTotals, groupLines, returnLines, routeOfLr, routeLabel, tripMoney } from "../../lib/billing.js";
+import { fortnight, isMonth, clientKey, norm, billTotals, groupLines, returnLines, routeOfLr, routeLabel, tripMoney, coilMoney } from "../../lib/billing.js";
 
 const office = { roles: ["owner", "dispatcher"] };
 
@@ -38,7 +38,7 @@ const TRIP_SQL = `
     LEFT JOIN vehicles v ON v.id = l.vehicle_id
     LEFT JOIN bills b ON b.id = l.bill_id
     LEFT JOIN bills lb ON lb.lr_id = l.id
-   WHERE l.status <> 'Cancelled'
+   WHERE l.status <> 'Cancelled' AND l.category <> 'coil' -- coil LRs are paid per ton, never by the trip rate card
      -- Returnable LRs: billed to who gets the material back (lrParty). On a local truck they are paid by the 1-in-4 return
      -- trips already, so they are not trips here unless a route was picked for them.
      AND NOT (l.category = 'returnable' AND COALESCE(v.category, '') = 'local' AND l.route_id IS NULL)
@@ -115,13 +115,20 @@ export const period = route(office, async (req, res) => {
 export const tripRevenue = route(office, async (req, res) => {
   const { month } = req.query;
   if (!isMonth(month)) return res.status(400).json({ error: "month (YYYY-MM) is required" });
-  const [clients, routes, lrs, months, billed] = await Promise.all([
+  const [clients, routes, lrs, months, billed, coils] = await Promise.all([
     db.prepare("SELECT name, gst_rate FROM clients ORDER BY id").all(),
     db.prepare("SELECT * FROM rate_routes ORDER BY id").all(),
     db.prepare(`${TRIP_SQL} '%' AND l.status <> 'Draft' AND l.lr_date BETWEEN ? AND ? ORDER BY l.lr_date DESC, l.id DESC`).all(`${month}-01`, `${month}-31`),
     db.prepare("SELECT DISTINCT left(lr_date, 7) AS m FROM lrs WHERE status NOT IN ('Draft', 'Cancelled') ORDER BY m DESC").all(),
     // ponytail: a billed trip earns the rates on its bill (the office can change them there); a changed qty is not spread over the trips.
     db.prepare("SELECT bl.bill_id, bl.route_id, sum(bl.rate)::float8 AS rate FROM bill_lines bl JOIN bills b ON b.id = bl.bill_id WHERE b.kind = 'group' GROUP BY 1, 2").all(),
+    // Coil LRs: tons × the rate per ton kept on the LR (no rate then = the route's rate of today).
+    db.prepare(
+      `SELECT l.id, l.lr_no, l.lr_date, v.vehicle_no, l.from_location, l.to_location, r.client_name, r.plant, COALESCE(l.coil_rate, r.rate)::float8 AS per_ton,
+              (SELECT sum(i.weight_kg::float8) FROM lr_items i WHERE i.lr_id = l.id) AS kg
+         FROM lrs l LEFT JOIN coil_routes r ON r.id = l.coil_route_id LEFT JOIN vehicles v ON v.id = l.vehicle_id
+        WHERE l.category = 'coil' AND l.status NOT IN ('Draft', 'Cancelled') AND l.lr_date BETWEEN ? AND ?`
+    ).all(`${month}-01`, `${month}-31`),
   ]);
   const onBill = new Map(billed.map((b) => [`${b.bill_id}:${b.route_id}`, b.rate]));
   const trips = [], missed = [];
@@ -138,6 +145,16 @@ export const tripRevenue = route(office, async (req, res) => {
     if (sum != null && sum !== m.rate + m.extra) Object.assign(m, { rate: sum, extra: 0, total: sum + m.back });
     trips.push({ ...row, client: client.name, gst: client.gst_rate, route: routeLabel(r), extraLabel: r.mathadi_label || "Mathadi", bill_no: lr.bill_no, ...m });
   }
+  for (const l of coils) {
+    const row = { id: l.id, lr_no: l.lr_no, date: l.lr_date, truck: l.vehicle_no || "" };
+    if (!l.per_ton) {
+      missed.push({ ...row, from: l.from_location, to: l.to_location, why: "No rate per ton (Coil Trucks page)" });
+      continue;
+    }
+    const total = coilMoney(l.kg, l.per_ton);
+    trips.push({ ...row, client: l.client_name, gst: clients.find((c) => c.name === l.client_name)?.gst_rate ?? 0, route: `${l.from_location} → ${l.to_location}${l.plant ? ` (${l.plant})` : ""} · Coil`, extraLabel: "", tons: l.kg / 1000, perTon: l.per_ton, rate: 0, extra: 0, back: 0, coil: total, total });
+  }
+  trips.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   res.json({ trips, missed, months: months.map((x) => x.m) });
 });
 

@@ -16,7 +16,7 @@ export const LR_SQL = `
          COALESCE(l.driver_id, (SELECT p.id FROM payees p WHERE p.vehicle_id = l.vehicle_id AND p.active
                                  AND p.kind <> 'staff' AND l.driver_name IS NULL ORDER BY p.id LIMIT 1)) AS driver_id
     FROM lrs l LEFT JOIN vehicles v ON v.id = l.vehicle_id
-   WHERE l.lr_date BETWEEN ? AND ? AND l.status NOT IN ('Draft', 'Cancelled') AND l.category <> 'other' AND l.other_vehicle_no IS NULL`; // Other / Returnable Other = outside truck: not our drivers
+   WHERE l.lr_date BETWEEN ? AND ? AND l.status NOT IN ('Draft', 'Cancelled') AND l.category NOT IN ('other', 'coil') AND l.other_vehicle_no IS NULL`; // Other / Returnable Other = outside truck: not our drivers. Coil = typed drivers of the coil desk, per ton
 
 // People with their per-trip rates, in one query.
 const peopleWithRates = (where = "TRUE", ...params) =>

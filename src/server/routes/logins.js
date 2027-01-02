@@ -5,9 +5,9 @@ import { passwordProblem, setPassword, unlock } from "../passwords.js";
 import { isLocked } from "./auth.js";
 
 // Logins & Passwords (/logins): everyone who can have a login, new people included, with or without one.
-// The owner changes everybody's; office staff only drivers' and transporters'. Only the owner opens a saved password.
+// The owner changes everybody's; office staff only drivers', transporters' and coil trucks'. Only the owner opens a saved password.
 const office = { roles: ["owner", "dispatcher"] };
-const STAFF_CAN = ["driver", "transporter"];
+const STAFF_CAN = ["driver", "transporter", "coil"];
 const mayTouch = (me, role) => me.role === "owner" || STAFF_CAN.includes(role);
 
 const USER_COLS = `u.id AS user_id, u.employee_id AS login_id, u.role, u.last_login, u.fails, u.fail_at, u.password_saved IS NOT NULL AS saved,
@@ -25,10 +25,8 @@ export const list = route(office, async (req, res) => {
                   FROM transporters t LEFT JOIN LATERAL (SELECT * FROM users x WHERE x.transporter_id = t.id ORDER BY x.id LIMIT 1) u ON true
                  WHERE t.active OR u.id IS NOT NULL ORDER BY t.name`).all(),
     // The shared logins that belong to no employee.
-    owner
-      ? db.prepare(`SELECT u.id, 'shared' AS kind, u.name, true AS active, ${USER_COLS} FROM users u
-                     WHERE u.role IN ('owner', 'creator', 'om', 'receiver') AND NOT EXISTS (SELECT 1 FROM payees p WHERE p.user_id = u.id) ORDER BY u.id`).all()
-      : [],
+    db.prepare(`SELECT u.id, 'shared' AS kind, u.name, true AS active, ${USER_COLS} FROM users u
+                 WHERE u.role IN (${owner ? "'owner', 'creator', 'om', 'receiver', " : ""}'coil') AND NOT EXISTS (SELECT 1 FROM payees p WHERE p.user_id = u.id) ORDER BY u.id`).all(),
   ]);
   res.json(
     [...others, ...people, ...transporters].map(({ fails, fail_at, saved, changed, first_id, ...r }) => ({

@@ -409,13 +409,28 @@ function cleanOm(raw) {
   r.fields.driverName = str(raw.driverName);
   return r;
 }
-const KINDS = { returnable: [RET_PROMPT, RET_SCHEMA, cleanReturn], om: [OM_PROMPT, OM_SCHEMA, cleanOm] };
 
-export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter", "om"]), async (req, res) => {
+// ---- Coil LR: a steel company's invoice (or e-way bill / weigh slip) for the coils on the truck ----
+const COIL_PROMPT = `${PROMPT}
+- This paper is mostly a STEEL company's tax invoice for coils, sheets or plates.
+  netTons = the total NET weight of all the goods on this paper, in metric tons with 3 decimals ("33.704"). MT, TO, T and TNE
+  are tons; 33,704 KG -> "33.704". Never the gross weight, a rate or an amount. "" when no net weight is written.
+- saidToContain = the product's name with its thickness and width (e.g. "HR Coil 3.20 x 1250"). noOfPkgs = the number of coils / bundles, never the weight.
+- driverName: the driver's name if written, else "".`;
+const COIL_SCHEMA = { ...OM_SCHEMA, properties: { ...OM_SCHEMA.properties, netTons: S }, required: [...OM_SCHEMA.required, "netTons"] };
+function cleanCoil(raw) {
+  const r = cleanOm(raw);
+  const t = Number(num(raw.netTons));
+  r.fields.tons = t >= 1000 ? String(Math.round(t) / 1000) : t > 0 ? String(Math.round(t * 1000) / 1000) : ""; // kilos written as tons
+  return r;
+}
+const KINDS = { coil: [COIL_PROMPT, COIL_SCHEMA, cleanCoil], returnable: [RET_PROMPT, RET_SCHEMA, cleanReturn], om: [OM_PROMPT, OM_SCHEMA, cleanOm] };
+
+export const scan = route(requireRole(["owner", "dispatcher", "creator", "transporter", "om", "coil"]), async (req, res) => {
   const bad = badImage(req.body);
   if (bad) return res.status(bad.includes("large") ? 413 : 400).json({ error: bad });
   const { image, mimeType } = req.body;
-  const [prompt, schema, tidy] = KINDS[req.user.role === "om" ? "om" : req.body.kind] || [PROMPT, RESPONSE_SCHEMA, clean];
+  const [prompt, schema, tidy] = KINDS[["om", "coil"].includes(req.user.role) ? req.user.role : req.body.kind] || [PROMPT, RESPONSE_SCHEMA, clean];
   const { result, notice, status, error } = await askScan({
     image,
     mimeType,

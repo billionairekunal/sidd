@@ -14,6 +14,7 @@ import Select from "../components/Select";
 import Skeleton from "../components/Skeleton";
 import OfficeHeader from "../components/OfficeHeader";
 import DriverPick, { driverBody, driverProblem, ownDriver, pickFor } from "../components/DriverPick";
+import CoilLR from "./CoilLR";
 import { useAuth } from "../lib/AuthContext";
 
 // Change an LR after it was made: EVERY box, also its type, number and date. The server emails BEFORE → AFTER with the
@@ -70,6 +71,7 @@ export default function LRChange() {
     (async () => {
       const [l, c] = await Promise.all([api.lrs.get(id), api.lrs.crew()]);
       setLr(l);
+      if (l.category === "coil") return; // its own screen
       setCrew(c);
       setDriver(savedDriver(l, c));
       setItems(l.items.map(toItem));
@@ -94,7 +96,8 @@ export default function LRChange() {
     };
   }, [party]);
 
-  if (!f) return <Shell>{error ? <p className="text-error">{error}</p> : <Skeleton rows={6} />}</Shell>;
+  if (lr?.category === "coil" && lrCanChange(lr, user)) return <Shell lr={lr}><CoilLR lr={lr} /></Shell>;
+  if (!f && lr?.category !== "coil") return <Shell>{error ? <p className="text-error">{error}</p> : <Skeleton rows={6} />}</Shell>;
   if (!lrCanChange(lr, user)) {
     return (
       <Shell lr={lr}>
